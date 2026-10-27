@@ -7,6 +7,27 @@ import {
   fetchTotalUsersCount,
 } from '../services/FirestoreService';
 
+const MedicineIcon = () => (
+  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M9 12h6m2 0a2 2 0 110 4 2 2 0 010-4zM3 6h18a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2z" />
+  </svg>
+);
+
+const NursingIcon = () => (
+  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12 5v14m-7 7h14m-7-7v-7m0-7l-7 7m7-7v7m-7-7V19l7-7" />
+  </svg>
+);
+
+const LabIcon = () => (
+  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="2" y="4" width="20" height="14" rx="2" ry="2" />
+    <line x1="8" y1="8" x2="8" y2="16" />
+    <line x1="12" y1="8" x2="12" y2="16" />
+    <line x1="16" y1="8" x2="16" y2="16" />
+  </svg>
+);
+
 const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCategorySelect }) => {
   const { userProfile } = useAuth();
   const profilePhoto = userProfile?.photoURL || user?.photoURL || '';
@@ -71,9 +92,9 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCate
   }, []);
 
   const categories = [
-    { id: 'medicine', label: 'Medicine', icon: '🩺', color: 'from-emerald-500 to-teal-600' },
-    { id: 'nursing', label: 'Nursing', icon: '👩‍⚕️', color: 'from-blue-500 to-indigo-600' },
-    { id: 'clinical-laboratory', label: 'Clinical Laboratory', icon: '🔬', color: 'from-purple-500 to-pink-600' },
+    { id: 'medicine', label: 'Medicine', icon: <MedicineIcon />, color: 'from-emerald-500 to-teal-600', bg: 'bg-emerald-500/10 border-emerald-500/20' },
+    { id: 'nursing', label: 'Nursing', icon: <NursingIcon />, color: 'from-blue-500 to-indigo-600', bg: 'bg-blue-500/10 border-blue-500/20' },
+    { id: 'clinical-laboratory', label: 'Clinical Laboratory', icon: <LabIcon />, color: 'from-purple-500 to-pink-600', bg: 'bg-purple-500/10 border-purple-500/20' },
   ];
 
   const statList = [
@@ -112,7 +133,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCate
               <button
                 type="button"
                 onClick={onRegisterClick}
-                className="flex-1 px-8 py-4 bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-semibold rounded-xl shadow-lg hover:shadow-xl hover:-translate-y-1 transition-all flex items-center justify-center gap-2"
+                className="flex-1 px-8 py-4 bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-semibold rounded-xl shadow-lg shadow-emerald-500/30 hover:shadow-xl hover:shadow-emerald-500/50 hover:-translate-y-1 transition-all duration-300 flex items-center justify-center gap-2"
                 aria-label="Create a free MediDocs account"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.1 0-2 .9-2 2s.9 2 2 2-2 .9-2 2-2-2-2-2z" /></svg>
@@ -121,7 +142,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCate
               <button
                 type="button"
                 onClick={onLoginClick}
-                className="flex-1 px-8 py-4 border-2 border-white/50 text-white font-semibold rounded-xl hover:bg-white/10 transition-all"
+                className="flex-1 px-8 py-4 bg-white text-emerald-700 font-semibold rounded-xl shadow-lg hover:bg-emerald-50 hover:-translate-y-1 transition-all duration-300"
                 aria-label="Log in to MediDocs"
               >
                 Login
@@ -187,11 +208,16 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCate
                     }
                   }}
                   aria-label={`Browse ${cat.label} learning materials`}
-                  className={`min-h-40 p-5 sm:p-6 rounded-2xl border border-white/40 bg-gradient-to-br ${cat.color} hover:shadow-lg hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80 transition-all group text-left`}
+                  className={`min-h-48 p-6 sm:p-8 rounded-3xl border border-white/20 bg-gradient-to-br ${cat.color} hover:shadow-xl hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80 transition-all duration-300 text-left relative overflow-hidden group`}
                 >
-                  <span className="text-2xl mb-2 block">{cat.icon}</span>
-                  <h3 className="font-bold text-white">{cat.label}</h3>
-                  <span className="text-xs text-white font-semibold group-hover:underline">Explore courses & tools →</span>
+                  <div className="absolute top-0 right-0 w-32 h-32 bg-white/5 blur-3xl rounded-full -mr-16 -mt-16 group-hover:bg-white/10 transition-all duration-500"></div>
+                  <div className="relative z-10 flex flex-col">
+                    <div className="w-14 h-14 rounded-2xl bg-white/20 backdrop-blur-sm flex items-center justify-center mb-5 border border-white/30 shadow-lg">
+                      {cat.icon}
+                    </div>
+                    <h3 className="font-extrabold text-white text-xl mb-2 leading-tight">{cat.label}</h3>
+                    <span className="text-xs font-semibold text-white/90 uppercase tracking-wider group-hover:underline group-hover:text-white">Explore {cat.label} →</span>
+                  </div>
                 </button>
               ))}
             )}
