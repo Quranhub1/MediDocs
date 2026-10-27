@@ -302,12 +302,16 @@ const USER_COUNT_CACHE_KEY = 'medidocs_user_count_v1';
 const USER_COUNT_CACHE_MS = 30 * 60 * 1000;
 
 export const fetchTotalUsersCount = async (forceRefresh = false) => {
-  if (!db) return { success: false, totalUsers: 0, error: 'Firestore is not configured' };
+  if (!db) return { success: true, totalUsers: 0, error: 'Firestore is not configured' };
+  let lastCached = 0;
   if (!forceRefresh) {
     try {
       const stored = JSON.parse(localStorage.getItem(USER_COUNT_CACHE_KEY) || 'null');
-      if (stored?.cachedAt && Date.now() - stored.cachedAt < USER_COUNT_CACHE_MS) {
-        return { success: true, totalUsers: Number(stored.totalUsers) || 0, cached: true };
+      if (stored?.cachedAt) {
+        lastCached = Number(stored.totalUsers) || 0;
+        if (Date.now() - stored.cachedAt < USER_COUNT_CACHE_MS) {
+          return { success: true, totalUsers: lastCached, cached: true };
+        }
       }
     } catch {}
   }
@@ -320,7 +324,8 @@ export const fetchTotalUsersCount = async (forceRefresh = false) => {
     } catch {}
     return { success: true, totalUsers };
   } catch (error) {
-    return { success: false, totalUsers: 0, error: error?.message || 'User count unavailable' };
+    // Never fail on quota exhaustion - return last known cached value instead
+    return { success: true, totalUsers: lastCached, cached: true, warning: error?.message || 'User count unavailable' };
   }
 };
 
