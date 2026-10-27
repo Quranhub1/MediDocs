@@ -42,6 +42,57 @@ const AdminDashboard = ({ user, onViewChange }) => {
       localStorage.setItem('medidocs_admin_tab', tabId);
     } catch {}
   };
+
+  const seedThumbnails = async () => {
+    if (!currentUser) {
+      setSeedError('You must be signed in to seed thumbnails.');
+      return;
+    }
+    try {
+      setSeedLoading(true);
+      setSeedResult(null);
+      setSeedError(null);
+
+      const token = await currentUser.getIdToken();
+      const response = await fetch('/api/admin/seed-thumbnails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setSeedError(data.error || `Request failed with status ${response.status}`);
+        return;
+      }
+
+      if (data.skipped) {
+        setSeedResult({
+          message: data.reason || 'Thumbnail seeding already completed.',
+          processed: data.processed,
+          skipped: data.skipped,
+          failed: data.failed,
+          total: data.total,
+        });
+      } else {
+        setSeedResult({
+          message: `Thumbnail seeding complete! ${data.processed} thumbnails created, ${data.skipped} already existed, ${data.failed} failed.`,
+          processed: data.processed,
+          skipped: data.skipped,
+          failed: data.failed,
+          total: data.total,
+          errors: data.errors,
+        });
+      }
+    } catch (error) {
+      setSeedError(error?.message || 'Thumbnail seeding failed.');
+    } finally {
+      setSeedLoading(false);
+    }
+  };
   const [documents, setDocuments] = useState([]);
   const [users, setUsers] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -130,7 +181,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [storageFolder, setStorageFolder] = useState('');
   const [storageMessage, setStorageMessage] = useState('');
   const [newFolderName, setNewFolderName] = useState('');
-  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [creatingFolder, setCreatingFolder] = useState('');
+  const [seedLoading, setSeedLoading] = useState(false);
+  const [seedResult, setSeedResult] = useState(null);
+  const [seedError, setSeedError] = useState(null);
 
   const ADMIN_EMAIL = 'kaigwaakram123@gmail.com';
   const ADMIN_PHONE = '256749846848';
@@ -1124,9 +1178,61 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           <p className="text-sm text-gray-500">Approve subscription payments</p>
                         </div>
                       </button>
+                      <button
+                        onClick={seedThumbnails}
+                        disabled={seedLoading}
+                        className={`w-full flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-100 hover:border-emerald-300 hover:shadow-sm transition-all text-left ${seedLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      >
+                        <div className="w-10 h-10 bg-amber-100 rounded-lg flex items-center justify-center">
+                          <svg className="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                          </svg>
+                        </div>
+                        <div>
+                          <p className="font-medium text-gray-900">
+                            {seedLoading ? 'Generating Thumbnails...' : 'Generate Thumbnails'}
+                          </p>
+                          <p className="text-sm text-gray-500">
+                            {seedLoading ? 'Creating thumbnails for all documents...' : 'Create missing thumbnails for all documents'}
+                          </p>
+                        </div>
+                      </button>
                     </div>
                   </div>
                 </div>
+
+                {seedResult || seedError && (
+                  <div className="bg-white rounded-xl shadow-md p-6 mb-6 border">
+                    {seedResult && seedResult.message && (
+                      <div className="bg-emerald-50 border border-emerald-100 rounded-lg p-4">
+                        <h4 className="font-semibold text-emerald-900 mb-2">Thumbnail Seeding Complete</h4>
+                        <p className="text-emerald-800 text-sm mb-3">{seedResult.message}</p>
+                        <div className="flex gap-4 text-xs text-emerald-700">
+                          <span>Processed: <span className="font-bold">{seedResult.processed}</span></span>
+                          <span>Skipped: <span className="font-bold">{seedResult.skipped}</span></span>
+                          <span>Failed: <span className="font-bold">{seedResult.failed}</span></span>
+                          <span>Total: <span className="font-bold">{seedResult.total}</span></span>
+                        </div>
+                        {seedResult.errors && seedResult.errors.length > 0 && (
+                          <div className="mt-3">
+                            <p className="text-xs font-medium text-emerald-900 mb-1">Errors:</p>
+                            <ul className="text-xs text-emerald-600 list-disc list-inside space-y-1">
+                              {seedResult.errors.map((e, i) => (
+                                <li key={i}>{e.docId}: {e.error}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {seedError && (
+                      <div className="bg-red-50 border border-red-100 rounded-lg p-4">
+                        <h4 className="font-semibold text-red-900 mb-2">Thumbnail Seeding Error</h4>
+                        <p className="text-red-800 text-sm">{seedError}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="bg-gradient-to-r from-emerald-500 to-teal-600 rounded-2xl p-6 text-white">
                   <h3 className="text-lg font-semibold mb-2">Platform Health</h3>
