@@ -25,20 +25,133 @@ import { AnomalyProvider, useAnomaly } from './context/AnomalyContext';
 const PWA_PROMPT_SHOWN_KEY = 'medidocs_pwa_install_prompt_shown_v1';
 const PWA_INSTALLED_KEY = 'medidocs_pwa_installed_v1';
 const VIEW_STORAGE_KEY = 'medidocs_current_view';
-const VIEW_HASH_PREFIX = '#view=';
-const VALID_VIEWS = new Set(['home', 'courses', 'about', 'contact', 'privacy', 'profile', 'admin', 'semesters', 'courseunits', 'documents']);
+const VALID_VIEWS = new Set(['home', 'courses', 'about', 'contact', 'privacy', 'profile', 'admin', 'semesters', 'courseunits', 'documents', 'articles']);
 
-const getViewFromHash = () => {
-  if (typeof window === 'undefined') return null;
-  const hash = window.location.hash || '';
-  if (!hash.startsWith(VIEW_HASH_PREFIX)) return null;
-  const view = decodeURIComponent(hash.slice(VIEW_HASH_PREFIX.length));
-  return VALID_VIEWS.has(view) ? view : null;
+const SITE_URL = 'https://medidocs.onrender.com';
+
+const VIEW_META = {
+  home: {
+    title: 'MediDocs Uganda | Medical Study Materials & Courses',
+    description: 'MediDocs Uganda helps medical, nursing, laboratory, and health-science students study with course materials, quizzes, flashcards, clinical cases, OSCE practice, calculators, and AI-assisted learning.',
+    type: 'website',
+  },
+  courses: {
+    title: 'Courses & Study Tools | MediDocs Uganda',
+    description: 'Browse medical, nursing, laboratory, and clinical medicine courses with study tools, quizzes, flashcards, and notes for Ugandan students.',
+    type: 'website',
+  },
+  articles: {
+    title: 'Medical Articles | MediDocs Uganda',
+    description: 'Read medical education articles, clinical guides, and study resources written for Ugandan medical and nursing students.',
+    type: 'website',
+  },
+  about: {
+    title: 'About MediDocs Uganda',
+    description: 'Learn about MediDocs Uganda, the medical education platform for Ugandan students studying medicine, nursing, and clinical laboratory technology.',
+    type: 'website',
+  },
+  contact: {
+    title: 'Contact MediDocs Uganda',
+    description: 'Get in touch with MediDocs Uganda. Email kaigwaakram123@gmail.com or call +256 749 846 848.',
+    type: 'website',
+  },
+  privacy: {
+    title: 'Privacy Policy | MediDocs Uganda',
+    description: 'MediDocs Uganda privacy policy - how we collect, use, and protect your personal information.',
+    type: 'website',
+  },
+  documents: {
+    title: 'Study Documents | MediDocs Uganda',
+    description: 'Read online or download medical study materials, lecture notes, and past papers for Ugandan medical and nursing courses.',
+    type: 'website',
+  },
+  semesters: {
+    title: 'Semesters | MediDocs Uganda',
+    description: 'Browse course semesters and units for your medical or nursing programme.',
+    type: 'website',
+  },
+  courseunits: {
+    title: 'Course Units | MediDocs Uganda',
+    description: 'Browse course units and access documents, quizzes, flashcards, and notes for each unit.',
+    type: 'website',
+  },
+  profile: {
+    title: 'My Profile | MediDocs Uganda',
+    description: 'Manage your MediDocs Uganda profile, subscription, and study progress.',
+    type: 'website',
+  },
+  admin: {
+    title: 'Admin Dashboard | MediDocs Uganda',
+    description: 'MediDocs Uganda administrator dashboard for managing documents, users, payments, and subscriptions.',
+    type: 'website',
+  },
 };
 
-// Every fresh page load starts at Home. In-app navigation can still open
-// courses, documents, profiles, and other views without being reset.
-const getInitialView = () => 'home';
+const getViewFromPathname = () => {
+  if (typeof window === 'undefined') return 'home';
+  const pathname = window.location.pathname || '/';
+  const view = pathname.replace(/^\/+/, '').replace(/\/+$/, '') || 'home';
+  return VALID_VIEWS.has(view) ? view : 'home';
+};
+
+// Every fresh page load starts at Home. Returning visitors resume their last
+// explicitly stored view, including deep document pages they were already on.
+const getInitialView = () => {
+  try {
+    const storedView = localStorage.getItem(VIEW_STORAGE_KEY);
+    if (storedView && VALID_VIEWS.has(storedView)) return storedView;
+  } catch {
+    // Ignore storage errors.
+  }
+  return 'home';
+};
+
+const updatePageMeta = (view) => {
+  const m = VIEW_META[view] || VIEW_META.home;
+  const path = view === 'home' ? '/' : `/${view}`;
+  const url = `${SITE_URL}${path}`;
+  document.title = m.title;
+
+  const setMeta = (name, value) => {
+    let el = document.querySelector(`meta[name="${name}"]`);
+    if (!el) {
+      el = document.createElement('meta');
+      el.setAttribute('name', name);
+      document.head.appendChild(el);
+    }
+    el.setAttribute('content', value);
+  };
+
+  const setOg = (property, value) => {
+    let el = document.querySelector(`meta[property="${property}"]`);
+    if (!el) {
+      el = document.createElement('meta');
+      el.setAttribute('property', property);
+      document.head.appendChild(el);
+    }
+    el.setAttribute('content', value);
+  };
+
+  setMeta('description', m.description);
+  setOg('og:title', m.title);
+  setOg('og:description', m.description);
+  setOg('og:url', url);
+  setOg('og:type', m.type);
+  setOg('og:image', '/medidocs-icon.svg');
+  setOg('og:image:alt', 'MediDocs Uganda medical education platform');
+  setMeta('twitter:title', m.title);
+  setMeta('twitter:description', m.description);
+  setMeta('twitter:image', '/medidocs-icon.svg');
+  setMeta('twitter:card', 'summary');
+
+  let link = document.querySelector('link[rel="canonical"]');
+  if (!link) {
+    link = document.createElement('link');
+    link.setAttribute('rel', 'canonical');
+    document.head.appendChild(link);
+  }
+  link.setAttribute('href', url);
+};
 
 function AppContent() {
   const { currentUser, isAuthenticated, userProfile, isBanned, logout, refreshUserProfile } = useAuth();
@@ -121,43 +234,30 @@ function AppContent() {
     };
   }, []);
 
-  // Clear stale deep-link and persisted view state on a fresh page load.
-  // This prevents search-engine visits or browser reloads from reopening a
-  // previously selected documents screen instead of the homepage.
-  useEffect(() => {
-    const homeHash = `${VIEW_HASH_PREFIX}home`;
-    window.history.replaceState({ view: 'home' }, '', homeHash);
-    try {
-      localStorage.setItem(VIEW_STORAGE_KEY, 'home');
-    } catch {
-      // localStorage can be unavailable in restricted browser contexts.
-    }
-  }, []);
-
   useEffect(() => {
     const syncViewFromHistory = () => {
-      const view = getViewFromHash();
-      if (!view) return;
+      const view = getViewFromPathname();
       setCurrentView(view);
       try {
         localStorage.setItem(VIEW_STORAGE_KEY, view);
       } catch {
         // Ignore storage errors.
       }
+      updatePageMeta(view);
     };
 
     window.addEventListener('popstate', syncViewFromHistory);
-    window.addEventListener('hashchange', syncViewFromHistory);
 
-    if (!getViewFromHash()) {
-      window.history.replaceState({ view: currentView }, '', `${VIEW_HASH_PREFIX}${encodeURIComponent(currentView)}`);
+    const initialView = getViewFromPathname();
+    if (window.location.pathname !== (initialView === 'home' ? '/' : `/${initialView}`)) {
+      window.history.replaceState({ view: initialView }, '', initialView === 'home' ? '/' : `/${initialView}`);
     }
+    updatePageMeta(initialView);
 
     return () => {
       window.removeEventListener('popstate', syncViewFromHistory);
-      window.removeEventListener('hashchange', syncViewFromHistory);
     };
-  }, [currentView]);
+  }, []);
 
   // Keep every normal hyperlink inside the current browser tab. Some document
   // metadata is loaded dynamically, so this guard also covers anchors created
@@ -227,9 +327,10 @@ function AppContent() {
     } catch {
       // Ignore storage errors.
     }
-    const nextHash = `${VIEW_HASH_PREFIX}${encodeURIComponent(viewId)}`;
-    if (window.location.hash !== nextHash) {
-      window.history.pushState({ view: viewId }, '', nextHash);
+    updatePageMeta(viewId);
+    const nextPath = viewId === 'home' ? '/' : `/${viewId}`;
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({ view: viewId }, '', nextPath);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
     closeSidebar();

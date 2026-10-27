@@ -14,6 +14,7 @@ import AdaptiveQuiz from './AdaptiveQuiz';
 import CollaborativeNotes from './CollaborativeNotes';
 import AnalyticsDashboard from './AnalyticsDashboard';
 import AdvancedSearch from './AdvancedSearch';
+import Articles from './Articles';
 import LearningHub from './LearningHub';
 import StudyGroups from './StudyGroups';
 import { useTheme } from '../context/ThemeContext';
@@ -366,6 +367,9 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       break;
     case 'about':
       content = <AboutSection />;
+      break;
+    case 'articles':
+      content = <Articles />;
       break;
     case 'contact':
       content = <ContactSection onContactClick={onContactClick} />;

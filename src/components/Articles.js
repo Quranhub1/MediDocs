@@ -1,0 +1,131 @@
+import React, { useEffect, useState } from 'react';
+import {
+  collection,
+  getDocs,
+  query,
+  orderBy,
+  onSnapshot,
+} from 'firebase/firestore';
+import { db } from '../firebase';
+
+const Articles = () => {
+  const [articles, setArticles] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (!db) {
+      setLoading(false);
+      setError('Database is not configured.');
+      return;
+    }
+
+    const articlesRef = collection(db, 'articles');
+    const articlesQuery = query(articlesRef, orderBy('createdAt', 'desc'));
+
+    const unsubscribe = onSnapshot(
+      articlesQuery,
+      (snapshot) => {
+        const data = snapshot.docs.map((doc) => ({
+          id: doc.id,
+          ...doc.data(),
+        }));
+        setArticles(data);
+        setLoading(false);
+        setError(null);
+      },
+      (err) => {
+        console.error('[ARTICLES] Listener failed:', err);
+        setLoading(false);
+        setError('Unable to load articles.');
+      }
+    );
+
+    return unsubscribe;
+  }, []);
+
+  if (loading) {
+    return (
+      <section className="py-12 px-4">
+        <div className="max-w-3xl mx-auto text-center">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-emerald-500 mb-4 mx-auto"></div>
+          <p className="text-gray-500">Loading articles...</p>
+        </div>
+      </section>
+    );
+  }
+
+  if (error) {
+    return (
+      <section className="py-12 px-4">
+        <div className="max-w-3xl mx-auto text-center">
+          <div className="text-red-500 text-5xl mb-4">⚠️</div>
+          <h2 className="text-2xl font-bold text-gray-800 mb-4">Unable to load articles</h2>
+          <p className="text-gray-600 mb-6">{error}</p>
+          <button onClick={() => window.location.reload()} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600">
+            Try Again
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (articles.length === 0) {
+    return (
+      <section className="py-12 px-4">
+        <div className="max-w-3xl mx-auto">
+          <div className="text-center mb-10">
+            <h2 className="text-3xl font-bold text-gray-800 mb-3">Medical Articles</h2>
+            <p className="text-gray-600 max-w-xl mx-auto">Explore clinical guides, study tips, and education resources for Ugandan medical and nursing students.</p>
+          </div>
+          <div className="text-center py-8">
+            <p className="text-gray-500">No articles available at the moment.</p>
+            <p className="text-gray-400 text-sm mt-2">Check back soon for new medical education content.</p>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const formatDate = (value) => {
+    if (!value) return '';
+    const d = value.toDate ? value.toDate() : new Date(value);
+    return isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-UG', { year: 'numeric', month: 'long', day: 'numeric' });
+  };
+
+  return (
+    <section className="py-12 px-4">
+      <div className="max-w-3xl mx-auto">
+        <div className="text-center mb-10">
+          <h2 className="text-3xl font-bold text-gray-800 mb-3">Medical Articles</h2>
+          <p className="text-gray-600 max-w-xl mx-auto">Explore clinical guides, study tips, and education resources for Ugandan medical and nursing students.</p>
+        </div>
+
+        <div className="space-y-6">
+          {articles.map((article) => (
+            <article key={article.id} className="bg-white dark:bg-dark-card rounded-2xl shadow-lg hover:shadow-2xl transition-all border border-gray-100 dark:border-dark-border overflow-hidden">
+              <div className="p-6 md:p-8">
+                <div className="flex flex-wrap items-center gap-2 mb-3 text-xs text-gray-500 dark:text-dark-muted">
+                  <span>{article.category || 'Medical Education'}</span>
+                  <span>·</span>
+                  <span>{formatDate(article.createdAt)}</span>
+                  {article.readTime && <span>· {article.readTime} min read</span>}
+                </div>
+                <h3 className="text-2xl font-bold text-gray-900 dark:text-dark-text mb-3 line-clamp-2">{article.title || 'Untitled article'}</h3>
+                <p className="text-gray-600 dark:text-dark-muted leading-relaxed mb-6 line-clamp-3">{article.excerpt || article.summary || article.content || ''}</p>
+                <div className="flex items-center justify-between">
+                  <button className="touch-target inline-flex items-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-700 font-medium rounded-xl hover:bg-emerald-100 transition-colors text-sm">
+                    Read article
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" /></svg>
+                  </button>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+};
+
+export default Articles;
