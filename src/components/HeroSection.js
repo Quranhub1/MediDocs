@@ -160,7 +160,9 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCate
                   type="button"
                   key={cat.id}
                   onClick={() => {
-                    if (onViewChange) {
+                    if (onCategorySelect) {
+                      onCategorySelect(cat.id);
+                    } else if (onViewChange) {
                       onViewChange('courses');
                     }
                   }}
