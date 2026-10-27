@@ -626,7 +626,7 @@ export const generateAndSaveDocumentThumbnail = async (doc) => {
     if (!doc || doc.thumbnailUrl) return { success: false, skipped: true, reason: 'already has thumbnail' };
     if (!doc.fileUrl) return { success: false, error: 'no file URL' };
 
-    const { generateThumbnail } = await import('../utils/thumbnailGenerator');
+    const { generateThumbnail, generateTextThumbnail } = await import('../utils/thumbnailGenerator');
 
     let thumbResult;
     if (doc.documentFile) {
