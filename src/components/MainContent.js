@@ -70,10 +70,6 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   const [loadError, setLoadError] = useState(null);
   const hasLoadedResourcesRef = useRef(false);
 
-  // Keep the homepage lightweight: the old implementation loaded all 3,000+ documents
-  // through a collectionGroup listener even though the homepage only needs 10.
-  // Firestore already has persistent local caching enabled, so use the small server
-  // index here and let the selected unit load its own documents.
   useEffect(() => {
     let mounted = true;
     setLoading(true);
@@ -102,24 +98,19 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       setLoadError(null);
     });
 
-    // Course hierarchy listeners remain account-gated; document metadata alone
-    // is public, while opening/downloading is checked centrally below.
+    // Course hierarchy listeners are available to all visitors so public
+    // browsing works without logging in. Only opening/downloading is gated.
     let unsubscribeCourses = () => {};
-    if (isAuthenticated) {
-      unsubscribeCourses = subscribeToCourses((nextCourses) => {
-        if (!mounted) return;
-        setCourses(nextCourses || []);
-      }, (error) => console.error('[REALTIME] MainContent courses:', error));
-    } else {
-      setCourses([]);
-    }
+    unsubscribeCourses = subscribeToCourses((nextCourses) => {
+      if (!mounted) return;
+      setCourses(nextCourses || []);
+    }, (error) => console.error('[REALTIME] MainContent courses:', error));
 
     return () => {
       mounted = false;
       unsubscribeCourses();
     };
-  }, [isAuthenticated]);
-
+  }, []);
 
   useEffect(() => {
     // Preserve the selected hierarchy across browser reloads. The previous
@@ -351,7 +342,8 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
         <HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} onViewChange={setView} />
         <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} />
         <LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onLoginClick={onLoginClick} />
-        {!isAuthenticated ? (
+        <><StatsSection /><div className="space-y-0"><CourseGrid courses={courses} onBrowseClick={handleCourseClick} /></div></>
+        {!isAuthenticated && (
           <div className="max-w-2xl mx-auto px-4 py-8 text-center">
             <p className="text-gray-600 mb-4">Browse study materials freely. Log in or create a free account to open or download documents. Premium materials require an active subscription.</p>
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
@@ -359,8 +351,6 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
               <button onClick={onRegisterClick} className="px-6 py-3 bg-white text-emerald-700 border border-emerald-600 rounded-xl font-semibold hover:bg-emerald-50 transition-colors">Create free account</button>
             </div>
           </div>
-        ) : (
-          <><StatsSection /><div className="space-y-0"><CourseGrid courses={courses} onBrowseClick={handleCourseClick} /></div></>
         )}
         <PaymentModal show={showPaymentModal} selectedPlan={selectedPaymentPlan} onClose={() => setShowPaymentModal(false)} onPaymentSuccess={async () => { await refreshUserProfile?.(); }} />
       </div>
