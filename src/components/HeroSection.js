@@ -206,7 +206,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                   <div className="w-14 h-14 rounded-2xl bg-white/30 backdrop-blur-sm flex items-center justify-center mb-6 border border-white/30 shadow-lg">
                     {stat.icon}
                   </div>
-                  {stat.loading ? (
+                  {stat.loading || stat.number === '0' ? (
                     <span className="block text-4xl font-extrabold text-white animate-shimmer">--</span>
                   ) : (
                     <span className="block text-4xl font-extrabold text-white">{stat.number}{stat.label === 'AI Study Assistant' ? '' : '+'}</span>
