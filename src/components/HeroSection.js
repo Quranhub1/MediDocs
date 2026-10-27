@@ -181,11 +181,11 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCate
                       <span className="text-xl">{stat.icon}</span>
                     </div>
                     {stat.loading ? (
-                      <span className="text-3xl font-bold text-white animate-shimmer">--</span>
+                      <span className="block text-3xl font-bold text-white animate-shimmer">--</span>
                     ) : (
-                      <span className="text-4xl font-extrabold text-white">{stat.number}{stat.label === 'AI Study Assistant' ? '' : '+'}</span>
+                      <span className="block text-4xl font-extrabold text-white">{stat.number}{stat.label === 'AI Study Assistant' ? '' : '+'}</span>
                     )}
-                    <span className="mt-2 text-sm text-white/70 font-medium tracking-wide uppercase">{stat.label}</span>
+                    <span className="mt-3 block text-sm text-white/70 font-medium tracking-wide uppercase">{stat.label}</span>
                   </div>
                   <div className="absolute top-0 right-0 w-full h-full bg-gradient-to-b from-transparent to-black/10 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none"></div>
                 </div>
@@ -219,8 +219,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCate
                     <span className="text-xs font-semibold text-white/90 uppercase tracking-wider group-hover:underline group-hover:text-white">Explore {cat.label} →</span>
                   </div>
                 </button>
-              ))}
-            )}
+              )))
           </div>
 
           <p className="text-sm text-white/70">Join thousands of Ugandan medical students achieving their dreams</p>
