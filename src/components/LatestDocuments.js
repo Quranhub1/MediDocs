@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import LimitReachedModal from './LimitReachedModal';
 import PaymentModal from './PaymentModal';
 
-const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDocument, onDownloadDocument }) => {
+const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDocument, onDownloadDocument, onLoginClick }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [showLimitModal, setShowLimitModal] = useState(false);
@@ -14,7 +14,7 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
   const [selectedPlan, setSelectedPlan] = useState(null);
 
   const { viewedCount, limitReached, hasViewed, recordView, isSubscriber, FREE_VIEW_LIMIT } = useViewLimit(userProfile);
-  const { refreshUserProfile } = useAuth();
+  const { refreshUserProfile, isAuthenticated } = useAuth();
 
   const getFileTypeIcon = (filePath) => {
     if (!filePath) return '📄';
@@ -68,6 +68,10 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
   }, [displayDocuments.length, isPaused, goToNext]);
 
   const handleReadOnline = (doc) => {
+    if (!isAuthenticated || !user || user.isAnonymous) {
+      onLoginClick?.();
+      return;
+    }
     if (!isSubscriber) {
       const isPremium = doc.status === 'premium';
       if (isPremium) {
@@ -84,6 +88,10 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
   };
 
   const handleDownload = (doc) => {
+    if (!isAuthenticated || !user || user.isAnonymous) {
+      onLoginClick?.();
+      return;
+    }
     if (!isSubscriber) {
       const isPremium = doc.status === 'premium';
       if (isPremium) {
@@ -135,10 +143,13 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
         <div className="text-center mb-10">
           <h2 className="text-3xl font-bold text-gray-800 mb-3">Latest Documents</h2>
           <p className="text-gray-600 max-w-xl mx-auto">Stay updated with the newest study materials added to our platform</p>
-          {!isSubscriber && (
+          {isAuthenticated && !isSubscriber && (
             <p className="text-sm text-emerald-700 mt-2 font-medium">
               Free views remaining: {remainingViews} of {FREE_VIEW_LIMIT}
             </p>
+          )}
+          {!isAuthenticated && (
+            <p className="text-sm text-gray-500 mt-2">Preview study materials now. Log in to read or download.</p>
           )}
         </div>
 
