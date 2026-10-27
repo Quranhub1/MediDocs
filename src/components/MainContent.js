@@ -50,6 +50,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   const [selectedPaymentPlan, setSelectedPaymentPlan] = useState('monthly');
   const [courses, setCourses] = useState([]);
   const [latestDocuments, setLatestDocuments] = useState([]);
+  const [resourceRefreshKey, setResourceRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [subLoading, setSubLoading] = useState(false);
   const [selectedCourse, setSelectedCourse] = useState(null);
@@ -118,7 +119,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       mounted = false;
       unsubscribeCourses();
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, resourceRefreshKey]);
 
 
   useEffect(() => {
@@ -349,8 +350,8 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
     return (
       <div>
         <HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} onViewChange={setView} />
-        <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} />
-        <LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onLoginClick={onLoginClick} />
+        <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} />
+        <LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onLoginClick={onLoginClick} onRetry={() => setResourceRefreshKey((key) => key + 1)} />
         {!isAuthenticated ? (
           <div className="max-w-2xl mx-auto px-4 py-8 text-center">
             <p className="text-gray-600 mb-4">Browse study materials freely. Log in or create a free account to open or download documents. Premium materials require an active subscription.</p>
@@ -445,7 +446,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       content = <PrivacySection />;
       break;
     default:
-      content = <div className="space-y-0"><HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} /><StatsSection /><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} /><CourseGrid courses={courses} onBrowseClick={handleCourseClick} /></div>;
+      content = <div className="space-y-0"><HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} /><StatsSection /><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /><CourseGrid courses={courses} onBrowseClick={handleCourseClick} /></div>;
       break;
   }
 
