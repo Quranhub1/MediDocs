@@ -20,7 +20,7 @@ import {
 } from '../services/FirestoreService';
 
 const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
-  const { userProfile } = useAuth();
+  const { userProfile, isAuthenticated } = useAuth();
   const profilePhoto = userProfile?.photoURL || user?.photoURL || '';
   const displayName = userProfile?.name || user?.displayName || user?.email?.split('@')[0] || 'User';
 
@@ -120,7 +120,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
             and study resources for Ugandan Medicine, Nursing, and Clinical Laboratory programmes.
           </p>
 
-          {!user ? (
+          {!isAuthenticated ? (
             <div className="flex flex-col sm:flex-row gap-4 justify-center max-w-md mx-auto mb-10 md:mb-12">
               <button
                 type="button"
