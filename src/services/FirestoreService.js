@@ -337,7 +337,13 @@ export const fetchTotalUsersCount = async (forceRefresh = false) => {
     } catch {}
     return { success: true, totalUsers };
   } catch (error) {
-    return { success: false, totalUsers: 0, error: error?.message || 'User count unavailable' };
+    // Never fail on quota - return last cached value instead of 0
+    let lastCached = 0;
+    try {
+      const stored = JSON.parse(localStorage.getItem(USER_COUNT_CACHE_KEY) || 'null');
+      if (stored?.cachedAt) lastCached = Number(stored.totalUsers) || 0;
+    } catch {}
+    return { success: true, totalUsers: lastCached, cached: true, warning: error?.message || 'User count unavailable' };
   }
 };
 
