@@ -95,18 +95,20 @@ const countFirebaseAuthUsers = async () => {
 };
 
 app.get('/api/users/count', async (req, res) => {
-  res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=1500');
+  res.setHeader('Cache-Control', 'no-store');
 
-  if (
-    publicUserCountCache.value !== null &&
-    Date.now() - publicUserCountCache.cachedAt < PUBLIC_USER_COUNT_CACHE_MS
-  ) {
-    return res.json({ success: true, totalUsers: publicUserCountCache.value, cached: true });
+  // Use Firebase Authentication first: listing users does not consume
+  // Firestore document-read quota, which has been exhausted on this project.
+  // This metric represents registered accounts; the homepage labels it
+  // "Ugandan Students" because MediDocs is dedicated to Ugandan programmes.
+  try {
+    const totalUsers = await countFirebaseAuthUsers();
+    publicUserCountCache = { value: totalUsers, cachedAt: Date.now() };
+    return res.json({ success: true, totalUsers, source: 'firebase-auth' });
+  } catch (authError) {
+    console.warn('[USER COUNT] Firebase Auth count unavailable; trying Firestore:', authError?.message || authError);
   }
 
-  // Prefer the profile collection for compatibility with the existing metric.
-  // If Firestore quota is exhausted, fall back to Firebase Authentication's
-  // paginated user listing instead of making the homepage statistic disappear.
   try {
     if (!adminDb) throw new Error('Firestore Admin is not configured');
     const snapshot = await adminDb.collection('users').count().get();
@@ -114,16 +116,7 @@ app.get('/api/users/count', async (req, res) => {
     publicUserCountCache = { value: totalUsers, cachedAt: Date.now() };
     return res.json({ success: true, totalUsers, source: 'firestore' });
   } catch (firestoreError) {
-    console.warn('[USER COUNT] Firestore count unavailable; trying Firebase Auth:', firestoreError?.message || firestoreError);
-  }
-
-  try {
-    const totalUsers = await countFirebaseAuthUsers();
-    publicUserCountCache = { value: totalUsers, cachedAt: Date.now() };
-    return res.json({ success: true, totalUsers, source: 'firebase-auth' });
-  } catch (authError) {
-    console.error('[USER COUNT] Firestore and Firebase Auth counts failed:', authError?.message || authError);
-    // Serve the last known value, if this process previously fetched one.
+    console.error('[USER COUNT] Firebase Auth and Firestore counts failed:', firestoreError?.message || firestoreError);
     if (publicUserCountCache.value !== null) {
       return res.json({ success: true, totalUsers: publicUserCountCache.value, stale: true });
     }
