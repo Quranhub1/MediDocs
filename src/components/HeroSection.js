@@ -6,7 +6,7 @@ import {
   fetchCourses,
 } from '../services/FirestoreService';
 
-const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
+const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCategorySelect }) => {
   const { userProfile } = useAuth();
   const profilePhoto = userProfile?.photoURL || user?.photoURL || '';
   const displayName = userProfile?.name || user?.displayName || user?.email?.split('@')[0] || 'User';
@@ -151,21 +151,23 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
           </div>
 
           <div className="max-w-3xl mx-auto mb-14">
-            <h2 className="text-2xl font-bold text-white mb-6 text-center">Start learning by category</h2>
+            <h2 className="text-2xl font-bold text-white mb-6 text-center drop-shadow-md">Start learning by category</h2>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               {categories.map((cat) => (
                 <button
+                  type="button"
                   key={cat.id}
                   onClick={() => {
                     if (onViewChange) {
                       onViewChange('courses');
                     }
                   }}
-                  className={`p-6 rounded-2xl border border-white/40 bg-gradient-to-br ${cat.color} hover:shadow-lg hover:-translate-y-1 transition-all group text-left`}
+                  aria-label={`Browse ${cat.label} learning materials`}
+                  className={`min-h-40 p-5 sm:p-6 rounded-2xl border border-white/40 bg-gradient-to-br ${cat.color} hover:shadow-lg hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80 transition-all group text-left`}
                 >
                   <span className="text-2xl mb-2 block">{cat.icon}</span>
                   <h3 className="font-bold text-white">{cat.label}</h3>
-                  <span className="text-xs text-white/90 font-semibold group-hover:underline">Browse materials →</span>
+                  <span className="text-xs text-white font-semibold group-hover:underline">Explore courses & tools →</span>
                 </button>
               ))}
             )}

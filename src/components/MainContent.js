@@ -59,6 +59,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   const [showAdvancedSearch, setShowAdvancedSearch] = useState(false);
   const [showLearningHub, setShowLearningHub] = useState(false);
   const [showStudyGroups, setShowStudyGroups] = useState(false);
+  const [activeCourseCategory, setActiveCourseCategory] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const hasLoadedResourcesRef = useRef(false);
 
@@ -136,7 +137,30 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
     }
   }, [selectedCourse, selectedSemester, selectedUnit, semesters, courseUnits, documents]);
 
+  const handleCategorySelect = (categoryId) => {
+    if (categoryId === 'osce') {
+      setActiveCourseCategory(null);
+      setView('courses');
+      setShowLearningHub(true);
+      return;
+    }
+    setActiveCourseCategory(categoryId);
+    setView('courses');
+  };
+
+  const getCategoryFilteredCourses = () => {
+    if (!activeCourseCategory) return courses;
+    const patterns = {
+      medicine: /medicine|medical|clinical medicine/i,
+      nursing: /nurs/i,
+      laboratory: /laboratory|laboratories|\blab\b|\bclt\b/i
+    };
+    const pattern = patterns[activeCourseCategory];
+    return pattern ? courses.filter((course) => pattern.test(String(course?.name || ''))) : courses;
+  };
+
   const handleCourseClick = (course) => {
+    setActiveCourseCategory(null);
     setSelectedCourse(course);
     setSelectedSemester(null);
     setSelectedUnit(null);
@@ -292,7 +316,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   if (view === 'home') {
     return (
       <div>
-        <HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} onViewChange={setView} />
+        <HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} onViewChange={setView} onCategorySelect={handleCategorySelect} />
         <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} />
         {!user && <div className="max-w-2xl mx-auto px-4 py-8 text-center"><p className="text-gray-600 mb-4">Login to access all documents</p><button onClick={onLoginClick} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600 transition-colors">Login</button></div>}
         {user && <><StatsSection /><div className="space-y-0"><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} /><CourseGrid courses={courses} onBrowseClick={handleCourseClick} /></div></>}
@@ -315,6 +339,16 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
               <div className="mb-8 text-center">
                 <h1 className="text-3xl md:text-4xl font-bold text-gray-800 dark:text-dark-text">Courses & Study Tools</h1>
                 <p className="mt-2 text-gray-600 dark:text-gray-300">Choose a course, or jump straight into your study tools.</p>
+                {activeCourseCategory && (
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+                    <span className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                      Showing {activeCourseCategory === 'medicine' ? 'Medicine' : activeCourseCategory === 'nursing' ? 'Nursing' : 'Clinical Laboratory'} courses
+                    </span>
+                    <button type="button" onClick={() => setActiveCourseCategory(null)} className="rounded-lg border border-emerald-600 px-3 py-1.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:text-emerald-300 dark:hover:bg-emerald-900/30">
+                      Show all courses
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="mb-10 rounded-3xl bg-white/90 dark:bg-gray-800/90 p-5 md:p-7 shadow-xl border border-emerald-100 dark:border-gray-700">
@@ -350,7 +384,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
                 </div>
               </div>
 
-              <CourseGrid courses={courses} onBrowseClick={handleCourseClick} />
+              <CourseGrid courses={getCategoryFilteredCourses()} onBrowseClick={handleCourseClick} />
             </div>
           </div>
         </div>
@@ -378,7 +412,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       content = <PrivacySection />;
       break;
     default:
-      content = <div className="space-y-0"><HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} /><StatsSection /><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} /><CourseGrid courses={courses} onBrowseClick={handleCourseClick} /></div>;
+      content = <div className="space-y-0"><HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} onCategorySelect={handleCategorySelect} /><StatsSection /><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} /><CourseGrid courses={courses} onBrowseClick={handleCourseClick} /></div>;
       break;
   }
 
