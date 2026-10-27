@@ -302,7 +302,6 @@ const USER_COUNT_CACHE_KEY = 'medidocs_user_count_v1';
 const USER_COUNT_CACHE_MS = 30 * 60 * 1000;
 
 export const fetchTotalUsersCount = async (forceRefresh = false) => {
-  if (!db) return { success: false, totalUsers: 0, error: 'Firestore is not configured' };
   if (!forceRefresh) {
     try {
       const stored = JSON.parse(localStorage.getItem(USER_COUNT_CACHE_KEY) || 'null');
@@ -311,12 +310,30 @@ export const fetchTotalUsersCount = async (forceRefresh = false) => {
       }
     } catch {}
   }
+
+  // User profiles are private. Fetch only the aggregate count from the server
+  // rather than issuing a client-side Firestore aggregation over /users.
   try {
-    const { collection, count, getCountFromServer } = await import('firebase/firestore');
-    const snapshot = await getCountFromServer(collection(db, 'users'));
-    const totalUsers = snapshot.data().count;
+    const response = await fetch('/api/users/count', {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: forceRefresh ? 'no-store' : 'default'
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) {
+      return {
+        success: false,
+        totalUsers: 0,
+        error: result.error || 'User count unavailable'
+      };
+    }
+
+    const totalUsers = Number(result.totalUsers) || 0;
     try {
-      localStorage.setItem(USER_COUNT_CACHE_KEY, JSON.stringify({ cachedAt: Date.now(), totalUsers }));
+      localStorage.setItem(USER_COUNT_CACHE_KEY, JSON.stringify({
+        cachedAt: Date.now(),
+        totalUsers
+      }));
     } catch {}
     return { success: true, totalUsers };
   } catch (error) {
