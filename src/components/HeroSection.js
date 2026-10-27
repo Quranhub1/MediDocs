@@ -22,25 +22,25 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
   ];
 
   return (
-    <section className="relative bg-white overflow-hidden">
+    <section className="relative min-h-[70vh] overflow-hidden">
       <BackgroundImages />
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 z-10">
         <div className="text-center pt-16 md:pt-24 pb-12 md:pb-20">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-50 border border-emerald-100 text-emerald-700 text-sm font-semibold mb-6">
-            <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-sm font-semibold mb-6">
+            <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
             New: AI-powered OSCE practice now live
           </div>
           <div className="flex items-center justify-center gap-3 mb-6">
             <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/30">
               <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9 21v-6h6v6" /></svg>
             </div>
-            <span className="text-3xl md:text-4xl font-extrabold text-gray-900 tracking-tight">MediDocs<span className="text-transparent bg-gradient-to-r from-emerald-500 to-teal-600 bg-clip-text">Uganda</span></span>
+            <span className="text-3xl md:text-4xl font-extrabold text-white tracking-tight">MediDocs<span className="text-transparent bg-gradient-to-r from-emerald-400 to-teal-500 bg-clip-text">Uganda</span></span>
           </div>
-          <h1 className="text-4xl md:text-6xl font-extrabold text-gray-900 mb-6 leading-tight">
+          <h1 className="text-4xl md:text-6xl font-extrabold text-white mb-6 leading-tight">
             Study smarter.{' '}
-            <span className="text-transparent bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-600 bg-clip-text">Pass your medical exams.</span>
+            <span className="text-transparent bg-gradient-to-r from-emerald-400 via-teal-500 to-cyan-400 bg-clip-text">Pass your medical exams.</span>
           </h1>
-          <p className="text-lg md:text-xl text-gray-600 mb-10 max-w-2xl mx-auto leading-relaxed">
+          <p className="text-lg md:text-xl text-white/90 mb-10 max-w-2xl mx-auto leading-relaxed">
             The complete medical education platform for Ugandan students. Access course materials, quizzes, flashcards,
             clinical cases, OSCE practice, and AI-powered tutoring built for Certificate, Diploma, and Degree programs.
           </p>
@@ -51,7 +51,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.1 0-2 .9-2 2s.9 2 2 2-2 .9-2 2-2-2-2-2z" /></svg>
                 <span>Create free account</span>
               </button>
-              <button onClick={onLoginClick} className="flex-1 px-8 py-4 border-2 border-emerald-500 text-emerald-600 font-semibold rounded-xl hover:bg-emerald-50 transition-all">
+              <button onClick={onLoginClick} className="flex-1 px-8 py-4 border-2 border-white/50 text-white font-semibold rounded-xl hover:bg-white/10 transition-all">
                 Login
               </button>
             </div>
@@ -71,9 +71,10 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-3xl mx-auto mb-14">
             {stats.map((stat) => (
-              <div key={stat.label} className="p-6 rounded-2xl bg-gray-50 border border-gray-100 shadow-sm hover:shadow-md transition-all">
-                <span className="text-2xl font-bold text-emerald-600">{stat.number}</span>
-                <span className="mt-1 text-sm text-gray-600">{stat.label}</span>
+              <div key={stat.label} className="p-6 rounded-2xl bg-white/5 border border-white/10 shadow-sm hover:shadow-md transition-all">
+                <span className="text-2xl font-bold text-white mb-2 block">{stat.icon}</span>
+                <span className="text-2xl font-bold text-emerald-400">{stat.number}</span>
+                <span className="mt-1 text-sm text-gray-300">{stat.label}</span>
               </div>
             ))}
           </div>
@@ -95,7 +96,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
             </div>
           </div>
 
-          <p className="text-sm text-gray-500">Join thousands of Ugandan medical students achieving their dreams</p>
+          <p className="text-sm text-white/70">Join thousands of Ugandan medical students achieving their dreams</p>
         </div>
       </div>
     </section>
