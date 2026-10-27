@@ -37,9 +37,11 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
     const loadStats = async () => {
       try {
         // Fetch each stat independently to avoid any result-order confusion
-        const docCountResult = await fetchTotalResourceCount(false);
+        // Force a fresh read for the homepage cards; the service keeps its own
+        // versioned caches for other callers, but old swapped values must not persist here.
+        const docCountResult = await fetchTotalResourceCount(true);
         const coursesResult = await fetchCourses(false);
-        const usersResult = await fetchTotalUsersCount(false);
+        const usersResult = await fetchTotalUsersCount(true);
 
         if (!mounted) return;
 
