@@ -1,24 +1,88 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import BackgroundImages from './BackgroundImages';
 import { useAuth } from '../context/AuthContext';
+import {
+  fetchTotalResourceCount,
+  fetchCourses,
+} from '../services/FirestoreService';
 
 const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
   const { userProfile } = useAuth();
   const profilePhoto = userProfile?.photoURL || user?.photoURL || '';
   const displayName = userProfile?.name || user?.displayName || user?.email?.split('@')[0] || 'User';
 
-  const stats = [
-    { number: '500+', label: 'Study Materials', icon: '📚' },
-    { number: '12+', label: 'Courses & Programs', icon: '🎓' },
-    { number: '10K+', label: 'Ugandan Students', icon: '👨‍⚕️' },
-    { number: '24/7', label: 'AI Study Assistant', icon: '🤖' }
-  ];
+  const [stats, setStats] = useState({
+    documents: { number: '0', label: 'Study Materials', icon: '📚', loading: true },
+    courses: { number: '0', label: 'Courses & Programs', icon: '🎓', loading: true },
+    students: { number: '0', label: 'Ugandan Students', icon: '👨‍⚕️', loading: true },
+    ai: { number: '24/7', label: 'AI Study Assistant', icon: '🤖', loading: false },
+  });
+
+  useEffect(() => {
+    let mounted = true;
+
+    const loadStats = async () => {
+      try {
+        const [countResult, coursesResult] = await Promise.all([
+          fetchTotalResourceCount(false),
+          fetchCourses(false),
+        ]);
+
+        if (!mounted) return;
+
+        setStats((prev) => ({
+          ...prev,
+          documents: {
+            ...prev.documents,
+            number: countResult.success ? String(countResult.totalDocuments) : '0',
+            loading: false,
+          },
+          courses: {
+            ...prev.courses,
+            number: coursesResult.success
+              ? String(coursesResult.data.length)
+              : '0',
+            loading: false,
+          },
+        }));
+      } catch (error) {
+        console.error('[HERO] Failed to load stats:', error);
+        if (mounted) {
+          setStats((prev) => ({
+            ...prev,
+            documents: { ...prev.documents, loading: false },
+            courses: { ...prev.courses, loading: false },
+          }));
+        }
+      }
+
+      if (mounted) {
+        setStats((prev) => ({
+          ...prev,
+          students: { ...prev.students, loading: false },
+        }));
+      }
+    };
+
+    void loadStats();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const categories = [
     { id: 'medicine', label: 'Medicine', icon: '🩺', color: 'from-emerald-500 to-teal-600' },
     { id: 'nursing', label: 'Nursing', icon: '🩹', color: 'from-blue-500 to-indigo-600' },
     { id: 'laboratory', label: 'Clinical Laboratory', icon: '🔬', color: 'from-purple-500 to-pink-600' },
-    { id: 'osce', label: 'OSCE Prep', icon: '📋', color: 'from-amber-500 to-orange-600' }
+    { id: 'osce', label: 'OSCE Prep', icon: '📋', color: 'from-amber-500 to-orange-600' },
+  ];
+
+  const statList = [
+    stats.documents,
+    stats.courses,
+    stats.students,
+    stats.ai,
   ];
 
   return (
@@ -70,22 +134,33 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
           )}
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-3xl mx-auto mb-14">
-            {stats.map((stat) => (
-              <div key={stat.label} className="p-6 rounded-2xl bg-white/5 border border-white/10 shadow-sm hover:shadow-md transition-all">
+            {statList.map((stat) => (
+              <div
+                key={stat.label}
+                className="p-6 rounded-2xl bg-white/5 border border-white/10 shadow-sm hover:shadow-md transition-all group"
+              >
                 <span className="text-2xl font-bold text-white mb-2 block">{stat.icon}</span>
-                <span className="text-2xl font-bold text-emerald-400">{stat.number}</span>
+                {stat.loading ? (
+                  <span className="text-2xl font-bold text-emerald-400 animate-shimmer">--</span>
+                ) : (
+                  <span className="text-3xl font-bold text-emerald-400">{stat.number}{stat.label === 'AI Study Assistant' ? '' : '+'}</span>
+                )}
                 <span className="mt-1 text-sm text-gray-300">{stat.label}</span>
               </div>
             ))}
           </div>
 
           <div className="max-w-3xl mx-auto mb-14">
-            <h2 className="text-2xl font-bold text-gray-900 mb-6 text-center">Start learning by category</h2>
+            <h2 className="text-2xl font-bold text-white mb-6 text-center">Start learning by category</h2>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               {categories.map((cat) => (
                 <button
                   key={cat.id}
-                  onClick={() => onViewChange?.('courses')}
+                  onClick={() => {
+                    if (onViewChange) {
+                      onViewChange('courses');
+                    }
+                  }}
                   className={`p-6 rounded-2xl border border-white/40 bg-gradient-to-br ${cat.color} hover:shadow-lg hover:-translate-y-1 transition-all group text-left`}
                 >
                   <span className="text-2xl mb-2 block">{cat.icon}</span>
@@ -93,7 +168,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                   <span className="text-xs text-white/90 font-semibold group-hover:underline">Browse materials →</span>
                 </button>
               ))}
-            </div>
+            )}
           </div>
 
           <p className="text-sm text-white/70">Join thousands of Ugandan medical students achieving their dreams</p>
