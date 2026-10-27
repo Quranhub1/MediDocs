@@ -1461,6 +1461,138 @@ const generateSitemapXml = async () => {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"\n        xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9\n        http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">\n${lines.join('\n')}\n</urlset>\n`;
 };
 
+app.post('/api/admin/seed-thumbnails', async (req, res) => {
+  if (!adminDb) {
+    return res.status(503).json({ success: false, error: 'Firebase Admin not initialized. Set FIREBASE_SERVICE_ACCOUNT.' });
+  }
+
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME || process.env.REACT_APP_CLOUDINARY_CLOUD_NAME || 'nasvtpxr';
+  const uploadPreset = process.env.CLOUDINARY_UPLOAD_PRESET || process.env.REACT_APP_CLOUDINARY_UPLOAD_PRESET || 'medidocs_profile_photos';
+
+  if (!cloudName || !uploadPreset) {
+    return res.status(503).json({ success: false, error: 'Cloudinary not configured' });
+  }
+
+  const COURSE_COLORS = {
+    medicine: ['#10b981', '#0d9488'],
+    nursing: ['#3b82f6', '#4f46e5'],
+    'clinical-medicine': ['#a855f7', '#ec4899'],
+    'medical-lab': ['#8b5cf6', '#a855f7'],
+    pharmacy: ['#f59e0b', '#fb923c'],
+  };
+
+  const TAILWIND_COLORS = {
+    emerald: '#10b981', teal: '#0d9488', blue: '#3b82f6', indigo: '#4f46e5',
+    purple: '#a855f7', pink: '#ec4899', violet: '#8b5cf6', amber: '#f59e0b',
+    orange: '#fb923c', rose: '#f43f5e', slate: '#64748b',
+  };
+
+  const getCourseColors = (courseId) => {
+    const key = (courseId || '').toLowerCase();
+    const colors = COURSE_COLORS[key] || ['#64748b', '#475569'];
+    return colors;
+  };
+
+  const generateSvgThumbnail = (title, courseId, fileType) => {
+    const [c1, c2] = getCourseColors(courseId);
+    const typeLetter = fileType === 'pdf' ? 'PDF' : fileType === 'doc' || fileType === 'docx' ? 'DOC' : 'IMG';
+    const safeTitle = (title || 'Document').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const words = safeTitle.split(' ');
+    let line = '';
+    const lines = [];
+    const maxWidth = 160;
+    for (const word of words) {
+      const testLine = line ? line + ' ' + word : word;
+      if (testLine.length > 22 && line !== '') {
+        lines.push(line);
+        line = word;
+      } else {
+        line = testLine;
+      }
+    }
+    lines.push(line);
+    const lineHeight = 16;
+    const startY = 130 - ((lines.length - 1) * lineHeight / 2);
+
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">
+      <defs>
+        <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" style="stop-color:${c1};stop-opacity:1" />
+          <stop offset="100%" style="stop-color:${c2};stop-opacity:1" />
+        </linearGradient>
+      </defs>
+      <rect width="400" height="400" fill="url(#grad)" />
+      <rect x="8" y="8" width="384" height="384" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="2" rx="24" ry="24" />
+      <text x="200" y="150" font-family="Arial, sans-serif" font-size="56" font-weight="bold" fill="white" text-anchor="middle" opacity="0.9">${typeLetter}</text>
+      ${lines.map((l, i) => `<text x="200" y="${startY + i * lineHeight}" font-family="Arial, sans-serif" font-size="16" fill="white" text-anchor="middle" opacity="0.95">${l}</text>`).join('')}
+      <text x="200" y="380" font-family="Arial, sans-serif" font-size="12" fill="rgba(255,255,255,0.6)" text-anchor="middle">MediDocs Uganda</text>
+    </svg>`;
+    return svg;
+  };
+
+  try {
+    const documentsSnapshot = await adminDb.collectionGroup('documents').get();
+    let processed = 0;
+    let skipped = 0;
+    let failed = 0;
+    const errors = [];
+
+    for (const doc of documentsSnapshot.docs) {
+      const data = doc.data();
+      if (data.thumbnailUrl) {
+        skipped++;
+        continue;
+      }
+
+      try {
+        const fileType = (data.fileType || data.filePath?.split('.').pop() || 'DOC').toLowerCase();
+        const svg = generateSvgThumbnail(data.title, data.courseId, fileType);
+        const svgBuffer = Buffer.from(svg, 'utf8');
+        const base64Svg = svgBuffer.toString('base64');
+        const dataUri = `data:image/svg+xml;base64,${base64Svg}`;
+
+        const formData = new FormData();
+        formData.append('file', dataUri);
+        formData.append('upload_preset', uploadPreset);
+        formData.append('folder', 'thumbnails');
+
+        const uploadResponse = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+          method: 'POST',
+          body: formData,
+        });
+
+        const uploadResult = await uploadResponse.json();
+
+        if (!uploadResponse.ok || !uploadResult.secure_url) {
+          throw new Error(uploadResult.error?.message || `Cloudinary upload failed (HTTP ${uploadResponse.status})`);
+        }
+
+        const docRefPath = `RESOURCES_STUDYPEDIA/${data.courseId}/semesters/${data.semesterId}/courseunits/${data.unitId}/documents/${doc.id}`;
+        await adminDb.doc(docRefPath).update({ thumbnailUrl: uploadResult.secure_url });
+
+        processed++;
+        console.log(`[SEED] Thumbnail created for ${doc.id}: ${uploadResult.secure_url}`);
+      } catch (err) {
+        failed++;
+        errors.push({ docId: doc.id, error: err?.message || String(err) });
+        console.error(`[SEED] Failed for ${doc.id}:`, err?.message || err);
+      }
+    }
+
+    return res.json({
+      success: true,
+      processed,
+      skipped,
+      failed,
+      total: documentsSnapshot.docs.length,
+      errors: errors.slice(0, 10),
+    });
+  } catch (error) {
+    console.error('[SEED] Fatal error:', error);
+    return res.status(500).json({ success: false, error: error?.message || String(error) });
+  }
+});
+
 app.get('/sitemap.xml', async (req, res) => {
   try {
     res.setHeader('Content-Type', 'application/xml');
