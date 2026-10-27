@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import LimitReachedModal from './LimitReachedModal';
 import PaymentModal from './PaymentModal';
 
-const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDocument, onDownloadDocument, onLoginClick }) => {
+const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDocument, onDownloadDocument, onLoginClick, onRetry }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [showLimitModal, setShowLimitModal] = useState(false);
@@ -127,8 +127,9 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
             <p className="text-gray-600 max-w-xl mx-auto">Stay updated with the newest study materials added to our platform</p>
           </div>
           <div className="text-center py-8">
-            <p className="text-gray-500">No latest documents available at the moment.</p>
-            <p className="text-gray-400 text-sm mt-2">Check back soon for new study materials!</p>
+            <p className="text-gray-500">We couldn't find latest study materials to display.</p>
+            <p className="text-gray-400 text-sm mt-2">Try loading the study materials again.</p>
+            <button type="button" onClick={onRetry} className="mt-5 inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-3 text-sm font-semibold text-white shadow-md transition hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">Retry loading documents</button>
           </div>
         </div>
       </section>
