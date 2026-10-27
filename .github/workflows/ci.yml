@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-inspect:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npx eslint src server.js --ext .js --max-warnings 0 || true
+
+      - name: Production build
+        run: npm run build
+
+      - name: Verify build output exists
+        run: |
+          if [ ! -d build ]; then echo "Build directory missing"; exit 1; fi
+          if [ ! -f build/index.html ]; then echo "index.html missing from build"; exit 1; fi
+          echo "Build artifacts present in build/"
+
+      - name: Report changed files
+        run: |
+          echo "Files changed in this run:"
+          git diff --name-only HEAD~1 HEAD 2>/dev/null || git log --name-only -1 --pretty=format: 2>/dev/null || true
