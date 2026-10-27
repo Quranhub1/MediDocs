@@ -22,6 +22,9 @@ import { useTheme } from '../context/ThemeContext';
 import { useStudy } from '../context/StudyContext';
 import { useBookmarks } from '../context/BookmarkContext';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
+import { useViewLimit } from '../hooks/useViewLimit';
+import PaymentModal from './PaymentModal';
 import { fetchLatestDocuments, subscribeToCourses, subscribeToSemesters, subscribeToCourseUnits, subscribeToDocuments, generateAndSaveDocumentThumbnail } from '../services/FirestoreService';
 import { getDocumentUrl, downloadDocument } from '../utils/documentActions';
 
@@ -41,6 +44,10 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   const { theme } = useTheme();
   const { recordDocumentView, recordDocumentDownload, recordDocumentProgress } = useStudy();
   const { addToast } = useToast();
+  const { isAuthenticated, isAdmin, isBanned, refreshUserProfile } = useAuth();
+  const { viewedCount, limitReached, hasViewed, recordView, isSubscriber, FREE_VIEW_LIMIT } = useViewLimit(userProfile);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [selectedPaymentPlan, setSelectedPaymentPlan] = useState('monthly');
   const [courses, setCourses] = useState([]);
   const [latestDocuments, setLatestDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -68,19 +75,19 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   // Firestore already has persistent local caching enabled, so use the small server
   // index here and let the selected unit load its own documents.
   useEffect(() => {
-    if (!user) {
-      setCourses([]);
-      setLatestDocuments([]);
-      setLoading(false);
-      return undefined;
-    }
-
     let mounted = true;
     setLoading(true);
     setLoadError(null);
 
+    // Homepage document metadata is public so visitors can discover resources
+    // and see the public student/resource counters before logging in.
     void fetchLatestDocuments(10).then((result) => {
-      if (!mounted || !result?.success) return;
+      if (!mounted) return;
+      if (!result?.success) {
+        setLatestDocuments([]);
+        setLoading(false);
+        return;
+      }
       const resources = (result.data || []).filter((item) => item?.status !== 'deleted');
       setLatestDocuments(resources.slice(0, 10));
       setLoading(false);
@@ -88,20 +95,30 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
     }).catch((error) => {
       if (!mounted) return;
       console.error('[RESOURCES] Lightweight index failed:', error);
-      setLoadError(error?.message || 'Unable to load resources');
+      setLatestDocuments([]);
       setLoading(false);
+      // A failed public preview index should not prevent the rest of the
+      // homepage and public statistics from rendering.
+      setLoadError(null);
     });
 
-    const unsubscribeCourses = subscribeToCourses((nextCourses) => {
-      if (!mounted) return;
-      setCourses(nextCourses || []);
-    }, (error) => console.error('[REALTIME] MainContent courses:', error));
+    // Course hierarchy listeners remain account-gated; document metadata alone
+    // is public, while opening/downloading is checked centrally below.
+    let unsubscribeCourses = () => {};
+    if (isAuthenticated) {
+      unsubscribeCourses = subscribeToCourses((nextCourses) => {
+        if (!mounted) return;
+        setCourses(nextCourses || []);
+      }, (error) => console.error('[REALTIME] MainContent courses:', error));
+    } else {
+      setCourses([]);
+    }
 
     return () => {
       mounted = false;
       unsubscribeCourses();
     };
-  }, [user]);
+  }, [isAuthenticated]);
 
 
   useEffect(() => {
@@ -222,7 +239,42 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   }, [selectedCourse?.id, selectedSemester?.id, selectedUnit?.id]);
 
 
+  const hasFullDocumentAccess = isAdmin || isSubscriber;
+
+  const canAccessDocument = (doc) => {
+    if (!isAuthenticated || !user || user.isAnonymous) {
+      addToast('Please log in or create an account before opening or downloading documents.', 'info');
+      onLoginClick?.();
+      return false;
+    }
+    if (isBanned || userProfile?.banned) {
+      addToast('This account cannot access documents. Please contact support.', 'error');
+      return false;
+    }
+
+    const isPremium = String(doc?.status || '').toLowerCase() === 'premium';
+    if (!hasFullDocumentAccess && isPremium) {
+      setSelectedPaymentPlan('monthly');
+      setShowPaymentModal(true);
+      addToast('An active subscription is required for premium documents.', 'info');
+      return false;
+    }
+
+    if (!hasFullDocumentAccess && limitReached && !hasViewed(doc?.id)) {
+      setSelectedPaymentPlan('monthly');
+      setShowPaymentModal(true);
+      addToast(`Your ${FREE_VIEW_LIMIT} free document views have been used. Choose a plan to continue.`, 'info');
+      return false;
+    }
+
+    if (!hasFullDocumentAccess && doc?.id && !hasViewed(doc.id)) {
+      recordView(doc.id);
+    }
+    return true;
+  };
+
   const handleReadOnline = (doc) => {
+    if (!canAccessDocument(doc)) return;
     const documentId = getAnalyticsDocumentId(doc);
     setSelectedDocument(doc);
     void recordDocumentView(documentId, {
@@ -234,7 +286,6 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
     });
     setShowReader(true);
     // Generate thumbnail on first view (non-blocking, fire-and-forget).
-    // Saves to Firebase Storage + Firestore so all users can load it.
     void generateAndSaveDocumentThumbnail(doc);
   };
 
@@ -250,9 +301,15 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   }, [handleReadOnline]);
 
   const handleDownload = async (doc) => {
+    if (!canAccessDocument(doc)) return;
+    const url = getDocumentUrl(doc);
+    if (!url) {
+      addToast('No download link available for this document', 'error');
+      return;
+    }
+
     const documentId = getAnalyticsDocumentId(doc);
     // A download is its own activity. Do not also count it as a read.
-    // Using the same canonical ID as Read Online keeps per-document stats aligned.
     void recordDocumentDownload(documentId, {
       title: doc?.title || null,
       courseId: doc?.courseId || selectedCourse?.id || null,
@@ -260,12 +317,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       unitId: doc?.unitId || selectedUnit?.id || null,
       courseName: doc?.courseName || selectedCourse?.name || null
     });
-    const url = getDocumentUrl(doc);
-    if (!url) {
-      addToast('No download link available for this document', 'error');
-      return;
-    }
-    console.info('[MainContent] download', { id: doc?.id || null, title: doc?.title || null, url });
+    console.info('[MainContent] download', { id: doc?.id || null, title: doc?.title || null });
     await downloadDocument(doc);
   };
 
@@ -298,8 +350,9 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       <div>
         <HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} onViewChange={setView} />
         <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} />
-        {!user && <div className="max-w-2xl mx-auto px-4 py-8 text-center"><p className="text-gray-600 mb-4">Login to access all documents</p><button onClick={onLoginClick} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600 transition-colors">Login</button></div>}
-        {user && <><StatsSection /><div className="space-y-0"><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} /><CourseGrid courses={courses} onBrowseClick={handleCourseClick} /></div></>}
+        {!isAuthenticated && <div className="max-w-2xl mx-auto px-4 py-8 text-center"><p className="text-gray-600 mb-4">Log in to open or download documents. Free accounts have limited access; premium documents require an active subscription.</p><button onClick={onLoginClick} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600 transition-colors">Login</button></div>}
+        {isAuthenticated && <><StatsSection /><div className="space-y-0"><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} /><CourseGrid courses={courses} onBrowseClick={handleCourseClick} /></div></>}
+        <PaymentModal show={showPaymentModal} selectedPlan={selectedPaymentPlan} onClose={() => setShowPaymentModal(false)} onPaymentSuccess={async () => { await refreshUserProfile?.(); }} />
       </div>
     );
   }
@@ -389,6 +442,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   return (
     <>
       {content}
+      <PaymentModal show={showPaymentModal} selectedPlan={selectedPaymentPlan} onClose={() => setShowPaymentModal(false)} onPaymentSuccess={async () => { await refreshUserProfile?.(); }} />
       {showReader && selectedDocument && <DocumentReader
         document={selectedDocument}
         onProgress={(seconds, progressPercent) => {
