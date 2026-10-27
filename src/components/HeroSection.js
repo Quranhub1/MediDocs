@@ -170,7 +170,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
               <button
                 type="button"
                 onClick={onRegisterClick}
-                className="flex-1 px-8 py-4 bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-semibold rounded-xl shadow-lg shadow-emerald-500/30 hover:shadow-xl hover:shadow-emerald-500/50 hover:-translate-y-1 transition-all duration-300 flex items-center justify-center gap-2"
+                className="hero-cta-btn flex-1 inline-flex items-center justify-center gap-2"
                 aria-label="Create a free MediDocs account"
               >
                 <Plus className="w-5 h-5" />
@@ -179,7 +179,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
               <button
                 type="button"
                 onClick={onLoginClick}
-                className="flex-1 px-8 py-4 bg-white text-emerald-700 font-semibold rounded-xl shadow-lg hover:bg-emerald-50 hover:-translate-y-1 transition-all duration-300"
+                className="hero-cta-btn flex-1"
                 aria-label="Log in to MediDocs"
               >
                 Login

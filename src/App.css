@@ -351,7 +351,7 @@ button, a, input, select, textarea { touch-action: manipulation; }
   padding: .65rem 1.25rem;
   border: 0;
   border-radius: .625em;
-  background: #000;
+  background: linear-gradient(135deg, #059669 0%, #0f766e 100%);
   color: #fff;
   font-size: 1.125rem;
   font-weight: 700;
@@ -376,8 +376,8 @@ button, a, input, select, textarea { touch-action: manipulation; }
 }
 
 .hero-cta-btn:hover {
-  color: #000;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, .18);
+  color: #065f46;
+  box-shadow: 0 8px 22px rgba(5, 150, 105, .28);
 }
 
 .hero-cta-btn:hover::after {
