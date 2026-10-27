@@ -15,10 +15,10 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
   ];
 
   const categories = [
-    { id: 'medicine', label: 'Medicine', color: 'from-emerald-500 to-teal-600' },
-    { id: 'nursing', label: 'Nursing', color: 'from-blue-500 to-indigo-600' },
-    { id: 'laboratory', label: 'Clinical Laboratory', color: 'from-purple-500 to-pink-600' },
-    { id: 'osce', label: 'OSCE Prep', color: 'from-amber-500 to-orange-600' }
+    { id: 'medicine', label: 'Medicine', icon: '🩺', color: 'from-emerald-500 to-teal-600' },
+    { id: 'nursing', label: 'Nursing', icon: '🩹', color: 'from-blue-500 to-indigo-600' },
+    { id: 'laboratory', label: 'Clinical Laboratory', icon: '🔬', color: 'from-purple-500 to-pink-600' },
+    { id: 'osce', label: 'OSCE Prep', icon: '📋', color: 'from-amber-500 to-orange-600' }
   ];
 
   return (
@@ -85,14 +85,13 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                 <button
                   key={cat.id}
                   onClick={() => onViewChange?.('courses')}
-                  className={`p-6 rounded-2xl border border-gray-100 bg-white hover:border-emerald-200 hover:shadow-lg transition-all group text-left ${cat.color}`}
+                  className={`p-6 rounded-2xl border border-white/40 bg-gradient-to-br ${cat.color} hover:shadow-lg hover:-translate-y-1 transition-all group text-left`}
                 >
                   <span className="text-2xl mb-2 block">{cat.icon}</span>
-                  <h3 className="font-bold text-gray-900">{cat.label}</h3>
-                  <span className="text-xs text-emerald-600 font-semibold group-hover:underline">Browse materials →</span>
+                  <h3 className="font-bold text-white">{cat.label}</h3>
+                  <span className="text-xs text-white/90 font-semibold group-hover:underline">Browse materials →</span>
                 </button>
               ))}
-            )}
           </div>
 
           <p className="text-sm text-gray-500">Join thousands of Ugandan medical students achieving their dreams</p>
