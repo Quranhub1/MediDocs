@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import BackgroundImages from './BackgroundImages';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -29,6 +29,20 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
     courses: { number: '0', label: 'Courses & Programs', icon: <GraduationCap className="w-8 h-8 text-blue-400" />, color: 'from-blue-500 to-indigo-600', loading: true },
     students: { number: '0', label: 'Ugandan Students', icon: <Stethoscope className="w-8 h-8 text-purple-400" />, color: 'from-purple-500 to-pink-600', loading: true },
     ai: { number: '24/7', label: 'AI Study Assistant', icon: <Bot className="w-8 h-8 text-amber-400" />, color: 'from-amber-500 to-orange-600', loading: false },
+  });
+
+  const [animatedStats, setAnimatedStats] = useState({
+    documents: 0,
+    courses: 0,
+    students: 0,
+    ai: 0,
+  });
+
+  const animationRefs = useRef({
+    documents: null,
+    courses: null,
+    students: null,
+    ai: null,
   });
 
   useEffect(() => {
@@ -68,12 +82,42 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
         courses: { ...prevStats.courses, number: courseCount, loading: false },
         students: { ...prevStats.students, number: studentCount, loading: false },
       }));
+
+      // Trigger count-up animation for each stat
+      const animateStat = (key, target) => {
+        const targetNum = Number(target) || 0;
+        const startTime = performance.now();
+        const duration = 1500;
+
+        const step = (now) => {
+          if (!mounted || !animationRefs.current[key]) return;
+          const elapsed = now - startTime;
+          const progress = Math.min(elapsed / duration, 1);
+          const current = Math.floor(progress * targetNum);
+          setAnimatedStats((prev) => ({ ...prev, [key]: current }));
+
+          if (progress < 1) {
+            animationRefs.current[key] = requestAnimationFrame(step);
+          } else {
+            setAnimatedStats((prev) => ({ ...prev, [key]: targetNum }));
+          }
+        };
+        animationRefs.current[key] = requestAnimationFrame(step);
+      };
+
+      if (documentCount !== '0') animateStat('documents', documentCount);
+      if (courseCount !== '0') animateStat('courses', courseCount);
+      if (studentCount !== '0') animateStat('students', studentCount);
+      if (stats.ai.number !== '24/7') animateStat('ai', 0);
     };
 
     void loadStats();
 
     return () => {
       mounted = false;
+      Object.values(animationRefs.current).forEach((ref) => {
+        if (ref) cancelAnimationFrame(ref);
+      });
     };
   }, []);
 
@@ -90,6 +134,12 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
     stats.students,
     stats.ai,
   ];
+
+  const getDisplayNumber = (key, stat) => {
+    if (stats[key].loading || stats[key].number === '0') return '--';
+    const targetNum = Number(stat.number) || 0;
+    return key === 'ai' ? '24/7' : String(Math.round(animatedStats[key]) || targetNum) + (targetNum === 0 ? '' : '+');
+  };
 
   return (
     <section className="relative min-h-[70vh] overflow-hidden">
@@ -150,22 +200,25 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
           )}
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-3xl mx-auto mb-14">
-            {statList.map((stat) => (
-              <div key={stat.label} className="p-8 rounded-3xl bg-white/20 border border-white/20 shadow-md hover:shadow-xl transition-all duration-300 group relative overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-br from-white/0 to-white/10 group-hover:to-white/20 transition-colors duration-300"></div>
-                <div className="relative z-10 flex flex-col items-start">
-                  <div className="w-14 h-14 rounded-2xl bg-white/30 backdrop-blur-sm flex items-center justify-center mb-6 border border-white/30 shadow-lg">
-                    {stat.icon}
+            {statList.map((stat) => {
+              const key = stat.label === 'Study Materials' ? 'documents' : stat.label === 'Courses & Programs' ? 'courses' : stat.label === 'Ugandan Students' ? 'students' : 'ai';
+              return (
+                <div key={stat.label} className="p-8 rounded-3xl bg-white/20 border border-white/20 shadow-md hover:shadow-xl transition-all duration-300 group relative overflow-hidden">
+                  <div className="absolute inset-0 bg-gradient-to-br from-white/0 to-white/10 group-hover:to-white/20 transition-colors duration-300"></div>
+                  <div className="relative z-10 flex flex-col items-start">
+                    <div className="w-14 h-14 rounded-2xl bg-white/30 backdrop-blur-sm flex items-center justify-center mb-6 border border-white/30 shadow-lg">
+                      {stat.icon}
+                    </div>
+                    {stats[key].loading || Number(stat.number) === 0 ? (
+                      <span className="block text-4xl font-extrabold text-white animate-shimmer">--</span>
+                    ) : (
+                      <span className="block text-4xl font-extrabold text-white">{getDisplayNumber(key, stat)}</span>
+                    )}
+                    <span className="mt-4 block text-sm text-white/80 font-medium tracking-wide uppercase">{stat.label}</span>
                   </div>
-                  {stat.loading || stat.number === '0' ? (
-                    <span className="block text-4xl font-extrabold text-white animate-shimmer">--</span>
-                  ) : (
-                    <span className="block text-4xl font-extrabold text-white">{stat.number}{stat.label === 'AI Study Assistant' ? '' : '+'}</span>
-                  )}
-                  <span className="mt-4 block text-sm text-white/80 font-medium tracking-wide uppercase">{stat.label}</span>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="max-w-7xl mx-auto mb-14">
