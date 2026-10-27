@@ -94,17 +94,9 @@ const getViewFromPathname = () => {
   return VALID_VIEWS.has(view) ? view : 'home';
 };
 
-// Every fresh page load starts at Home. Returning visitors resume their last
-// explicitly stored view, including deep document pages they were already on.
-const getInitialView = () => {
-  try {
-    const storedView = localStorage.getItem(VIEW_STORAGE_KEY);
-    if (storedView && VALID_VIEWS.has(storedView)) return storedView;
-  } catch {
-    // Ignore storage errors.
-  }
-  return 'home';
-};
+// Every fresh page load starts at Home. In-app navigation can still open
+// courses, documents, profiles, and other views without being reset.
+const getInitialView = () => 'home';
 
 const updatePageMeta = (view) => {
   const m = VIEW_META[view] || VIEW_META.home;
