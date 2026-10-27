@@ -234,7 +234,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
               <h2 className="text-2xl md:text-3xl font-extrabold text-white drop-shadow-md">Explore medical courses</h2>
               <p className="mt-2 text-sm sm:text-base text-white/70">Study resources tailored to your field.</p>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 lg:gap-5">
+            <div className="grid grid-cols-2 sm:grid-cols-2 xl:grid-cols-4 gap-3 lg:gap-4">
               {categories.map((cat, index) => (
                 <button
                   type="button"
@@ -242,17 +242,17 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                   onClick={() => onViewChange?.('courses')}
                   aria-label={`Browse ${cat.label} learning materials`}
                   style={{ animationDelay: `${index * 80}ms` }}
-                  className={`group relative isolate min-h-52 overflow-hidden rounded-3xl border border-white/15 bg-gradient-to-br ${cat.color} p-6 text-left shadow-lg shadow-slate-950/15 transition-all duration-300 hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-slate-950/30 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80`}
+                  className={`group relative isolate min-h-36 overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-br ${cat.color} p-4 text-left shadow-md shadow-slate-950/15 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-slate-950/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:min-h-40 sm:p-4` }
                 >
                   <span aria-hidden="true" className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10 blur-2xl transition-transform duration-500 group-hover:scale-125" />
                   <span aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 h-24 w-24 rounded-full bg-black/10 blur-2xl" />
                   <div className="relative z-10 flex h-full flex-col">
-                    <div className={`mb-6 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/20 ${cat.iconBg} text-white shadow-inner backdrop-blur-sm transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-3`}>
+                    <div className={`mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-white/20 ${cat.iconBg} text-white shadow-inner backdrop-blur-sm transition-transform duration-300 group-hover:scale-105 group-hover:-rotate-3` }>
                       {cat.icon}
                     </div>
-                    <h3 className="text-xl font-extrabold leading-tight text-white">{cat.label}</h3>
-                    <p className="mt-2 min-h-10 text-sm leading-relaxed text-white/80">{cat.subtitle}</p>
-                    <span className={`mt-5 inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.12em] ${cat.accent}`}>
+                    <h3 className="text-base font-extrabold leading-tight text-white sm:text-lg">{cat.label}</h3>
+                    <p className="mt-1 text-xs leading-snug text-white/80 sm:text-sm">{cat.subtitle}</p>
+                    <span className={`mt-3 inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.08em] ${cat.accent} sm:text-xs`}>
                       Explore programme
                       <svg aria-hidden="true" className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
                     </span>
