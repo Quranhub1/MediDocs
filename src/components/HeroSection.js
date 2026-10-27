@@ -1,24 +1,86 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import BackgroundImages from './BackgroundImages';
 import { useAuth } from '../context/AuthContext';
+import {
+  fetchTotalResourceCount,
+  fetchCourses,
+  fetchTotalUsersCount,
+} from '../services/FirestoreService';
 
-const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
+const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCategorySelect }) => {
   const { userProfile } = useAuth();
   const profilePhoto = userProfile?.photoURL || user?.photoURL || '';
   const displayName = userProfile?.name || user?.displayName || user?.email?.split('@')[0] || 'User';
 
-  const stats = [
-    { number: '500+', label: 'Study Materials', icon: '📚' },
-    { number: '12+', label: 'Courses & Programs', icon: '🎓' },
-    { number: '10K+', label: 'Ugandan Students', icon: '👨‍⚕️' },
-    { number: '24/7', label: 'AI Study Assistant', icon: '🤖' }
-  ];
+  const [stats, setStats] = useState({
+    documents: { number: '0', label: 'Study Materials', icon: '📚', loading: true },
+    courses: { number: '0', label: 'Courses & Programs', icon: '🎓', loading: true },
+    students: { number: '0', label: 'Ugandan Students', icon: '👨‍⚕️', loading: true },
+    ai: { number: '24/7', label: 'AI Study Assistant', icon: '🤖', loading: false },
+  });
+
+  useEffect(() => {
+    let mounted = true;
+
+    const loadStats = async () => {
+      try {
+        const [countResult, coursesResult, usersResult] = await Promise.all([
+          fetchTotalResourceCount(false),
+          fetchCourses(false),
+          fetchTotalUsersCount(false),
+        ]);
+
+        if (!mounted) return;
+
+        setStats((prev) => ({
+          ...prev,
+          documents: {
+            ...prev.documents,
+            number: countResult.success ? String(countResult.totalDocuments) : '0',
+            loading: false,
+          },
+          courses: {
+            ...prev.courses,
+            number: coursesResult.success ? String(coursesResult.data.length) : '0',
+            loading: false,
+          },
+          students: {
+            ...prev.students,
+            number: usersResult.success ? String(usersResult.totalUsers) : '0',
+            loading: false,
+          },
+        }));
+      } catch (error) {
+        console.error('[HERO] Failed to load stats:', error);
+        if (mounted) {
+          setStats((prev) => ({
+            ...prev,
+            documents: { ...prev.documents, loading: false },
+            courses: { ...prev.courses, loading: false },
+            students: { ...prev.students, loading: false },
+          }));
+        }
+      }
+    };
+
+    void loadStats();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const categories = [
     { id: 'medicine', label: 'Medicine', icon: '🩺', color: 'from-emerald-500 to-teal-600' },
-    { id: 'nursing', label: 'Nursing', icon: '🩹', color: 'from-blue-500 to-indigo-600' },
-    { id: 'laboratory', label: 'Clinical Laboratory', icon: '🔬', color: 'from-purple-500 to-pink-600' },
-    { id: 'osce', label: 'OSCE Prep', icon: '📋', color: 'from-amber-500 to-orange-600' }
+    { id: 'nursing', label: 'Nursing', icon: '👩‍⚕️', color: 'from-blue-500 to-indigo-600' },
+    { id: 'clinical-laboratory', label: 'Clinical Laboratory', icon: '🔬', color: 'from-purple-500 to-pink-600' },
+  ];
+
+  const statList = [
+    stats.documents,
+    stats.courses,
+    stats.students,
+    stats.ai,
   ];
 
   return (
@@ -28,7 +90,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
         <div className="text-center pt-16 md:pt-24 pb-12 md:pb-20">
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-sm font-semibold mb-6">
             <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-            New: AI-powered OSCE practice now live
+            Built for UHPAB & UVTAB students — Ugandan medical courses only
           </div>
           <div className="flex items-center justify-center gap-3 mb-6">
             <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/30">
@@ -41,17 +103,27 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
             <span className="text-transparent bg-gradient-to-r from-emerald-400 via-teal-500 to-cyan-400 bg-clip-text">Pass your medical exams.</span>
           </h1>
           <p className="text-lg md:text-xl text-white/90 mb-10 max-w-2xl mx-auto leading-relaxed">
-            The complete medical education platform for Ugandan students. Access course materials, quizzes, flashcards,
-            clinical cases, OSCE practice, and AI-powered tutoring built for Certificate, Diploma, and Degree programs.
+            Medical education built for UHPAB and UVTAB students. Access course materials, quizzes, flashcards,
+            and study resources for Ugandan Medicine, Nursing, and Clinical Laboratory programmes.
           </p>
 
           {!user ? (
             <div className="flex flex-col sm:flex-row gap-4 justify-center max-w-md mx-auto mb-10 md:mb-12">
-              <button type="button" onClick={onRegisterClick} className="hero-cta-btn flex-1 inline-flex items-center justify-center gap-2" aria-label="Create a free MediDocs account">
+              <button
+                type="button"
+                onClick={onRegisterClick}
+                className="flex-1 px-8 py-4 bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-semibold rounded-xl shadow-lg hover:shadow-xl hover:-translate-y-1 transition-all flex items-center justify-center gap-2"
+                aria-label="Create a free MediDocs account"
+              >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.1 0-2 .9-2 2s.9 2 2 2-2 .9-2 2-2-2-2-2z" /></svg>
                 <span>Create free account</span>
               </button>
-              <button type="button" onClick={onLoginClick} className="hero-cta-btn flex-1" aria-label="Log in to MediDocs">
+              <button
+                type="button"
+                onClick={onLoginClick}
+                className="flex-1 px-8 py-4 border-2 border-white/50 text-white font-semibold rounded-xl hover:bg-white/10 transition-all"
+                aria-label="Log in to MediDocs"
+              >
                 Login
               </button>
             </div>
@@ -70,30 +142,45 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
           )}
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-3xl mx-auto mb-14">
-            {stats.map((stat) => (
-              <div key={stat.label} className="p-6 rounded-2xl bg-white/5 border border-white/10 shadow-sm hover:shadow-md transition-all">
+            {statList.map((stat) => (
+              <div
+                key={stat.label}
+                className="p-6 rounded-2xl bg-white/5 border border-white/10 shadow-sm hover:shadow-md transition-all group"
+              >
                 <span className="text-2xl font-bold text-white mb-2 block">{stat.icon}</span>
-                <span className="text-2xl font-bold text-emerald-400">{stat.number}</span>
+                {stat.loading ? (
+                  <span className="text-2xl font-bold text-emerald-400 animate-shimmer">--</span>
+                ) : (
+                  <span className="text-3xl font-bold text-emerald-400">{stat.number}{stat.label === 'AI Study Assistant' ? '' : '+'}</span>
+                )}
                 <span className="mt-1 text-sm text-gray-300">{stat.label}</span>
               </div>
             ))}
           </div>
 
           <div className="max-w-3xl mx-auto mb-14">
-            <h2 className="text-2xl font-bold text-gray-900 mb-6 text-center">Start learning by category</h2>
+            <h2 className="text-2xl font-bold text-white mb-6 text-center drop-shadow-md">Browse Ugandan medical courses</h2>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               {categories.map((cat) => (
                 <button
+                  type="button"
                   key={cat.id}
-                  onClick={() => onViewChange?.('courses')}
-                  className={`p-6 rounded-2xl border border-white/40 bg-gradient-to-br ${cat.color} hover:shadow-lg hover:-translate-y-1 transition-all group text-left`}
+                  onClick={() => {
+                    if (onCategorySelect) {
+                      onCategorySelect(cat.id);
+                    } else if (onViewChange) {
+                      onViewChange('courses');
+                    }
+                  }}
+                  aria-label={`Browse ${cat.label} learning materials`}
+                  className={`min-h-40 p-5 sm:p-6 rounded-2xl border border-white/40 bg-gradient-to-br ${cat.color} hover:shadow-lg hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80 transition-all group text-left`}
                 >
                   <span className="text-2xl mb-2 block">{cat.icon}</span>
                   <h3 className="font-bold text-white">{cat.label}</h3>
-                  <span className="text-xs text-white/90 font-semibold group-hover:underline">Browse materials →</span>
+                  <span className="text-xs text-white font-semibold group-hover:underline">Explore courses & tools →</span>
                 </button>
               ))}
-            </div>
+            )}
           </div>
 
           <p className="text-sm text-white/70">Join thousands of Ugandan medical students achieving their dreams</p>
