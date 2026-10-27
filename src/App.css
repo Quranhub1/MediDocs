@@ -339,3 +339,63 @@ button, a, input, select, textarea { touch-action: manipulation; }
   .quiz-header { flex-direction: column; }
   .quiz-header > strong { align-self: flex-start; }
 }
+
+
+/* Uiverse-inspired CTA buttons, scoped to the hero so other buttons are unaffected. */
+.hero-cta-btn {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 2.875rem;
+  padding: .65rem 1.25rem;
+  border: 0;
+  border-radius: .625em;
+  background: #000;
+  color: #fff;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: color .5s ease, transform .2s ease, box-shadow .2s ease;
+}
+
+.hero-cta-btn::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: -20%;
+  right: -20%;
+  top: 0;
+  bottom: 0;
+  background: #fff;
+  transform: skewX(-45deg) scale(0, 1);
+  transform-origin: center;
+  transition: transform .5s ease;
+  pointer-events: none;
+}
+
+.hero-cta-btn:hover {
+  color: #000;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .18);
+}
+
+.hero-cta-btn:hover::after {
+  transform: skewX(-45deg) scale(1, 1);
+}
+
+.hero-cta-btn:focus-visible {
+  outline: 3px solid #34d399;
+  outline-offset: 4px;
+}
+
+.hero-cta-btn:active {
+  transform: translateY(1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-cta-btn,
+  .hero-cta-btn::after {
+    transition: none;
+  }
+}

@@ -1,90 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import BackgroundImages from './BackgroundImages';
 import { useAuth } from '../context/AuthContext';
-import {
-  fetchTotalResourceCount,
-  fetchCourses,
-  fetchTotalUsersCount,
-} from '../services/FirestoreService';
 
-const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCategorySelect }) => {
+const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
   const { userProfile } = useAuth();
   const profilePhoto = userProfile?.photoURL || user?.photoURL || '';
   const displayName = userProfile?.name || user?.displayName || user?.email?.split('@')[0] || 'User';
 
-  const [stats, setStats] = useState({
-    documents: { number: '0', label: 'Study Materials', icon: '📚', loading: true },
-    courses: { number: '0', label: 'Courses & Programs', icon: '🎓', loading: true },
-    students: { number: '0', label: 'Ugandan Students', icon: '👨‍⚕️', loading: true },
-    ai: { number: '24/7', label: 'AI Study Assistant', icon: '🤖', loading: false },
-  });
-
-  useEffect(() => {
-    let mounted = true;
-
-    const loadStats = async () => {
-      try {
-        const [countResult, coursesResult, usersResult] = await Promise.all([
-          fetchTotalResourceCount(false),
-          fetchCourses(false),
-          fetchTotalUsersCount(false),
-        ]);
-
-        if (!mounted) return;
-
-        setStats((prev) => ({
-          ...prev,
-          documents: {
-            ...prev.documents,
-            number: countResult.success ? String(countResult.totalDocuments) : '0',
-            loading: false,
-          },
-          courses: {
-            ...prev.courses,
-            number: coursesResult.success
-              ? String(coursesResult.data.length)
-              : '0',
-            loading: false,
-          },
-          students: {
-            ...prev.students,
-            number: usersResult.success ? String(usersResult.totalUsers) : '0',
-            loading: false,
-          },
-        }));
-      } catch (error) {
-        console.error('[HERO] Failed to load stats:', error);
-        if (mounted) {
-          setStats((prev) => ({
-            ...prev,
-            documents: { ...prev.documents, loading: false },
-            courses: { ...prev.courses, loading: false },
-            students: { ...prev.students, loading: false },
-          }));
-        }
-      }
-
-    };
-
-    void loadStats();
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  const stats = [
+    { number: '500+', label: 'Study Materials', icon: '📚' },
+    { number: '12+', label: 'Courses & Programs', icon: '🎓' },
+    { number: '10K+', label: 'Ugandan Students', icon: '👨‍⚕️' },
+    { number: '24/7', label: 'AI Study Assistant', icon: '🤖' }
+  ];
 
   const categories = [
     { id: 'medicine', label: 'Medicine', icon: '🩺', color: 'from-emerald-500 to-teal-600' },
     { id: 'nursing', label: 'Nursing', icon: '🩹', color: 'from-blue-500 to-indigo-600' },
     { id: 'laboratory', label: 'Clinical Laboratory', icon: '🔬', color: 'from-purple-500 to-pink-600' },
-    { id: 'osce', label: 'OSCE Prep', icon: '📋', color: 'from-amber-500 to-orange-600' },
-  ];
-
-  const statList = [
-    stats.documents,
-    stats.courses,
-    stats.students,
-    stats.ai,
+    { id: 'osce', label: 'OSCE Prep', icon: '📋', color: 'from-amber-500 to-orange-600' }
   ];
 
   return (
@@ -113,11 +47,11 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCate
 
           {!user ? (
             <div className="flex flex-col sm:flex-row gap-4 justify-center max-w-md mx-auto mb-10 md:mb-12">
-              <button onClick={onRegisterClick} className="flex-1 px-8 py-4 bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-semibold rounded-xl shadow-lg hover:shadow-xl hover:-translate-y-1 transition-all flex items-center justify-center gap-2">
+              <button type="button" onClick={onRegisterClick} className="hero-cta-btn flex-1 inline-flex items-center justify-center gap-2" aria-label="Create a free MediDocs account">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.1 0-2 .9-2 2s.9 2 2 2-2 .9-2 2-2-2-2-2z" /></svg>
                 <span>Create free account</span>
               </button>
-              <button onClick={onLoginClick} className="flex-1 px-8 py-4 border-2 border-white/50 text-white font-semibold rounded-xl hover:bg-white/10 transition-all">
+              <button type="button" onClick={onLoginClick} className="hero-cta-btn flex-1" aria-label="Log in to MediDocs">
                 Login
               </button>
             </div>
@@ -136,45 +70,30 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCate
           )}
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-3xl mx-auto mb-14">
-            {statList.map((stat) => (
-              <div
-                key={stat.label}
-                className="p-6 rounded-2xl bg-white/5 border border-white/10 shadow-sm hover:shadow-md transition-all group"
-              >
+            {stats.map((stat) => (
+              <div key={stat.label} className="p-6 rounded-2xl bg-white/5 border border-white/10 shadow-sm hover:shadow-md transition-all">
                 <span className="text-2xl font-bold text-white mb-2 block">{stat.icon}</span>
-                {stat.loading ? (
-                  <span className="text-2xl font-bold text-emerald-400 animate-shimmer">--</span>
-                ) : (
-                  <span className="text-3xl font-bold text-emerald-400">{stat.number}{stat.label === 'AI Study Assistant' ? '' : '+'}</span>
-                )}
+                <span className="text-2xl font-bold text-emerald-400">{stat.number}</span>
                 <span className="mt-1 text-sm text-gray-300">{stat.label}</span>
               </div>
             ))}
           </div>
 
           <div className="max-w-3xl mx-auto mb-14">
-            <h2 className="text-2xl font-bold text-white mb-6 text-center drop-shadow-md">Start learning by category</h2>
+            <h2 className="text-2xl font-bold text-gray-900 mb-6 text-center">Start learning by category</h2>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               {categories.map((cat) => (
                 <button
-                  type="button"
                   key={cat.id}
-                  onClick={() => {
-                    if (onCategorySelect) {
-                      onCategorySelect(cat.id);
-                    } else if (onViewChange) {
-                      onViewChange('courses');
-                    }
-                  }}
-                  aria-label={`Browse ${cat.label} learning materials`}
-                  className={`min-h-40 p-5 sm:p-6 rounded-2xl border border-white/40 bg-gradient-to-br ${cat.color} hover:shadow-lg hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80 transition-all group text-left`}
+                  onClick={() => onViewChange?.('courses')}
+                  className={`p-6 rounded-2xl border border-white/40 bg-gradient-to-br ${cat.color} hover:shadow-lg hover:-translate-y-1 transition-all group text-left`}
                 >
                   <span className="text-2xl mb-2 block">{cat.icon}</span>
                   <h3 className="font-bold text-white">{cat.label}</h3>
-                  <span className="text-xs text-white font-semibold group-hover:underline">Explore courses & tools →</span>
+                  <span className="text-xs text-white/90 font-semibold group-hover:underline">Browse materials →</span>
                 </button>
               ))}
-            )}
+            </div>
           </div>
 
           <p className="text-sm text-white/70">Join thousands of Ugandan medical students achieving their dreams</p>
