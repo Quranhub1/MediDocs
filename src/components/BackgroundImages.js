@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 
-const images = [
-  'https://images.unsplash.com/photo-1551098910-d79793e7367c?q=80&w=1600&auto=format&fit=crop',
-  'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?q=80&w=1600&auto=format&fit=crop',
+  const images = [
+    'https://images.unsplash.com/photo-1551434678-e076c223a692?q=80&w=1600&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?q=80&w=1600&auto=format&fit=crop',
   'https://images.unsplash.com/photo-1559757175-57f0dea29e27?q=80&w=1600&auto=format&fit=crop',
   'https://images.unsplash.com/photo-1579684347692-39c2ca121871?q=80&w=1600&auto=format&fit=crop',
   'https://images.unsplash.com/photo-1551434678-e076c223a692?q=80&w=1600&auto=format&fit=crop',
