@@ -39,6 +39,7 @@ let adminAuth = null;
 
 try {
   const admin = require('firebase-admin');
+  const { FieldValue } = admin.firestore;
   if (process.env.FIREBASE_SERVICE_ACCOUNT) {
     const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
     admin.initializeApp({
@@ -1475,6 +1476,18 @@ app.post('/api/admin/seed-thumbnails', async (req, res) => {
   const email = (decodedToken.email || '').trim().toLowerCase();
   if (!isConfiguredAdmin(email)) return res.status(403).json({ success: false, error: 'Admin access required' });
 
+  // Check if seeding already completed (self-deactivates after one run)
+  const seedConfigRef = adminDb.collection('config').doc('thumbnail_seed');
+  const seedConfigSnap = await seedConfigRef.get();
+  if (seedConfigSnap.exists && seedConfigSnap.data().completed) {
+    return res.json({
+      success: true,
+      skipped: true,
+      reason: 'Thumbnail seeding already completed',
+      ...seedConfigSnap.data(),
+    });
+  }
+
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME || process.env.REACT_APP_CLOUDINARY_CLOUD_NAME || 'nasvtpxr';
   const uploadPreset = process.env.CLOUDINARY_UPLOAD_PRESET || process.env.REACT_APP_CLOUDINARY_UPLOAD_PRESET || 'medidocs_profile_photos';
 
@@ -1587,6 +1600,16 @@ app.post('/api/admin/seed-thumbnails', async (req, res) => {
         console.error(`[SEED] Failed for ${doc.id}:`, err?.message || err);
       }
     }
+
+    // Mark seeding as completed so subsequent calls self-deactivate
+      await seedConfigRef.set({
+        completed: true,
+        completedAt: FieldValue.serverTimestamp(),
+        processed,
+        skipped,
+        failed,
+        total: documentsSnapshot.docs.length,
+      });
 
     return res.json({
       success: true,
