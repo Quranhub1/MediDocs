@@ -268,6 +268,7 @@ const getCachedCollection = async (path, forceRefresh = false) => {
 };
 
 const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) => {
+  let localStaleCache = null;
   if (!forceRefresh) {
     if (resourceIndexCache && Date.now() - resourceIndexCacheAt < RESOURCE_INDEX_CACHE_MS) {
       return { ...resourceIndexCache, data: resourceIndexCache.data.slice(0, maxItems) };
@@ -276,20 +277,31 @@ const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) =>
       const stored = localStorage.getItem('medidocs_resource_index_v1');
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (parsed?.cachedAt && Date.now() - parsed.cachedAt < RESOURCE_INDEX_CACHE_MS && parsed?.data) {
-          resourceIndexCache = parsed.data;
-          resourceIndexCacheAt = parsed.cachedAt;
-          return { ...parsed.data, data: (parsed.data.data || []).slice(0, maxItems), cached: true };
+        if (parsed?.data?.success && Array.isArray(parsed.data.data)) {
+          localStaleCache = parsed.data;
+          if (parsed.cachedAt && Date.now() - parsed.cachedAt < RESOURCE_INDEX_CACHE_MS) {
+            resourceIndexCache = parsed.data;
+            resourceIndexCacheAt = parsed.cachedAt;
+            return { ...parsed.data, data: parsed.data.data.slice(0, maxItems), cached: true };
+          }
         }
       }
     } catch (error) {
       console.info('[CACHE] Resource index local cache unavailable');
     }
   }
+  const getStaleCache = () => {
+    if (resourceIndexCache?.success && Array.isArray(resourceIndexCache.data)) {
+      return { ...resourceIndexCache, stale: true, data: resourceIndexCache.data.slice(0, maxItems) };
+    }
+    if (localStaleCache?.success && Array.isArray(localStaleCache.data)) {
+      resourceIndexCache = localStaleCache;
+      return { ...localStaleCache, stale: true, cached: true, data: localStaleCache.data.slice(0, maxItems) };
+    }
+    return null;
+  };
   if (!forceRefresh && resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
-    return resourceIndexCache
-      ? { ...resourceIndexCache, stale: true, data: resourceIndexCache.data.slice(0, maxItems) }
-      : { success: false, quotaExceeded: true, error: resourceIndexFailureError || 'Resource index temporarily unavailable', data: [], courseCounts: [], totalDocuments: 0 };
+    return getStaleCache() || { success: false, quotaExceeded: true, error: resourceIndexFailureError || 'Resource index temporarily unavailable', data: [], courseCounts: [], totalDocuments: 0 };
   }
   try {
     const response = await fetch(`/api/resources/index?limit=${Math.max(1, Math.min(10000, Number(maxItems) || 50))}`);
@@ -299,8 +311,7 @@ const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) =>
       if (response.status === 429 || response.status === 503 || result.quotaExceeded) {
         resourceIndexFailureAt = Date.now();
         resourceIndexFailureError = result.error || 'Firestore quota temporarily exceeded';
-        if (resourceIndexCache) return { ...resourceIndexCache, stale: true, data: resourceIndexCache.data.slice(0, maxItems) };
-        return { success: false, quotaExceeded: true, error: resourceIndexFailureError, data: [], courseCounts: [], totalDocuments: 0 };
+        return getStaleCache() || { success: false, quotaExceeded: true, error: resourceIndexFailureError, data: [], courseCounts: [], totalDocuments: 0 };
       }
       throw error;
     }
@@ -309,19 +320,14 @@ const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) =>
     resourceIndexCache = result;
     resourceIndexCacheAt = Date.now();
     try {
-      localStorage.setItem('medidocs_resource_index_v1', JSON.stringify({
-        cachedAt: resourceIndexCacheAt,
-        data: result
-      }));
+      localStorage.setItem('medidocs_resource_index_v1', JSON.stringify({ cachedAt: resourceIndexCacheAt, data: result }));
     } catch (error) {
       console.info('[CACHE] Resource index too large for local storage');
     }
     return { ...result, data: (result.data || []).slice(0, maxItems) };
   } catch (error) {
     console.warn('[RESOURCES] Server index unavailable:', error.message);
-    return resourceIndexCache
-      ? { ...resourceIndexCache, stale: true, data: resourceIndexCache.data.slice(0, maxItems) }
-      : { success: false, error: error.message, data: [], courseCounts: [], totalDocuments: 0 };
+    return getStaleCache() || { success: false, error: error.message, data: [], courseCounts: [], totalDocuments: 0 };
   }
 };
 
