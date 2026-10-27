@@ -74,6 +74,37 @@ const getAdminProfile = (uid, email, existing = {}) => ({
   updatedAt: new Date().toISOString()
 });
 
+// Public aggregate only: never expose the private /users documents to browsers.
+const PUBLIC_USER_COUNT_CACHE_MS = 5 * 60 * 1000;
+let publicUserCountCache = { value: null, cachedAt: 0 };
+
+app.get('/api/users/count', async (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=240');
+  try {
+    if (!adminDb) {
+      return res.status(503).json({
+        success: false,
+        error: 'User count service is not configured'
+      });
+    }
+
+    if (
+      publicUserCountCache.value !== null &&
+      Date.now() - publicUserCountCache.cachedAt < PUBLIC_USER_COUNT_CACHE_MS
+    ) {
+      return res.json({ success: true, totalUsers: publicUserCountCache.value, cached: true });
+    }
+
+    const snapshot = await adminDb.collection('users').count().get();
+    const totalUsers = Number(snapshot.data().count) || 0;
+    publicUserCountCache = { value: totalUsers, cachedAt: Date.now() };
+    return res.json({ success: true, totalUsers });
+  } catch (error) {
+    console.error('[USER COUNT] Failed to retrieve aggregate count:', error?.message || error);
+    return res.status(500).json({ success: false, error: 'User count unavailable' });
+  }
+});
+
 app.get('/api/admin/status', async (req, res) => {
   try {
     if (!adminAuth || !adminDb) {
