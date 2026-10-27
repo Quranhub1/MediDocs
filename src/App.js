@@ -36,16 +36,9 @@ const getViewFromHash = () => {
   return VALID_VIEWS.has(view) ? view : null;
 };
 
-const getInitialView = () => {
-  const hashView = getViewFromHash();
-  if (hashView) return hashView;
-  try {
-    const storedView = localStorage.getItem(VIEW_STORAGE_KEY);
-    return VALID_VIEWS.has(storedView) ? storedView : 'home';
-  } catch {
-    return 'home';
-  }
-};
+// Every fresh page load starts at Home. In-app navigation can still open
+// courses, documents, profiles, and other views without being reset.
+const getInitialView = () => 'home';
 
 function AppContent() {
   const { currentUser, isAuthenticated, userProfile, isBanned, logout, refreshUserProfile } = useAuth();
@@ -126,6 +119,19 @@ function AppContent() {
       window.removeEventListener('beforeinstallprompt', handler);
       window.removeEventListener('appinstalled', installedHandler);
     };
+  }, []);
+
+  // Clear stale deep-link and persisted view state on a fresh page load.
+  // This prevents search-engine visits or browser reloads from reopening a
+  // previously selected documents screen instead of the homepage.
+  useEffect(() => {
+    const homeHash = `${VIEW_HASH_PREFIX}home`;
+    window.history.replaceState({ view: 'home' }, '', homeHash);
+    try {
+      localStorage.setItem(VIEW_STORAGE_KEY, 'home');
+    } catch {
+      // localStorage can be unavailable in restricted browser contexts.
+    }
   }, []);
 
   useEffect(() => {
