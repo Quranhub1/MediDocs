@@ -270,14 +270,14 @@ const getCachedCollection = async (path, forceRefresh = false) => {
 const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) => {
   let localStaleCache = null;
   if (!forceRefresh) {
-    if (resourceIndexCache && Date.now() - resourceIndexCacheAt < RESOURCE_INDEX_CACHE_MS) {
+    if (resourceIndexCache && Date.now() - resourceIndexCacheAt < RESOURCE_INDEX_CACHE_MS && (!resourceIndexCache.partial || maxItems <= 50)) {
       return { ...resourceIndexCache, data: resourceIndexCache.data.slice(0, maxItems) };
     }
     try {
       const stored = localStorage.getItem('medidocs_resource_index_v1');
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (parsed?.data?.success && Array.isArray(parsed.data.data)) {
+        if (parsed?.data?.success && Array.isArray(parsed.data.data) && (!parsed.data.partial || maxItems <= 50)) {
           localStaleCache = parsed.data;
           if (parsed.cachedAt && Date.now() - parsed.cachedAt < RESOURCE_INDEX_CACHE_MS) {
             resourceIndexCache = parsed.data;
@@ -291,10 +291,10 @@ const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) =>
     }
   }
   const getStaleCache = () => {
-    if (resourceIndexCache?.success && Array.isArray(resourceIndexCache.data)) {
+    if (resourceIndexCache?.success && Array.isArray(resourceIndexCache.data) && (!resourceIndexCache.partial || maxItems <= 50)) {
       return { ...resourceIndexCache, stale: true, data: resourceIndexCache.data.slice(0, maxItems) };
     }
-    if (localStaleCache?.success && Array.isArray(localStaleCache.data)) {
+    if (localStaleCache?.success && Array.isArray(localStaleCache.data) && (!localStaleCache.partial || maxItems <= 50)) {
       resourceIndexCache = localStaleCache;
       return { ...localStaleCache, stale: true, cached: true, data: localStaleCache.data.slice(0, maxItems) };
     }
