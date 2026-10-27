@@ -363,7 +363,7 @@ export const fetchTotalResourceCount = async (forceRefresh = false) => {
     // by the server or browser, rather than leaving the homepage card blank.
     try {
       const indexResult = await fetchResourceIndexFromApi(1, forceRefresh);
-      if (indexResult?.success && Number.isFinite(Number(indexResult.totalDocuments))) {
+      if (indexResult?.success && !indexResult.partial && Number.isFinite(Number(indexResult.totalDocuments))) {
         const totalDocuments = Number(indexResult.totalDocuments) || 0;
         try {
           localStorage.setItem(RESOURCE_COUNT_CACHE_KEY, JSON.stringify({ cachedAt: Date.now(), totalDocuments }));
@@ -375,7 +375,7 @@ export const fetchTotalResourceCount = async (forceRefresh = false) => {
     try {
       const indexCache = JSON.parse(localStorage.getItem('medidocs_resource_index_v1') || 'null');
       const totalDocuments = Number(indexCache?.data?.totalDocuments);
-      if (indexCache?.data?.success && Number.isFinite(totalDocuments) && totalDocuments >= 0) {
+      if (indexCache?.data?.success && !indexCache.data.partial && Number.isFinite(totalDocuments) && totalDocuments >= 0) {
         return { success: true, totalDocuments, cached: true, fallback: 'local-resource-index' };
       }
     } catch {}
@@ -385,14 +385,14 @@ export const fetchTotalResourceCount = async (forceRefresh = false) => {
     // Network failures use the same index fallback as quota failures.
     try {
       const indexResult = await fetchResourceIndexFromApi(1, forceRefresh);
-      if (indexResult?.success && Number.isFinite(Number(indexResult.totalDocuments))) {
+      if (indexResult?.success && !indexResult.partial && Number.isFinite(Number(indexResult.totalDocuments))) {
         return { success: true, totalDocuments: Number(indexResult.totalDocuments) || 0, fallback: 'resource-index' };
       }
     } catch {}
     try {
       const indexCache = JSON.parse(localStorage.getItem('medidocs_resource_index_v1') || 'null');
       const totalDocuments = Number(indexCache?.data?.totalDocuments);
-      if (indexCache?.data?.success && Number.isFinite(totalDocuments) && totalDocuments >= 0) {
+      if (indexCache?.data?.success && !indexCache.data.partial && Number.isFinite(totalDocuments) && totalDocuments >= 0) {
         return { success: true, totalDocuments, cached: true, fallback: 'local-resource-index' };
       }
     } catch {}
