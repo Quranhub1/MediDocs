@@ -1,5 +1,6 @@
 import {
   collection,
+  collectionGroup,
   getDocs,
   getDocsFromCache,
   onSnapshot,
@@ -153,30 +154,84 @@ export const subscribeToDocuments = (courseId, semesterId, unitId, onData, onErr
 // Latest resources follow Studypedia's collec// Latest resources are served from the backend resource index. This keeps the
 // homepage independent of collection-group Firestore permissions and avoids a
 // collection-group read against the entire documents hierarchy.
+const fetchLatestDocumentsFromFirestore = async (maxItems = 10) => {
+  if (!db) throw new Error('Firestore is not configured');
+
+  const documentsQuery = collectionGroup(db, 'documents');
+  let snapshot = null;
+
+  // Prefer locally cached metadata first so the homepage can still render
+  // during a temporary backend/API outage without triggering network reads.
+  try {
+    const cached = await getDocsFromCache(documentsQuery);
+    if (!cached.empty) snapshot = cached;
+  } catch {
+    // No usable local cache; continue to the server query below.
+  }
+
+  if (!snapshot) snapshot = await getDocs(documentsQuery);
+
+  const data = snapshot.docs.map((item) => {
+    const parts = item.ref.path.split('/');
+    const raw = item.data() || {};
+    const createdAtDate = convertTimestamp(raw.createdAt);
+    return {
+      id: item.id,
+      ...raw,
+      courseId: raw.courseId || parts[1] || '',
+      semesterId: raw.semesterId || parts[3] || '',
+      unitId: raw.unitId || (parts[5] === 'courseunits' ? parts[6] : ''),
+      fullPath: item.ref.path,
+      status: raw.status || 'free',
+      createdAtDate
+    };
+  }).filter((item) => item.status !== 'deleted');
+
+  data.sort((a, b) => {
+    if (String(a.time || '').toLowerCase() === 'latest' && String(b.time || '').toLowerCase() !== 'latest') return -1;
+    if (String(a.time || '').toLowerCase() !== 'latest' && String(b.time || '').toLowerCase() === 'latest') return 1;
+    return (b.createdAtDate?.getTime?.() || 0) - (a.createdAtDate?.getTime?.() || 0);
+  });
+
+  return data.slice(0, Math.max(1, Math.min(50, Number(maxItems) || 10)));
+};
+
 export const fetchLatestDocuments = async (maxItems = 10) => {
   try {
     const result = await fetchResourceIndexFromApi(maxItems, false);
-    if (!result?.success) {
-      return {
-        success: false,
-        error: result?.error || 'Resource index unavailable',
-        data: []
-      };
+    if (result?.success && Array.isArray(result.data)) {
+      const data = result.data
+        .map((item) => ({
+          ...item,
+          status: item.status || 'free',
+          createdAtDate: convertTimestamp(item.createdAt)
+        }))
+        .filter((item) => item.status !== 'deleted')
+        .slice(0, Math.max(1, Math.min(50, Number(maxItems) || 10)));
+
+      if (data.length > 0) return { success: true, data };
     }
 
-    const data = (result.data || [])
-      .map((item) => ({
-        ...item,
-        status: item.status || 'free',
-        createdAtDate: convertTimestamp(item.createdAt)
-      }))
-      .filter((item) => item.status !== 'deleted')
-      .slice(0, Math.max(1, Math.min(50, Number(maxItems) || 10)));
+    // Recover if the backend index is unavailable or empty. The fallback first
+    // checks Firestore's local cache, then attempts one collection-group query.
+    const fallbackData = await fetchLatestDocumentsFromFirestore(maxItems);
+    if (fallbackData.length > 0) return { success: true, data: fallbackData, fallback: true };
 
-    return { success: true, data };
+    if (result?.success) return { success: true, data: [] };
+    return {
+      success: false,
+      error: result?.error || 'Resource index unavailable and Firestore fallback returned no documents',
+      data: []
+    };
   } catch (error) {
-    console.error('[REALTIME] Failed to load latest documents:', error);
-    return { success: false, error: error.message, data: [] };
+    console.error('[REALTIME] Latest-document index failed; trying Firestore fallback:', error);
+    try {
+      const fallbackData = await fetchLatestDocumentsFromFirestore(maxItems);
+      if (fallbackData.length > 0) return { success: true, data: fallbackData, fallback: true };
+    } catch (fallbackError) {
+      console.error('[REALTIME] Latest-document Firestore fallback failed:', fallbackError);
+    }
+    return { success: false, error: error?.message || 'Resource index unavailable', data: [] };
   }
 };
 
