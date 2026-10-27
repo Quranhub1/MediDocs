@@ -350,8 +350,18 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       <div>
         <HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} onViewChange={setView} />
         <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} />
-        {!isAuthenticated && <div className="max-w-2xl mx-auto px-4 py-8 text-center"><p className="text-gray-600 mb-4">Log in to open or download documents. Free accounts have limited access; premium documents require an active subscription.</p><button onClick={onLoginClick} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600 transition-colors">Login</button></div>}
-        {isAuthenticated && <><StatsSection /><div className="space-y-0"><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} /><CourseGrid courses={courses} onBrowseClick={handleCourseClick} /></div></>}
+        <LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onLoginClick={onLoginClick} />
+        {!isAuthenticated ? (
+          <div className="max-w-2xl mx-auto px-4 py-8 text-center">
+            <p className="text-gray-600 mb-4">Browse study materials freely. Log in or create a free account to open or download documents. Premium materials require an active subscription.</p>
+            <div className="flex flex-col sm:flex-row gap-3 justify-center">
+              <button onClick={onLoginClick} className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-semibold hover:bg-emerald-700 transition-colors">Login to access documents</button>
+              <button onClick={onRegisterClick} className="px-6 py-3 bg-white text-emerald-700 border border-emerald-600 rounded-xl font-semibold hover:bg-emerald-50 transition-colors">Create free account</button>
+            </div>
+          </div>
+        ) : (
+          <><StatsSection /><div className="space-y-0"><CourseGrid courses={courses} onBrowseClick={handleCourseClick} /></div></>
+        )}
         <PaymentModal show={showPaymentModal} selectedPlan={selectedPaymentPlan} onClose={() => setShowPaymentModal(false)} onPaymentSuccess={async () => { await refreshUserProfile?.(); }} />
       </div>
     );
