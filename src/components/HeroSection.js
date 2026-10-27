@@ -165,7 +165,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                   </div>
                 </button>
               ))}
-            )}
+            </div>
           </div>
 
           <p className="text-sm text-white/70">Join thousands of Ugandan medical students achieving their dreams</p>
