@@ -297,6 +297,33 @@ export const fetchTotalResourceCount = async (forceRefresh = false) => {
     return { success: false, totalDocuments: 0, error: error?.message || 'Resource count unavailable' };
   }
 };
+
+const USER_COUNT_CACHE_KEY = 'medidocs_user_count_v1';
+const USER_COUNT_CACHE_MS = 30 * 60 * 1000;
+
+export const fetchTotalUsersCount = async (forceRefresh = false) => {
+  if (!db) return { success: false, totalUsers: 0, error: 'Firestore is not configured' };
+  if (!forceRefresh) {
+    try {
+      const stored = JSON.parse(localStorage.getItem(USER_COUNT_CACHE_KEY) || 'null');
+      if (stored?.cachedAt && Date.now() - stored.cachedAt < USER_COUNT_CACHE_MS) {
+        return { success: true, totalUsers: Number(stored.totalUsers) || 0, cached: true };
+      }
+    } catch {}
+  }
+  try {
+    const { collection, count, getCountFromServer } = await import('firebase/firestore');
+    const snapshot = await getCountFromServer(collection(db, 'users'));
+    const totalUsers = snapshot.data().count;
+    try {
+      localStorage.setItem(USER_COUNT_CACHE_KEY, JSON.stringify({ cachedAt: Date.now(), totalUsers }));
+    } catch {}
+    return { success: true, totalUsers };
+  } catch (error) {
+    return { success: false, totalUsers: 0, error: error?.message || 'User count unavailable' };
+  }
+};
+
 export const fetchAllDocuments = async (maxItems = 50, forceRefresh = false) => {
   const apiResult = await fetchResourceIndexFromApi(maxItems, forceRefresh);
   if (apiResult) {

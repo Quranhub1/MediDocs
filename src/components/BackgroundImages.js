@@ -4,7 +4,7 @@ const BackgroundImages = () => {
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
   const images = [
-    'https://images.unsplash.com/photo-1551098910-d79793e7367c?q=80&w=1600&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1551434678-e076c223a692?q=80&w=1600&auto=format&fit=crop',
     'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?q=80&w=1600&auto=format&fit=crop',
     'https://images.unsplash.com/photo-1559757175-57f0dea29e27?q=80&w=1600&auto=format&fit=crop',
     'https://images.unsplash.com/photo-1579684347692-39c2ca121871?q=80&w=1600&auto=format&fit=crop',
@@ -32,9 +32,9 @@ const BackgroundImages = () => {
 
   return (
     <div className="absolute inset-0 z-0 overflow-hidden">
-      <div className="absolute inset-0 bg-gradient-to-br from-emerald-950 via-teal-900 to-cyan-950"></div>
+      <div className="absolute inset-0 bg-gradient-to-br from-emerald-900 via-teal-800 to-cyan-900"></div>
 
-      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/40 z-10"></div>
+      <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/40 z-10"></div>
 
       <div className="absolute inset-0 z-5 overflow-hidden pointer-events-none">
         {floatingShapes.map((shape, index) => (
@@ -65,10 +65,9 @@ const BackgroundImages = () => {
             alt={`Medical education ${index + 1}`}
             className="w-full h-full object-cover"
             style={{ filter: 'brightness(0.55) saturate(1.05)' }}
-            loading="lazy"
           />
         </div>
-      )}
+      ))}
 
       <div className="absolute inset-0 z-10 pointer-events-none">
         <div className="absolute top-1/4 left-1/4 w-2 h-2 bg-white/20 rounded-full animate-pulse"></div>
