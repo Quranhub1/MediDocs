@@ -36,31 +36,23 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
 
     const loadStats = async () => {
       try {
-        const [countResult, coursesResult, usersResult] = await Promise.all([
-          fetchTotalResourceCount(false),
-          fetchCourses(false),
-          fetchTotalUsersCount(false),
-        ]);
+        // Fetch each stat independently to avoid any result-order confusion
+        const docCountResult = await fetchTotalResourceCount(false);
+        const coursesResult = await fetchCourses(false);
+        const usersResult = await fetchTotalUsersCount(false);
 
         if (!mounted) return;
 
-        setStats((prev) => ({
-          ...prev,
-          documents: {
-            ...prev.documents,
-            number: countResult.success ? String(countResult.totalDocuments) : '0',
-            loading: false,
-          },
-          courses: {
-            ...prev.courses,
-            number: coursesResult.success ? String(coursesResult.data.length) : '0',
-            loading: false,
-          },
-          students: {
-            ...prev.students,
-            number: usersResult.success ? String(usersResult.totalUsers) : '0',
-            loading: false,
-          },
+        // Explicit mapping: each result maps to exactly one stat card
+        const documentCount = docCountResult.success ? String(docCountResult.totalDocuments) : '0';
+        const courseCount = coursesResult.success ? String(coursesResult.data.length) : '0';
+        const studentCount = usersResult.success ? String(usersResult.totalUsers) : '0';
+
+        setStats((prevStats) => ({
+          ...prevStats,
+          documents: { ...prevStats.documents, number: documentCount, loading: false },
+          courses: { ...prevStats.courses, number: courseCount, loading: false },
+          students: { ...prevStats.students, number: studentCount, loading: false },
         }));
       } catch (error) {
         console.error('[HERO] Failed to load stats:', error);
