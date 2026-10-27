@@ -6,7 +6,7 @@ import {
   GraduationCap,
   Stethoscope,
   Bot,
-  Capsule,
+  Activity,
   UserCrown,
   Microscope,
   HeartPulse,
@@ -83,9 +83,9 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
   }, []);
 
   const categories = [
-    { id: 'pharmacy', label: 'Pharmacy', subtitle: 'Medicines, therapeutics & dispensing', color: 'from-emerald-500 to-teal-700', icon: <Capsule className="w-7 h-7 text-emerald-400" />, iconBg: 'bg-emerald-300/15', accent: 'text-emerald-200' },
+    { id: 'pharmacy', label: 'Pharmacy', subtitle: 'Medicines, therapeutics & dispensing', color: 'from-emerald-500 to-teal-700', icon: <Activity className="w-7 h-7 text-emerald-400" />, iconBg: 'bg-emerald-300/15', accent: 'text-emerald-200' },
     { id: 'clinical-medicine', label: 'Clinical Medicine', subtitle: 'Diagnosis, treatment & patient care', color: 'from-blue-500 to-indigo-700', icon: <UserCrown className="w-7 h-7 text-blue-400" />, iconBg: 'bg-blue-300/15', accent: 'text-blue-200' },
-    { id: 'medical-lab', label: 'Medical Laboratory', subtitle: 'Diagnostics, specimens & analysis', color: 'from-violet-500 to-purple-700', icon: <Microscope className="w-7 h-7 text-purple-400" />, iconBg: 'bg-violet-300/15', accent: 'text-violet-200' },
+    { id: 'medical-lab', label: 'Medical Laboratory', subtitle: 'Diagnostics, specimens & analysis', color: 'from-violet-500 to-purple-600', icon: <Microscope className="w-7 h-7 text-purple-400" />, iconBg: 'bg-violet-300/15', accent: 'text-violet-200' },
     { id: 'nursing', label: 'Nursing', subtitle: 'Clinical skills & patient support', color: 'from-rose-500 to-pink-700', icon: <HeartPulse className="w-7 h-7 text-rose-400" />, iconBg: 'bg-rose-300/15', accent: 'text-rose-200' },
   ];
 
@@ -204,6 +204,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                   </div>
                 </button>
               ))}
+            )}
           </div>
 
           <p className="text-sm text-white/70">Join thousands of Ugandan medical students achieving their dreams</p>
