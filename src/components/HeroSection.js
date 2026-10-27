@@ -19,6 +19,44 @@ import {
   fetchTotalUsersCount,
 } from '../services/FirestoreService';
 
+const AnimatedStatNumber = ({ value, loading, label }) => {
+  const target = Number.parseInt(value, 10);
+  const [count, setCount] = useState(0);
+
+  useEffect(() => {
+    if (loading || !Number.isFinite(target)) {
+      setCount(0);
+      return undefined;
+    }
+
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setCount(target);
+      return undefined;
+    }
+
+    let frameId;
+    let startTime;
+    const duration = 1400;
+
+    const animate = (timestamp) => {
+      if (startTime === undefined) startTime = timestamp;
+      const progress = Math.min((timestamp - startTime) / duration, 1);
+      const easedProgress = 1 - Math.pow(1 - progress, 3);
+      setCount(Math.round(target * easedProgress));
+
+      if (progress < 1) {
+        frameId = window.requestAnimationFrame(animate);
+      }
+    };
+
+    setCount(0);
+    frameId = window.requestAnimationFrame(animate);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [target, loading]);
+
+  return <>{label === 'AI Study Assistant' ? value : count.toLocaleString()}</>;
+};
+
 const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
   const { userProfile, isAuthenticated } = useAuth();
   const profilePhoto = userProfile?.photoURL || user?.photoURL || '';
@@ -157,10 +195,13 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                   <div className="w-14 h-14 rounded-2xl bg-white/30 backdrop-blur-sm flex items-center justify-center mb-6 border border-white/30 shadow-lg">
                     {stat.icon}
                   </div>
-                  {stat.loading || stat.number === '0' ? (
+                  {stat.loading ? (
                     <span className="block text-4xl font-extrabold text-white animate-shimmer">--</span>
                   ) : (
-                    <span className="block text-4xl font-extrabold text-white">{stat.number}{stat.label === 'AI Study Assistant' ? '' : '+'}</span>
+                    <span className="block text-4xl font-extrabold text-white">
+                      <AnimatedStatNumber value={stat.number} loading={stat.loading} label={stat.label} />
+                      {stat.label === 'AI Study Assistant' ? '' : '+'}
+                    </span>
                   )}
                   <span className="mt-4 block text-sm text-white/80 font-medium tracking-wide uppercase">{stat.label}</span>
                 </div>
