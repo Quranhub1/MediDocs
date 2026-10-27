@@ -8,32 +8,38 @@ import {
 } from '../services/FirestoreService';
 
 const BookIcon = () => (
-  <svg className="w-8 h-8 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-    <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+  <svg aria-hidden="true" className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M4 4.8A2.8 2.8 0 0 1 6.8 2H20v17H6.8A2.8 2.8 0 0 0 4 21.8z" />
+    <path d="M4 5v16.8M8 6h8M8 10h7" />
+    <path d="M4 18.5a2.8 2.8 0 0 1 2.8-2.8H20" />
   </svg>
 );
 
 const GradCapIcon = () => (
-  <svg className="w-8 h-8 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M3 21l8-2.54L19 21" />
-    <path d="M16 12l4-4-4-4M20 7l-4 4" />
+  <svg aria-hidden="true" className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="m2 9 10-5 10 5-10 5L2 9Z" />
+    <path d="M6 11v5c3.6 2.8 8.4 2.8 12 0v-5" />
+    <path d="M22 9v6" />
   </svg>
 );
 
 const StethoscopeIcon = () => (
-  <svg className="w-8 h-8 text-purple-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M21 15a3 3 0 1 0-6 0v3a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-3z" />
-    <path d="M18 9a9 9 0 0 0-9-9H3a9 9 0 0 0 9 9m9-9c4.71 0 9 3.28 9 7.33v1M3 12c0-4.05 3.29-7.33 9-7.33m0 0a9 9 0 0 1 9 9v1M18 9h.01M12 12c-2.83 0-5.16 2.29-6 5.22M3 12c0-2.83 2.29-5.16 5-5.22" />
+  <svg aria-hidden="true" className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M6 3v5a5 5 0 0 0 10 0V3" />
+    <path d="M4 3h4M14 3h4" />
+    <path d="M11 13v2a5 5 0 0 0 10 0v-2" />
+    <circle cx="21" cy="11" r="2" />
+    <path d="M11 20H9a4 4 0 0 1-4-4v-2" />
   </svg>
 );
 
 const RobotIcon = () => (
-  <svg className="w-8 h-8 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="7" y="7" width="10" height="14" rx="2" ry="2" />
-    <line x1="9" y1="7" x2="15" y2="7" />
-    <line x1="12" y1="11" x2="12" y2="17" />
-    <line x1="9" y1="15" x2="15" y2="15" />
+  <svg aria-hidden="true" className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="4" y="7" width="16" height="13" rx="3" />
+    <path d="M12 3v4M9 3h6M2 12v4M22 12v4" />
+    <circle cx="9" cy="12" r="1" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="12" r="1" fill="currentColor" stroke="none" />
+    <path d="M9 16h6" />
   </svg>
 );
 
@@ -212,18 +218,18 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-3xl mx-auto mb-14">
             {statList.map((stat) => (
-              <div key={stat.label} className="p-8 rounded-3xl bg-white/20 border border-white/20 shadow-md hover:shadow-xl transition-all duration-300 group relative overflow-hidden">
+              <div key={stat.label} className="p-5 sm:p-6 rounded-2xl bg-slate-950/25 border border-white/15 shadow-md backdrop-blur-sm hover:bg-slate-950/30 hover:shadow-xl transition-all duration-300 group relative overflow-hidden">
                 <div className="absolute inset-0 bg-gradient-to-br from-white/0 to-white/10 group-hover:to-white/20 transition-colors duration-300"></div>
                 <div className="relative z-10 flex flex-col items-start">
-                  <div className="w-14 h-14 rounded-2xl bg-white/30 backdrop-blur-sm flex items-center justify-center mb-6 border border-white/30 shadow-lg">
+                  <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${stat.color} flex items-center justify-center mb-4 border border-white/25 shadow-lg shadow-black/15 text-white transition-transform duration-300 group-hover:scale-105` }>
                     {stat.icon}
                   </div>
                   {stat.loading || stat.number === '0' ? (
-                    <span className="block text-4xl font-extrabold text-white animate-shimmer">--</span>
+                    <span className="block text-3xl sm:text-4xl font-extrabold text-white animate-shimmer">--</span>
                   ) : (
-                    <span className="block text-4xl font-extrabold text-white">{stat.number}{stat.label === 'AI Study Assistant' ? '' : '+'}</span>
+                    <span className="block text-3xl sm:text-4xl font-extrabold text-white">{stat.number}{stat.label === 'AI Study Assistant' ? '' : '+'}</span>
                   )}
-                  <span className="mt-4 block text-sm text-white/80 font-medium tracking-wide uppercase">{stat.label}</span>
+                  <span className="mt-3 block text-xs sm:text-sm text-white/80 font-semibold tracking-wide uppercase">{stat.label}</span>
                 </div>
               </div>
             ))}
