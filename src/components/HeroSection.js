@@ -38,7 +38,7 @@ const RobotIcon = () => (
 );
 
 const PharmacyIcon = () => (
-  <svg aria-hidden="true" className="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+  <svg aria-hidden="true" className="h-6 w-6 drop-shadow-sm sm:h-7 sm:w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <path d="M10.5 3.5a4.95 4.95 0 0 1 7 7l-6 6a4.95 4.95 0 0 1-7-7z" />
     <path d="m8 6 7 7M14 3l7 7" />
     <path d="M3.5 16.5a4.95 4.95 0 0 0 7 7l2-2" />
@@ -47,10 +47,11 @@ const PharmacyIcon = () => (
 
 const ClinicalMedicineIcon = () => (
   <svg aria-hidden="true" className="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M6 3v5a4 4 0 0 0 8 0V3M4 3h4M12 3h4" />
-    <path d="M10 12v2a6 6 0 0 0 12 0v-1" />
+    <path d="M7 3v5a5 5 0 0 0 10 0V3" />
+    <path d="M5 3h4M15 3h4" />
+    <path d="M12 13v2a5 5 0 0 0 10 0v-2" />
     <circle cx="22" cy="11" r="2" />
-    <path d="M18 21h-5a4 4 0 0 1-4-4v-1" />
+    <path d="M7 13v2a5 5 0 0 0 5 5h2" />
   </svg>
 );
 
@@ -65,8 +66,8 @@ const MedicalLabIcon = () => (
 
 const NursingIcon = () => (
   <svg aria-hidden="true" className="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M12 21s-8-4.7-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6.3-8 11-8 11z" />
-    <path d="M12 8v7M8.5 11.5h7" />
+    <path d="M20.8 8.8c0 5.8-8.8 11.2-8.8 11.2S3.2 14.6 3.2 8.8A4.8 4.8 0 0 1 12 6.2a4.8 4.8 0 0 1 8.8 2.6Z" />
+    <path d="M12 8v8M8 12h8" />
   </svg>
 );
 
@@ -234,7 +235,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
               <h2 className="text-2xl md:text-3xl font-extrabold text-white drop-shadow-md">Explore medical courses</h2>
               <p className="mt-2 text-sm sm:text-base text-white/70">Study resources tailored to your field.</p>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-2 xl:grid-cols-4 gap-3 lg:gap-4">
+            <div className="grid grid-cols-4 gap-2 sm:gap-3 lg:gap-4">
               {categories.map((cat, index) => (
                 <button
                   type="button"
@@ -242,17 +243,17 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                   onClick={() => onViewChange?.('courses')}
                   aria-label={`Browse ${cat.label} learning materials`}
                   style={{ animationDelay: `${index * 80}ms` }}
-                  className={`group relative isolate min-h-36 overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-br ${cat.color} p-4 text-left shadow-md shadow-slate-950/15 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-slate-950/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:min-h-40 sm:p-4` }
+                  className={`group relative isolate min-h-44 overflow-hidden rounded-2xl border border-white/20 bg-gradient-to-br ${cat.color} px-2 py-4 text-center shadow-md shadow-slate-950/15 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-slate-950/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:min-h-48 sm:px-3 sm:py-5` }
                 >
                   <span aria-hidden="true" className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10 blur-2xl transition-transform duration-500 group-hover:scale-125" />
                   <span aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 h-24 w-24 rounded-full bg-black/10 blur-2xl" />
                   <div className="relative z-10 flex h-full flex-col">
-                    <div className={`mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-white/20 ${cat.iconBg} text-white shadow-inner backdrop-blur-sm transition-transform duration-300 group-hover:scale-105 group-hover:-rotate-3` }>
+                    <div className={`mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-white/25 ${cat.iconBg} text-white shadow-lg shadow-black/10 backdrop-blur-sm transition-all duration-300 group-hover:scale-110 group-hover:-rotate-3 sm:h-12 sm:w-12` }>
                       {cat.icon}
                     </div>
-                    <h3 className="text-base font-extrabold leading-tight text-white sm:text-lg">{cat.label}</h3>
-                    <p className="mt-1 text-xs leading-snug text-white/80 sm:text-sm">{cat.subtitle}</p>
-                    <span className={`mt-3 inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.08em] ${cat.accent} sm:text-xs`}>
+                    <h3 className="text-xs font-extrabold leading-tight text-white sm:text-sm lg:text-base">{cat.label}</h3>
+                    <p className="mt-1 hidden text-xs leading-snug text-white/80 sm:block lg:text-sm">{cat.subtitle}</p>
+                    <span className={`mt-3 inline-flex items-center justify-center gap-1 text-[9px] font-extrabold uppercase tracking-tight ${cat.accent} sm:text-[10px] lg:text-xs`}>
                       Explore programme
                       <svg aria-hidden="true" className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
                     </span>
