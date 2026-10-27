@@ -270,7 +270,7 @@ const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) =>
   }
 };
 
-const RESOURCE_COUNT_CACHE_KEY = 'medidocs_resource_count_v1';
+const RESOURCE_COUNT_CACHE_KEY = 'medidocs_resource_count_v2';
 const RESOURCE_COUNT_CACHE_MS = 30 * 60 * 1000;
 
 export const fetchTotalResourceCount = async (forceRefresh = false) => {
@@ -283,7 +283,11 @@ export const fetchTotalResourceCount = async (forceRefresh = false) => {
     } catch {}
   }
   try {
-    const response = await fetch('/api/resources/count');
+    const response = await fetch('/api/resources/count', {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: forceRefresh ? 'no-store' : 'default'
+    });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.success) {
       return { success: false, totalDocuments: 0, quotaExceeded: Boolean(result.quotaExceeded), error: result.error || 'Resource count unavailable' };
@@ -298,7 +302,7 @@ export const fetchTotalResourceCount = async (forceRefresh = false) => {
   }
 };
 
-const USER_COUNT_CACHE_KEY = 'medidocs_user_count_v1';
+const USER_COUNT_CACHE_KEY = 'medidocs_user_count_v2';
 const USER_COUNT_CACHE_MS = 30 * 60 * 1000;
 
 export const fetchTotalUsersCount = async (forceRefresh = false) => {
