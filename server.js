@@ -1462,9 +1462,18 @@ const generateSitemapXml = async () => {
 };
 
 app.post('/api/admin/seed-thumbnails', async (req, res) => {
-  if (!adminDb) {
-    return res.status(503).json({ success: false, error: 'Firebase Admin not initialized. Set FIREBASE_SERVICE_ACCOUNT.' });
+  // Admin authorization
+  if (!adminAuth || !adminDb) {
+    return res.status(503).json({ success: false, error: 'Firebase Admin not configured' });
   }
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) return res.status(401).json({ success: false, error: 'Missing authorization token' });
+  let decodedToken;
+  try { decodedToken = await adminAuth.verifyIdToken(token); }
+  catch (error) { return res.status(401).json({ success: false, error: 'Invalid authentication token' }); }
+  const email = (decodedToken.email || '').trim().toLowerCase();
+  if (!isConfiguredAdmin(email)) return res.status(403).json({ success: false, error: 'Admin access required' });
 
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME || process.env.REACT_APP_CLOUDINARY_CLOUD_NAME || 'nasvtpxr';
   const uploadPreset = process.env.CLOUDINARY_UPLOAD_PRESET || process.env.REACT_APP_CLOUDINARY_UPLOAD_PRESET || 'medidocs_profile_photos';
