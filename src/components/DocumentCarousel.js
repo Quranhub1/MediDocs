@@ -74,8 +74,8 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
       <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-slate-100 dark:bg-slate-800 mb-4">
         <File className="w-8 h-8 text-slate-400" />
       </div>
-      <h3 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">No documents yet</h3>
-      <p className="text-slate-500 dark:text-slate-400">Upload your first study material to see it featured here.</p>
+      <h3 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">Featured documents are unavailable</h3>
+      <p className="text-slate-500 dark:text-slate-400">We couldn't load the featured study materials right now. Please try again shortly.</p>
     </section>
   );
 
