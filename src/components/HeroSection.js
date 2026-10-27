@@ -179,7 +179,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
               <h2 className="text-2xl md:text-3xl font-extrabold text-white drop-shadow-md">Explore medical courses</h2>
               <p className="mt-2 text-sm sm:text-base text-white/70">Study resources tailored to your field.</p>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-2 xl:grid-cols-4 gap-3 lg:gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 items-stretch gap-3 lg:gap-4">
               {categories.map((cat, index) => (
                 <button
                   type="button"
@@ -187,7 +187,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                   onClick={() => onViewChange?.('courses')}
                   aria-label={`Browse ${cat.label} learning materials`}
                   style={{ animationDelay: `${index * 80}ms` }}
-                  className={`group relative isolate min-h-36 overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-br ${cat.color} p-4 text-left shadow-md shadow-slate-950/15 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-slate-950/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:min-h-40 sm:p-4`}
+                  className={`group relative isolate flex h-full min-h-44 flex-col overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-br ${cat.color} p-4 text-left shadow-md shadow-slate-950/15 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-slate-950/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:min-h-48 sm:p-5`}
                 >
                   <span aria-hidden="true" className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10 blur-2xl transition-transform duration-500 group-hover:scale-125" />
                   <span aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 h-24 w-24 rounded-full bg-black/10 blur-2xl" />
@@ -204,7 +204,6 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                   </div>
                 </button>
               ))}
-            )}
           </div>
 
           <p className="text-sm text-white/70">Join thousands of Ugandan medical students achieving their dreams</p>
