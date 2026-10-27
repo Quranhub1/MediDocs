@@ -92,6 +92,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                   <span className="text-xs text-white/90 font-semibold group-hover:underline">Browse materials →</span>
                 </button>
               ))}
+            </div>
           </div>
 
           <p className="text-sm text-gray-500">Join thousands of Ugandan medical students achieving their dreams</p>
