@@ -35,36 +35,39 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
     let mounted = true;
 
     const loadStats = async () => {
+      // Fetch each stat in complete isolation so one failure cannot leak into another card
+      let documentCount = '0';
       try {
-        // Fetch each stat independently to avoid any result-order confusion
-        const docCountResult = await fetchTotalResourceCount(false);
-        const coursesResult = await fetchCourses(false);
-        const usersResult = await fetchTotalUsersCount(false);
-
-        if (!mounted) return;
-
-        // Explicit mapping: each result maps to exactly one stat card
-        const documentCount = docCountResult.success ? String(docCountResult.totalDocuments) : '0';
-        const courseCount = coursesResult.success ? String(coursesResult.data.length) : '0';
-        const studentCount = usersResult.success ? String(usersResult.totalUsers) : '0';
-
-        setStats((prevStats) => ({
-          ...prevStats,
-          documents: { ...prevStats.documents, number: documentCount, loading: false },
-          courses: { ...prevStats.courses, number: courseCount, loading: false },
-          students: { ...prevStats.students, number: studentCount, loading: false },
-        }));
-      } catch (error) {
-        console.error('[HERO] Failed to load stats:', error);
-        if (mounted) {
-          setStats((prev) => ({
-            ...prev,
-            documents: { ...prev.documents, loading: false },
-            courses: { ...prev.courses, loading: false },
-            students: { ...prev.students, loading: false },
-          }));
-        }
+        const docResult = await fetchTotalResourceCount(false);
+        documentCount = docResult.success ? String(docResult.totalDocuments) : '0';
+      } catch (e) {
+        console.error('[HERO] Documents count failed:', e);
       }
+
+      let courseCount = '0';
+      try {
+        const coursesResult = await fetchCourses(false);
+        courseCount = coursesResult.success ? String(coursesResult.data.length) : '0';
+      } catch (e) {
+        console.error('[HERO] Courses count failed:', e);
+      }
+
+      let studentCount = '0';
+      try {
+        const usersResult = await fetchTotalUsersCount(false);
+        studentCount = usersResult.success ? String(usersResult.totalUsers) : '0';
+      } catch (e) {
+        console.error('[HERO] Students count failed:', e);
+      }
+
+      if (!mounted) return;
+
+      setStats((prevStats) => ({
+        ...prevStats,
+        documents: { ...prevStats.documents, number: documentCount, loading: false },
+        courses: { ...prevStats.courses, number: courseCount, loading: false },
+        students: { ...prevStats.students, number: studentCount, loading: false },
+      }));
     };
 
     void loadStats();
