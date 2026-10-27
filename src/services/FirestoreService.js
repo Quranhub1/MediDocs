@@ -580,20 +580,41 @@ export const approveUserSubscription = async (userId, plan, expiryDate) => {
   }
 };
 
-// Upload thumbnail to Firebase Storage
+// Upload thumbnail to Cloudinary (free tier, no Blaze plan required)
 export const uploadThumbnail = async (file, path = 'thumbnails') => {
   try {
-    const { ref, uploadBytes, getDownloadURL } = await import('firebase/storage');
-    const { storage } = await import('../firebase');
-    
-    const fileName = `${path}/${Date.now()}_${file.name}`;
-    const storageRef = ref(storage, fileName);
-    await uploadBytes(storageRef, file);
-    const downloadURL = await getDownloadURL(storageRef);
-    return { success: true, url: downloadURL };
+    const cloudName = process.env.REACT_APP_CLOUDINARY_CLOUD_NAME;
+    const uploadPreset = process.env.REACT_APP_CLOUDINARY_UPLOAD_PRESET;
+    if (!cloudName || !uploadPreset) {
+      return { success: false, error: 'Cloudinary is not configured (missing CLOUDINARY_CLOUD_NAME or UPLOAD_PRESET)' };
+    }
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('upload_preset', uploadPreset);
+    formData.append('folder', path);
+
+    const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
+      method: 'POST',
+      body: formData,
+    });
+
+    const responseText = await response.text();
+    let data = {};
+    try {
+      data = responseText ? JSON.parse(responseText) : {};
+    } catch {
+      return { success: false, error: 'Cloudinary returned an unexpected response' };
+    }
+
+    if (!response.ok || !data.secure_url) {
+      return { success: false, error: data.error?.message || `Cloudinary upload failed (HTTP ${response.status})` };
+    }
+
+    return { success: true, url: data.secure_url };
   } catch (error) {
-    console.error('Error uploading thumbnail:', error);
-    return { success: false, error: error.message };
+    console.error('Error uploading thumbnail to Cloudinary:', error);
+    return { success: false, error: error?.message || 'unknown error' };
   }
 };
 
