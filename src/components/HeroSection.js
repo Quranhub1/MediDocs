@@ -2,7 +2,7 @@ import React from 'react';
 import BackgroundImages from './BackgroundImages';
 import { useAuth } from '../context/AuthContext';
 
-const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
+const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCategorySelect }) => {
   const { userProfile } = useAuth();
   const profilePhoto = userProfile?.photoURL || user?.photoURL || '';
   const displayName = userProfile?.name || user?.displayName || user?.email?.split('@')[0] || 'User';
@@ -86,7 +86,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                 <button
                   type="button"
                   key={cat.id}
-                  onClick={() => onViewChange?.('courses')}
+                  onClick={() => (onCategorySelect ? onCategorySelect(cat.id) : onViewChange?.('courses'))}
                   aria-label={`Browse ${cat.label} learning materials`}
                   className={`min-h-40 p-5 sm:p-6 rounded-2xl border border-white/40 bg-gradient-to-br ${cat.color} hover:shadow-lg hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80 transition-all group text-left`}
                 >
