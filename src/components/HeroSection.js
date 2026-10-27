@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import BackgroundImages from './BackgroundImages';
 import { useAuth } from '../context/AuthContext';
+import {
+  fetchTotalResourceCount,
+  fetchCourses,
+  fetchTotalUsersCount,
+} from '../services/FirestoreService';
 
 const BookIcon = () => (
   <svg className="w-6 h-6 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -60,17 +65,75 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
   const profilePhoto = userProfile?.photoURL || user?.photoURL || '';
   const displayName = userProfile?.name || user?.displayName || user?.email?.split('@')[0] || 'User';
 
-  const stats = [
-    { number: '0', label: 'Study Materials', icon: <BookIcon />, color: 'from-emerald-500 to-teal-600', loading: true },
-    { number: '0', label: 'Courses & Programs', icon: <GradCapIcon />, color: 'from-blue-500 to-indigo-600', loading: true },
-    { number: '0', label: 'Ugandan Students', icon: <StethoscopeIcon />, color: 'from-purple-500 to-pink-600', loading: true },
-    { number: '24/7', label: 'AI Study Assistant', icon: <RobotIcon />, color: 'from-amber-500 to-orange-600', loading: false },
-  ];
+  const [stats, setStats] = useState({
+    documents: { number: '0', label: 'Study Materials', icon: <BookIcon />, color: 'from-emerald-500 to-teal-600', loading: true },
+    courses: { number: '0', label: 'Courses & Programs', icon: <GradCapIcon />, color: 'from-blue-500 to-indigo-600', loading: true },
+    students: { number: '0', label: 'Ugandan Students', icon: <StethoscopeIcon />, color: 'from-purple-500 to-pink-600', loading: true },
+    ai: { number: '24/7', label: 'AI Study Assistant', icon: <RobotIcon />, color: 'from-amber-500 to-orange-600', loading: false },
+  });
+
+  useEffect(() => {
+    let mounted = true;
+
+    const loadStats = async () => {
+      try {
+        const [countResult, coursesResult, usersResult] = await Promise.all([
+          fetchTotalResourceCount(false),
+          fetchCourses(false),
+          fetchTotalUsersCount(false),
+        ]);
+
+        if (!mounted) return;
+
+        setStats((prev) => ({
+          ...prev,
+          documents: {
+            ...prev.documents,
+            number: countResult.success ? String(countResult.totalDocuments) : '0',
+            loading: false,
+          },
+          courses: {
+            ...prev.courses,
+            number: coursesResult.success ? String(coursesResult.data.length) : '0',
+            loading: false,
+          },
+          students: {
+            ...prev.students,
+            number: usersResult.success ? String(usersResult.totalUsers) : '0',
+            loading: false,
+          },
+        }));
+      } catch (error) {
+        console.error('[HERO] Failed to load stats:', error);
+        if (mounted) {
+          setStats((prev) => ({
+            ...prev,
+            documents: { ...prev.documents, loading: false },
+            courses: { ...prev.courses, loading: false },
+            students: { ...prev.students, loading: false },
+          }));
+        }
+      }
+    };
+
+    void loadStats();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const categories = [
     { id: 'medicine', label: 'Medicine', color: 'from-emerald-500 to-teal-600', icon: <MedicineCatIcon /> },
     { id: 'nursing', label: 'Nursing', color: 'from-blue-500 to-indigo-600', icon: <NursingCatIcon /> },
     { id: 'laboratory', label: 'Clinical Laboratory', color: 'from-purple-500 to-pink-600', icon: <LabCatIcon /> },
+  ];
+
+  const statList = [
+    stats.documents,
+    stats.courses,
+    stats.students,
+    stats.ai,
   ];
 
   return (
@@ -132,15 +195,19 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
           )}
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-3xl mx-auto mb-14">
-            {stats.map((stat) => (
-              <div key={stat.label} className="p-8 rounded-3xl bg-white/5 border border-white/10 shadow-sm hover:shadow-md transition-all duration-300 group relative overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-br from-white/0 to-white/5 group-hover:to-white/10 transition-colors duration-300"></div>
+            {statList.map((stat) => (
+              <div key={stat.label} className="p-8 rounded-3xl bg-white/20 border border-white/20 shadow-md hover:shadow-xl transition-all duration-300 group relative overflow-hidden">
+                <div className="absolute inset-0 bg-gradient-to-br from-white/0 to-white/10 group-hover:to-white/20 transition-colors duration-300"></div>
                 <div className="relative z-10 flex flex-col items-start">
-                  <div className="w-14 h-14 rounded-2xl bg-white/20 backdrop-blur-sm flex items-center justify-center mb-6 border border-white/20 shadow-lg">
+                  <div className="w-14 h-14 rounded-2xl bg-white/30 backdrop-blur-sm flex items-center justify-center mb-6 border border-white/30 shadow-lg">
                     {stat.icon}
                   </div>
-                  <span className="block text-4xl font-extrabold text-white">{stat.number}</span>
-                  <span className="mt-4 block text-sm text-white/70 font-medium tracking-wide uppercase">{stat.label}</span>
+                  {stat.loading ? (
+                    <span className="block text-4xl font-extrabold text-white animate-shimmer">--</span>
+                  ) : (
+                    <span className="block text-4xl font-extrabold text-white">{stat.number}{stat.label === 'AI Study Assistant' ? '' : '+'}</span>
+                  )}
+                  <span className="mt-4 block text-sm text-white/80 font-medium tracking-wide uppercase">{stat.label}</span>
                 </div>
               </div>
             ))}
@@ -155,7 +222,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                   key={cat.id}
                   onClick={() => onViewChange?.('courses')}
                   aria-label={`Browse ${cat.label} learning materials`}
-                  className={`min-h-48 p-6 sm:p-8 rounded-3xl border border-white/20 bg-gradient-to-br ${cat.color} hover:shadow-xl hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80 transition-all duration-300 text-left relative overflow-hidden group`}
+                  className={`min-h-48 p-6 sm:p-8 rounded-3xl border border-white/20 bg-white/10 bg-gradient-to-br ${cat.color}/60 hover:shadow-xl hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80 transition-all duration-300 text-left relative overflow-hidden group`}
                 >
                   <div className="absolute top-0 right-0 w-32 h-32 bg-white/5 blur-3xl rounded-full -mr-16 -mt-16 group-hover:bg-white/10 transition-all duration-500"></div>
                   <div className="relative z-10 flex flex-col">
@@ -165,7 +232,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                   </div>
                 </button>
               ))}
-            </div>
+            )}
           </div>
 
           <p className="text-sm text-white/70">Join thousands of Ugandan medical students achieving their dreams</p>
