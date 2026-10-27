@@ -501,6 +501,26 @@ function AppContent() {
                       </span>
                       <svg viewBox="0 0 24 24" className="ml-auto mt-1 h-4 w-4 shrink-0 text-slate-500 transition-transform group-hover:translate-x-1 group-hover:text-emerald-300" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
                     </a>
+                    <a href="https://wa.me/256749846848" target="_self" rel="noopener noreferrer" aria-label="Chat with MediDocs on WhatsApp" className="md-footer-contact group flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.045] p-3.5 transition-all duration-300 hover:border-green-300/50 hover:bg-green-400/10">
+                      <span className="md-footer-contact-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-green-400/15 text-green-300" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M20.5 11.8a8.4 8.4 0 0 1-12.4 7.4L3 20l.9-4.8A8.4 8.4 0 1 1 20.5 11.8Z"/><path d="M8.8 8.1c.2-.5.5-.5.8-.5h.4c.2 0 .3.1.4.4l.7 1.6c.1.2.1.4-.1.6l-.5.6c-.2.2-.2.4 0 .6.4.7 1 1.3 1.7 1.7.2.1.4.1.6-.1l.6-.7c.2-.2.4-.2.6-.1l1.5.7c.3.1.4.3.4.5 0 .4-.2 1.1-.7 1.5-.5.5-1.2.7-1.8.6-1-.2-2.2-.8-3.3-1.8-1.2-1.1-2-2.5-2.2-3.4-.2-.7 0-1.4.5-1.9.2-.2.4-.3.4-.3Z"/></svg>
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-xs font-medium text-slate-400">WhatsApp support</span>
+                        <span className="mt-1 block text-sm font-semibold text-white group-hover:text-green-200">Chat with us · +256 749 846 848</span>
+                      </span>
+                      <svg viewBox="0 0 24 24" className="ml-auto mt-1 h-4 w-4 shrink-0 text-slate-500 transition-transform group-hover:translate-x-1 group-hover:text-green-300" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                    </a>
+                    <a href="tel:+256749846848" className="md-footer-contact group flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.045] p-3.5 transition-all duration-300 hover:border-amber-300/50 hover:bg-amber-400/10" aria-label="Call MediDocs support at +256 749 846 848">
+                      <span className="md-footer-contact-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 11.2 19a19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.5 3a2 2 0 0 1-.6 1.9L7.1 10.5a16 16 0 0 0 6.4 6.4l1.9-1.9a2 2 0 0 1 1.9-.6l3 .5a2 2 0 0 1 1.7 2Z"/></svg>
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-xs font-medium text-slate-400">Direct call</span>
+                        <span className="mt-1 block text-sm font-semibold text-white group-hover:text-amber-200">+256 749 846 848</span>
+                      </span>
+                      <svg viewBox="0 0 24 24" className="ml-auto mt-1 h-4 w-4 shrink-0 text-slate-500 transition-transform group-hover:translate-x-1 group-hover:text-amber-300" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                    </a>
                     <button type="button" onClick={() => setShowContactModal(true)} className="md-footer-contact group flex w-full items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.045] p-3.5 text-left transition-all duration-300 hover:border-cyan-300/50 hover:bg-cyan-400/10">
                       <span className="md-footer-contact-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400/15 text-cyan-300" aria-hidden="true">
                         <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 3.9a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg>
