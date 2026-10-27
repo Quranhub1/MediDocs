@@ -68,7 +68,7 @@ const BackgroundImages = () => {
             loading="lazy"
           />
         </div>
-      )}
+      ))}
 
       <div className="absolute inset-0 z-10 pointer-events-none">
         <div className="absolute top-1/4 left-1/4 w-2 h-2 bg-white/20 rounded-full animate-pulse"></div>
