@@ -219,7 +219,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCate
                     <span className="text-xs font-semibold text-white/90 uppercase tracking-wider group-hover:underline group-hover:text-white">Explore {cat.label} →</span>
                   </div>
                 </button>
-              )))
+              )))}
           </div>
 
           <p className="text-sm text-white/70">Join thousands of Ugandan medical students achieving their dreams</p>
