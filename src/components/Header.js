@@ -6,7 +6,10 @@ const NavIcon = ({ name, active = false }) => {
     home: 'M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9 21v-6h6v6',
     courses: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5m0-16V21.5m0-16A2.5 2.5 0 0 1 6.5 3H20',
     contact: 'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm0 1 8 6 8-6',
-    admin: 'M12 3 20 6v5c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V6l8-3Zm0 5v8m-4-4h8'
+    admin: 'M12 3 20 6v5c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V6l8-3Zm0 5v8m-4-4h8',
+    about: 'M13 16h-1v-4h-1m1-4h.01M12 3a9 9 0 100 18 9 9 0 000-18z',
+    articles: 'M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4',
+    privacy: 'M12 3l8 4v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V7l8-4zm-3 9l2 2 4-4'
   };
   return <svg className={`w-4 h-4 transition-transform duration-200 ${active ? 'scale-110' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
 };
@@ -25,7 +28,10 @@ const Header = ({ user, userProfile, onLoginClick, onRegisterClick, onLogoutClic
   const menuItems = [
     { id: 'home', label: 'Home', icon: 'home' },
     { id: 'courses', label: 'Courses', icon: 'courses' },
-    { id: 'contact', label: 'Contact', icon: 'contact' }
+    { id: 'about', label: 'About', icon: 'about' },
+    { id: 'articles', label: 'Articles', icon: 'articles' },
+    { id: 'contact', label: 'Contact', icon: 'contact' },
+    { id: 'privacy', label: 'Privacy', icon: 'privacy' }
   ];
   const allMenuItems = isAdmin ? [...menuItems, { id: 'admin', label: 'Admin', icon: 'admin' }] : menuItems;
   const handleNavClick = (item) => { onViewChange(item.id); window.scrollTo({ top: 0, behavior: 'smooth' }); };
