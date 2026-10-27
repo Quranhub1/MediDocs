@@ -161,7 +161,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
             <span className="text-transparent bg-gradient-to-r from-emerald-400 via-teal-500 to-cyan-400 bg-clip-text">Pass your medical exams.</span>
           </h1>
           <p className="text-lg md:text-xl text-white/90 mb-10 max-w-2xl mx-auto leading-relaxed">
-            Medical education built for UHPAB and UVTAB students. Access course materials, quizzes, flashcards,
+            Built for UHPAB & UVTAB students. Access course materials, quizzes, flashcards,
             and study resources for Ugandan Medicine, Nursing, and Clinical Laboratory programmes.
           </p>
 
