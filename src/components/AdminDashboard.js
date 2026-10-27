@@ -601,6 +601,22 @@ const AdminDashboard = ({ user, onViewChange }) => {
         if (uploadResult.success) {
           thumbnailUrl = uploadResult.url;
         }
+      } else if (!thumbnailUrl) {
+        // Auto-generate a thumbnail for documents without one
+        try {
+          const thumbResult = await generateThumbnail(newDoc.documentFile, {
+            title: newDoc.title.trim(),
+            courseId: newDoc.courseId,
+          });
+          if (thumbResult.success && thumbResult.file) {
+            const uploadResult = await uploadThumbnail(thumbResult.file);
+            if (uploadResult.success) {
+              thumbnailUrl = uploadResult.url;
+            }
+          }
+        } catch (thumbError) {
+          console.warn('[AdminDashboard] Auto-thumbnail generation failed:', thumbError);
+        }
       }
 
       const documentsRef = collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${newDoc.unitId}/documents`);
