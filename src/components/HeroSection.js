@@ -47,11 +47,11 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
 
           {!user ? (
             <div className="flex flex-col sm:flex-row gap-4 justify-center max-w-md mx-auto mb-10 md:mb-12">
-              <button onClick={onRegisterClick} className="flex-1 px-8 py-4 bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-semibold rounded-xl shadow-lg hover:shadow-xl hover:-translate-y-1 transition-all flex items-center justify-center gap-2">
+              <button type="button" onClick={onRegisterClick} className="hero-cta-btn flex-1 inline-flex items-center justify-center gap-2" aria-label="Create a free MediDocs account">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.1 0-2 .9-2 2s.9 2 2 2-2 .9-2 2-2-2-2-2z" /></svg>
                 <span>Create free account</span>
               </button>
-              <button onClick={onLoginClick} className="flex-1 px-8 py-4 border-2 border-white/50 text-white font-semibold rounded-xl hover:bg-white/10 transition-all">
+              <button type="button" onClick={onLoginClick} className="hero-cta-btn flex-1" aria-label="Log in to MediDocs">
                 Login
               </button>
             </div>
