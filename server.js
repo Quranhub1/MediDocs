@@ -1062,6 +1062,8 @@ let resourceIndexFailureError = null;
 // Prevent several users hitting the first-load cache miss from launching
 // identical Firestore hierarchy scans at the same time.
 let resourceIndexRefreshPromise = null;
+const homepageResourceIndexCache = { data: null, cachedAt: 0 };
+let homepageResourceIndexRefreshPromise = null;
 
 async function buildResourceIndex() {
   if (!adminDb) throw new Error('Firebase Admin SDK is not initialized');
@@ -1191,6 +1193,55 @@ async function buildResourceIndex() {
     generatedAt: new Date().toISOString()
   };
 }
+
+// Homepage requests need only a small set of cards. Avoid scanning every course,
+// semester, unit and document collection on each cold start; this small index
+// uses at most a few dozen document reads and has its own cache.
+async function buildHomepageResourceIndex(limit = 10) {
+  if (!adminDb) throw new Error('Firebase Admin SDK is not initialized');
+  const requested = Math.max(1, Math.min(50, Number(limit) || 10));
+  const [latestSnapshot, recentSnapshot] = await Promise.all([
+    adminDb.collectionGroup('documents').where('time', '==', 'latest').limit(Math.max(requested, 20)).get(),
+    adminDb.collectionGroup('documents').orderBy('createdAt', 'desc').limit(Math.max(requested, 50)).get()
+  ]);
+  const unique = new Map();
+  [...latestSnapshot.docs, ...recentSnapshot.docs].forEach((document) => {
+    if (document.data()?.status === 'deleted') return;
+    const data = document.data() || {};
+    const parts = document.ref.path.split('/');
+    const createdAt = data.createdAt;
+    const createdAtMillis = createdAt && typeof createdAt.toMillis === 'function'
+      ? createdAt.toMillis()
+      : createdAt && typeof createdAt.toDate === 'function'
+        ? createdAt.toDate().getTime()
+        : new Date(createdAt || 0).getTime() || 0;
+    unique.set(document.ref.path, {
+      id: document.id,
+      ...data,
+      courseId: data.courseId || parts[1] || '',
+      courseName: data.courseName || data.course || parts[1] || '',
+      semesterId: data.semesterId || parts[3] || '',
+      semesterName: data.semesterName || parts[3] || '',
+      unitId: data.unitId || (parts[5] === 'courseunits' ? parts[6] : ''),
+      unitName: data.unitName || (parts[5] === 'courseunits' ? parts[6] : ''),
+      fullPath: document.ref.path,
+      createdAtDate: createdAtMillis ? new Date(createdAtMillis).toISOString() : null
+    });
+  });
+  const data = [...unique.values()].sort((a, b) => {
+    if (a.time === 'latest' && b.time !== 'latest') return -1;
+    if (a.time !== 'latest' && b.time === 'latest') return 1;
+    return new Date(b.createdAtDate || 0).getTime() - new Date(a.createdAtDate || 0).getTime();
+  }).slice(0, requested);
+  const courseCounts = Object.values(data.reduce((counts, item) => {
+    const key = item.courseId || item.courseName || 'Other';
+    if (!counts[key]) counts[key] = { courseId: key, courseName: item.courseName || key, count: 0 };
+    counts[key].count += 1;
+    return counts;
+  }, {}));
+  return { success: true, data, courseCounts, totalDocuments: null, partial: true, generatedAt: new Date().toISOString() };
+}
+
 app.get('/api/resources/count', async (req, res) => {
   try {
     if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available', totalDocuments: 0 });
@@ -1207,6 +1258,39 @@ app.get('/api/resources/count', async (req, res) => {
 
 app.get('/api/resources/index', async (req, res) => {
   const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
+  if (limit <= 50) {
+    try {
+      if (homepageResourceIndexCache.data && Date.now() - homepageResourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
+        return res.json({ ...homepageResourceIndexCache.data, data: homepageResourceIndexCache.data.data.slice(0, limit) });
+      }
+      if (resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
+        if (homepageResourceIndexCache.data) return res.json({ ...homepageResourceIndexCache.data, stale: true, data: homepageResourceIndexCache.data.data.slice(0, limit) });
+        if (resourceIndexCache.data) return res.json({ ...resourceIndexCache.data, stale: true, data: resourceIndexCache.data.data.slice(0, limit) });
+        return res.status(503).json({ success: false, quotaExceeded: true, error: resourceIndexFailureError || 'Resource index temporarily unavailable', data: [], courseCounts: [], totalDocuments: null, partial: true });
+      }
+      if (!homepageResourceIndexRefreshPromise) {
+        homepageResourceIndexRefreshPromise = buildHomepageResourceIndex(limit)
+          .then((result) => {
+            homepageResourceIndexCache.data = result;
+            homepageResourceIndexCache.cachedAt = Date.now();
+            console.info('[RESOURCES] Homepage resource index refreshed:', { documents: result.data.length });
+            return result;
+          })
+          .finally(() => { homepageResourceIndexRefreshPromise = null; });
+      }
+      const result = await homepageResourceIndexRefreshPromise;
+      return res.json({ ...result, data: result.data.slice(0, limit) });
+    } catch (error) {
+      console.error('[RESOURCES] Homepage resource index failed:', { code: error?.code, message: error?.message });
+      if (error?.code === 8 || String(error?.message || '').includes('RESOURCE_EXHAUSTED') || String(error?.message || '').includes('Quota exceeded')) {
+        resourceIndexFailureAt = Date.now();
+        resourceIndexFailureError = 'Firestore quota temporarily exceeded';
+      }
+      if (homepageResourceIndexCache.data) return res.json({ ...homepageResourceIndexCache.data, stale: true, data: homepageResourceIndexCache.data.data.slice(0, limit) });
+      if (resourceIndexCache.data) return res.json({ ...resourceIndexCache.data, stale: true, data: resourceIndexCache.data.data.slice(0, limit) });
+      return res.status(503).json({ success: false, quotaExceeded: true, error: 'Homepage resources temporarily unavailable', data: [], courseCounts: [], totalDocuments: null, partial: true });
+    }
+  }
   try {
     if (resourceIndexCache.data && Date.now() - resourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
       return res.json({ ...resourceIndexCache.data, data: resourceIndexCache.data.data.slice(0, limit) });
