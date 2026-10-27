@@ -289,15 +289,52 @@ export const fetchTotalResourceCount = async (forceRefresh = false) => {
       cache: forceRefresh ? 'no-store' : 'default'
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.success) {
-      return { success: false, totalDocuments: 0, quotaExceeded: Boolean(result.quotaExceeded), error: result.error || 'Resource count unavailable' };
+    if (response.ok && result.success && Number.isFinite(Number(result.totalDocuments))) {
+      const totalDocuments = Number(result.totalDocuments) || 0;
+      try {
+        localStorage.setItem(RESOURCE_COUNT_CACHE_KEY, JSON.stringify({ cachedAt: Date.now(), totalDocuments }));
+      } catch {}
+      return { success: true, totalDocuments };
     }
-    const totalDocuments = Number(result.totalDocuments) || 0;
+
+    // The aggregate count query can be rejected when the Firestore quota is
+    // exhausted. Fall back to the resource index, which may already be cached
+    // by the server or browser, rather than leaving the homepage card blank.
     try {
-      localStorage.setItem(RESOURCE_COUNT_CACHE_KEY, JSON.stringify({ cachedAt: Date.now(), totalDocuments }));
+      const indexResult = await fetchResourceIndexFromApi(1, forceRefresh);
+      if (indexResult?.success && Number.isFinite(Number(indexResult.totalDocuments))) {
+        const totalDocuments = Number(indexResult.totalDocuments) || 0;
+        try {
+          localStorage.setItem(RESOURCE_COUNT_CACHE_KEY, JSON.stringify({ cachedAt: Date.now(), totalDocuments }));
+        } catch {}
+        return { success: true, totalDocuments, fallback: 'resource-index' };
+      }
     } catch {}
-    return { success: true, totalDocuments };
+
+    try {
+      const indexCache = JSON.parse(localStorage.getItem('medidocs_resource_index_v1') || 'null');
+      const totalDocuments = Number(indexCache?.data?.totalDocuments);
+      if (indexCache?.data?.success && Number.isFinite(totalDocuments) && totalDocuments >= 0) {
+        return { success: true, totalDocuments, cached: true, fallback: 'local-resource-index' };
+      }
+    } catch {}
+
+    return { success: false, totalDocuments: 0, quotaExceeded: Boolean(result.quotaExceeded), error: result.error || 'Resource count unavailable' };
   } catch (error) {
+    // Network failures use the same index fallback as quota failures.
+    try {
+      const indexResult = await fetchResourceIndexFromApi(1, forceRefresh);
+      if (indexResult?.success && Number.isFinite(Number(indexResult.totalDocuments))) {
+        return { success: true, totalDocuments: Number(indexResult.totalDocuments) || 0, fallback: 'resource-index' };
+      }
+    } catch {}
+    try {
+      const indexCache = JSON.parse(localStorage.getItem('medidocs_resource_index_v1') || 'null');
+      const totalDocuments = Number(indexCache?.data?.totalDocuments);
+      if (indexCache?.data?.success && Number.isFinite(totalDocuments) && totalDocuments >= 0) {
+        return { success: true, totalDocuments, cached: true, fallback: 'local-resource-index' };
+      }
+    } catch {}
     return { success: false, totalDocuments: 0, error: error?.message || 'Resource count unavailable' };
   }
 };
