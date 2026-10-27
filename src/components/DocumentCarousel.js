@@ -167,18 +167,19 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
             <button
               onClick={() => (onReadDocument ? onReadDocument(doc) : readOnline(doc))}
               disabled={!getDocumentUrl(doc)}
-              className="flex-1 px-6 py-3 bg-white text-emerald-700 rounded-xl font-bold hover:bg-emerald-50 hover:shadow-lg active:scale-[0.98] transition-all shadow-lg disabled:opacity-40 disabled:cursor-not-allowed"
+              className="group relative isolate flex min-h-12 flex-1 items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 px-5 py-3 font-bold text-white shadow-lg shadow-emerald-900/20 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-emerald-900/30 active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none"
             >
-              <ArrowRight className="w-4 h-4 mr-2" />
-              Read Online
+              <span className="absolute inset-0 -z-10 translate-x-[-120%] skew-x-[-18deg] bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 group-hover:translate-x-[120%]" aria-hidden="true" />
+              <ArrowRight className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-1" aria-hidden="true" />
+              <span>Read Online</span>
             </button>
             <button
               onClick={() => (onDownloadDocument ? onDownloadDocument(doc) : downloadDocument(doc))}
               disabled={!getDocumentUrl(doc)}
-              className="flex-1 px-6 py-3 bg-emerald-600 text-white border border-emerald-700 rounded-xl font-bold hover:bg-emerald-700 hover:shadow-lg hover:shadow-emerald-500/30 active:scale-[0.98] transition-all shadow-lg disabled:opacity-40 disabled:cursor-not-allowed"
+              className="group flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-white px-5 py-3 font-bold text-emerald-800 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-400 hover:bg-emerald-50 hover:shadow-lg active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/50"
             >
-              <Download className="w-4 h-4 mr-2" />
-              Download
+              <Download className="h-5 w-5 transition-transform duration-300 group-hover:translate-y-0.5 group-hover:scale-110" aria-hidden="true" />
+              <span>Download</span>
             </button>
           </div>
         </div>
