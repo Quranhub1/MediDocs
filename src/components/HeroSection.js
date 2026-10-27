@@ -1,76 +1,99 @@
 import React, { useEffect, useState } from 'react';
 import BackgroundImages from './BackgroundImages';
 import { useAuth } from '../context/AuthContext';
-
-const BookIcon = () => (
-  <svg className="w-6 h-6 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-    <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
-  </svg>
-);
-
-const GradCapIcon = () => (
-  <svg className="w-6 h-6 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M3 21l8-2.54L19 21" />
-    <path d="M16 12l4-4-4-4M20 7l-4 4" />
-  </svg>
-);
-
-const StethoscopeIcon = () => (
-  <svg className="w-6 h-6 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M21 15a3 3 0 1 0-6 0v3a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-3z" />
-    <path d="M18 9a9 9 0 0 0-9-9H3a9 9 0 0 0 9 9m9-9c4.71 0 9 3.28 9 7.33v1M3 12c0-4.05 3.29-7.33 9-7.33m0 0a9 9 0 0 1 9 9v1M18 9h.01M12 12c-2.83 0-5.16 2.29-6 5.22M3 12c0-2.83 2.29-5.16 5-5.22" />
-  </svg>
-);
-
-const RobotIcon = () => (
-  <svg className="w-6 h-6 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="7" y="7" width="10" height="14" rx="2" ry="2" />
-    <line x1="9" y1="7" x2="15" y2="7" />
-    <line x1="12" y1="11" x2="12" y2="17" />
-    <line x1="9" y1="15" x2="15" y2="15" />
-  </svg>
-);
-
-const MedicineCatIcon = () => (
-  <svg className="w-6 h-6 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="12" cy="5" r="1" />
-    <path d="M12 1a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2s7-1.6 7-7.3V4a2 2 0 0 0-2-2z" />
-  </svg>
-);
-
-const NursingCatIcon = () => (
-  <svg className="w-6 h-6 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M10 20V10m0 0l3-3m-3 3l3 3" />
-    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-  </svg>
-);
-
-const LabCatIcon = () => (
-  <svg className="w-6 h-6 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-    <line x1="12" y1="9" x2="12" y2="15" />
-    <line x1="8" y1="11" x2="16" y2="11" />
-    <line x1="8" y1="15" x2="16" y2="15" />
-  </svg>
-);
+import {
+  BookOpen,
+  GraduationCap,
+  Stethoscope,
+  Bot,
+  Capsule,
+  UserCrown,
+  Microscope,
+  HeartPulse,
+  Plus,
+  ArrowRight,
+} from 'lucide-react';
+import {
+  fetchTotalResourceCount,
+  fetchCourses,
+  fetchTotalUsersCount,
+} from '../services/FirestoreService';
 
 const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
   const { userProfile } = useAuth();
   const profilePhoto = userProfile?.photoURL || user?.photoURL || '';
   const displayName = userProfile?.name || user?.displayName || user?.email?.split('@')[0] || 'User';
 
-  const stats = [
-    { number: '0', label: 'Study Materials', icon: <BookIcon />, color: 'from-emerald-500 to-teal-600', loading: true },
-    { number: '0', label: 'Courses & Programs', icon: <GradCapIcon />, color: 'from-blue-500 to-indigo-600', loading: true },
-    { number: '0', label: 'Ugandan Students', icon: <StethoscopeIcon />, color: 'from-purple-500 to-pink-600', loading: true },
-    { number: '24/7', label: 'AI Study Assistant', icon: <RobotIcon />, color: 'from-amber-500 to-orange-600', loading: false },
-  ];
+  const [stats, setStats] = useState({
+    documents: { number: '0', label: 'Study Materials', icon: <BookOpen className="w-8 h-8 text-emerald-400" />, color: 'from-emerald-500 to-teal-600', loading: true },
+    courses: { number: '0', label: 'Courses & Programs', icon: <GraduationCap className="w-8 h-8 text-blue-400" />, color: 'from-blue-500 to-indigo-600', loading: true },
+    students: { number: '0', label: 'Ugandan Students', icon: <Stethoscope className="w-8 h-8 text-purple-400" />, color: 'from-purple-500 to-pink-600', loading: true },
+    ai: { number: '24/7', label: 'AI Study Assistant', icon: <Bot className="w-8 h-8 text-amber-400" />, color: 'from-amber-500 to-orange-600', loading: false },
+  });
+
+  useEffect(() => {
+    let mounted = true;
+
+    const loadStats = async () => {
+      try {
+        const [countResult, coursesResult, usersResult] = await Promise.all([
+          fetchTotalResourceCount(false),
+          fetchCourses(false),
+          fetchTotalUsersCount(false),
+        ]);
+
+        if (!mounted) return;
+
+        setStats((prev) => ({
+          ...prev,
+          documents: {
+            ...prev.documents,
+            number: countResult.success ? String(countResult.totalDocuments) : '0',
+            loading: false,
+          },
+          courses: {
+            ...prev.courses,
+            number: coursesResult.success ? String(coursesResult.data.length) : '0',
+            loading: false,
+          },
+          students: {
+            ...prev.students,
+            number: usersResult.success ? String(usersResult.totalUsers) : '0',
+            loading: false,
+          },
+        }));
+      } catch (error) {
+        console.error('[HERO] Failed to load stats:', error);
+        if (mounted) {
+          setStats((prev) => ({
+            ...prev,
+            documents: { ...prev.documents, loading: false },
+            courses: { ...prev.courses, loading: false },
+            students: { ...prev.students, loading: false },
+          }));
+        }
+      }
+    };
+
+    void loadStats();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const categories = [
-    { id: 'medicine', label: 'Medicine', color: 'from-emerald-500 to-teal-600', icon: <MedicineCatIcon /> },
-    { id: 'nursing', label: 'Nursing', color: 'from-blue-500 to-indigo-600', icon: <NursingCatIcon /> },
-    { id: 'laboratory', label: 'Clinical Laboratory', color: 'from-purple-500 to-pink-600', icon: <LabCatIcon /> },
+    { id: 'pharmacy', label: 'Pharmacy', subtitle: 'Medicines, therapeutics & dispensing', color: 'from-emerald-500 to-teal-700', icon: <Capsule className="w-7 h-7 text-emerald-400" />, iconBg: 'bg-emerald-300/15', accent: 'text-emerald-200' },
+    { id: 'clinical-medicine', label: 'Clinical Medicine', subtitle: 'Diagnosis, treatment & patient care', color: 'from-blue-500 to-indigo-700', icon: <UserCrown className="w-7 h-7 text-blue-400" />, iconBg: 'bg-blue-300/15', accent: 'text-blue-200' },
+    { id: 'medical-lab', label: 'Medical Laboratory', subtitle: 'Diagnostics, specimens & analysis', color: 'from-violet-500 to-purple-700', icon: <Microscope className="w-7 h-7 text-purple-400" />, iconBg: 'bg-violet-300/15', accent: 'text-violet-200' },
+    { id: 'nursing', label: 'Nursing', subtitle: 'Clinical skills & patient support', color: 'from-rose-500 to-pink-700', icon: <HeartPulse className="w-7 h-7 text-rose-400" />, iconBg: 'bg-rose-300/15', accent: 'text-rose-200' },
+  ];
+
+  const statList = [
+    stats.documents,
+    stats.courses,
+    stats.students,
+    stats.ai,
   ];
 
   return (
@@ -84,7 +107,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
           </div>
           <div className="flex items-center justify-center gap-3 mb-6">
             <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/30">
-              <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9 21v-6h6v6" /></svg>
+              <BookOpen className="w-8 h-8 text-white" />
             </div>
             <span className="text-3xl md:text-4xl font-extrabold text-white tracking-tight">MediDocs<span className="text-transparent bg-gradient-to-r from-emerald-400 to-teal-500 bg-clip-text">Uganda</span></span>
           </div>
@@ -105,7 +128,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                 className="flex-1 px-8 py-4 bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-semibold rounded-xl shadow-lg shadow-emerald-500/30 hover:shadow-xl hover:shadow-emerald-500/50 hover:-translate-y-1 transition-all duration-300 flex items-center justify-center gap-2"
                 aria-label="Create a free MediDocs account"
               >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.1 0-2 .9-2 2s.9 2 2 2-2 .9-2 2-2-2-2-2z" /></svg>
+                <Plus className="w-5 h-5" />
                 <span>Create free account</span>
               </button>
               <button
@@ -132,36 +155,52 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
           )}
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-3xl mx-auto mb-14">
-            {stats.map((stat) => (
-              <div key={stat.label} className="p-8 rounded-3xl bg-white/5 border border-white/10 shadow-sm hover:shadow-md transition-all duration-300 group relative overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-br from-white/0 to-white/5 group-hover:to-white/10 transition-colors duration-300"></div>
+            {statList.map((stat) => (
+              <div key={stat.label} className="p-8 rounded-3xl bg-white/20 border border-white/20 shadow-md hover:shadow-xl transition-all duration-300 group relative overflow-hidden">
+                <div className="absolute inset-0 bg-gradient-to-br from-white/0 to-white/10 group-hover:to-white/20 transition-colors duration-300"></div>
                 <div className="relative z-10 flex flex-col items-start">
-                  <div className="w-14 h-14 rounded-2xl bg-white/20 backdrop-blur-sm flex items-center justify-center mb-6 border border-white/20 shadow-lg">
+                  <div className="w-14 h-14 rounded-2xl bg-white/30 backdrop-blur-sm flex items-center justify-center mb-6 border border-white/30 shadow-lg">
                     {stat.icon}
                   </div>
-                  <span className="block text-4xl font-extrabold text-white">{stat.number}</span>
-                  <span className="mt-4 block text-sm text-white/70 font-medium tracking-wide uppercase">{stat.label}</span>
+                  {stat.loading || stat.number === '0' ? (
+                    <span className="block text-4xl font-extrabold text-white animate-shimmer">--</span>
+                  ) : (
+                    <span className="block text-4xl font-extrabold text-white">{stat.number}{stat.label === 'AI Study Assistant' ? '' : '+'}</span>
+                  )}
+                  <span className="mt-4 block text-sm text-white/80 font-medium tracking-wide uppercase">{stat.label}</span>
                 </div>
               </div>
             ))}
           </div>
 
-          <div className="max-w-3xl mx-auto mb-14">
-            <h2 className="text-2xl font-bold text-white mb-6 text-center drop-shadow-md">Browse Ugandan medical courses</h2>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              {categories.map((cat) => (
+          <div className="max-w-7xl mx-auto mb-14">
+            <div className="text-center mb-7">
+              <p className="text-sm font-bold uppercase tracking-[0.22em] text-emerald-300 mb-2">Find your programme</p>
+              <h2 className="text-2xl md:text-3xl font-extrabold text-white drop-shadow-md">Explore medical courses</h2>
+              <p className="mt-2 text-sm sm:text-base text-white/70">Study resources tailored to your field.</p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-2 xl:grid-cols-4 gap-3 lg:gap-4">
+              {categories.map((cat, index) => (
                 <button
                   type="button"
                   key={cat.id}
                   onClick={() => onViewChange?.('courses')}
                   aria-label={`Browse ${cat.label} learning materials`}
-                  className={`min-h-48 p-6 sm:p-8 rounded-3xl border border-white/20 bg-gradient-to-br ${cat.color} hover:shadow-xl hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80 transition-all duration-300 text-left relative overflow-hidden group`}
+                  style={{ animationDelay: `${index * 80}ms` }}
+                  className={`group relative isolate min-h-36 overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-br ${cat.color} p-4 text-left shadow-md shadow-slate-950/15 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-slate-950/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:min-h-40 sm:p-4` }
                 >
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-white/5 blur-3xl rounded-full -mr-16 -mt-16 group-hover:bg-white/10 transition-all duration-500"></div>
-                  <div className="relative z-10 flex flex-col">
-                    <span className="text-2xl mb-4 block text-white">{cat.icon}</span>
-                    <h3 className="font-extrabold text-white text-xl mb-2 leading-tight">{cat.label}</h3>
-                    <span className="text-xs font-semibold text-white/90 uppercase tracking-wider group-hover:underline group-hover:text-white">Explore {cat.label} →</span>
+                  <span aria-hidden="true" className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10 blur-2xl transition-transform duration-500 group-hover:scale-125" />
+                  <span aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 h-24 w-24 rounded-full bg-black/10 blur-2xl" />
+                  <div className="relative z-10 flex h-full flex-col">
+                    <div className={`mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-white/20 ${cat.iconBg} text-white shadow-inner backdrop-blur-sm transition-transform duration-300 group-hover:scale-105 group-hover:-rotate-3` }>
+                      {cat.icon}
+                    </div>
+                    <h3 className="text-base font-extrabold leading-tight text-white sm:text-lg">{cat.label}</h3>
+                    <p className="mt-1 text-xs leading-snug text-white/80 sm:text-sm">{cat.subtitle}</p>
+                    <span className={`mt-3 inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.08em] ${cat.accent} sm:text-xs`}>
+                      Explore programme
+                      <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
+                    </span>
                   </div>
                 </button>
               ))}

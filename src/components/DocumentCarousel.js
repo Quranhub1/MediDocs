@@ -1,8 +1,21 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { readOnline, downloadDocument, getDocumentUrl } from '../utils/documentActions';
+import {
+  FileText,
+  File,
+  Image,
+  ArrowRight,
+  ArrowLeft,
+  Download,
+} from 'lucide-react';
 import './DocumentCarousel.css';
 
 const AUTO_PLAY_MS = 7000;
+
+const PdfIcon = () => <FileText className="w-6 h-6 text-red-500" />;
+const DocIcon = () => <File className="w-6 h-6 text-blue-500" />;
+const ImageIcon = () => <Image className="w-6 h-6 text-purple-500" />;
+const DefaultIcon = () => <File className="w-6 h-6 text-slate-400" />;
 
 const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDownloadDocument }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -32,15 +45,15 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
   }, [documents]);
 
   const getFileTypeIcon = (filePath) => {
-    if (!filePath) return '📄';
+    if (!filePath) return <DefaultIcon />;
     const extension = filePath.split('.').pop().toLowerCase();
-    if (extension === 'pdf') return '📕';
-    if (extension === 'doc' || extension === 'docx') return '📘';
-    if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'].includes(extension)) return '🖼️';
-    return '📄';
+    if (extension === 'pdf') return <PdfIcon />;
+    if (extension === 'doc' || extension === 'docx') return <DocIcon />;
+    if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'].includes(extension)) return <ImageIcon />;
+    return <DefaultIcon />;
   };
 
-  const getThumbnailUrl = (doc) => doc.thumbnailUrl || doc.thumbnail || null;
+  const getThumbnailUrl = (doc) => doc?.thumbnail || doc?.thumbnailUrl || null;
 
   const isShowingLatest = displayDocs.length > 0 && documents?.some(doc => doc?.time?.toLowerCase() === 'latest');
 
@@ -56,7 +69,15 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
     return () => window.clearInterval(interval);
   }, [displayDocs.length, isPaused]);
 
-  if (displayDocs.length === 0) return null;
+  if (displayDocs.length === 0) return (
+    <section className="w-full max-w-5xl mx-auto px-3 sm:px-4 py-12 sm:py-16 text-center">
+      <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-slate-100 dark:bg-slate-800 mb-4">
+        <File className="w-8 h-8 text-slate-400" />
+      </div>
+      <h3 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">No documents yet</h3>
+      <p className="text-slate-500 dark:text-slate-400">Upload your first study material to see it featured here.</p>
+    </section>
+  );
 
   const goTo = (index) => {
     const nextIndex = (index + displayDocs.length) % displayDocs.length;
@@ -93,57 +114,81 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
   };
 
   const renderSlide = (doc, index) => (
-    <article key={doc.id || index} className="w-full shrink-0 px-5 py-5 sm:px-8 sm:py-8 text-center" aria-hidden={index !== currentIndex}>
-      <div className="relative w-full h-44 sm:h-56 mb-5 rounded-2xl overflow-hidden bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50 shadow-inner">
-        {getThumbnailUrl(doc) ? (
-          <img
-            src={getThumbnailUrl(doc)}
-            alt={`${doc.title || 'Document'} thumbnail`}
-            className="w-full h-full object-cover transition-transform duration-700 hover:scale-105"
-            loading={index === 0 ? 'eager' : 'lazy'}
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-emerald-100 to-teal-100">
-            <span className="text-6xl" aria-hidden="true">{getFileTypeIcon(doc.filePath)}</span>
+    <article key={doc.id || index} className="w-full shrink-0 p-4 sm:p-6 flex flex-col items-center" aria-hidden={index !== currentIndex}>
+      <div className="relative w-full max-w-sm sm:max-w-md mb-6 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 shadow-lg shadow-slate-900/20 bg-white dark:bg-slate-900">
+        <div className="relative w-full h-64">
+          {getThumbnailUrl(doc) ? (
+            <img
+              src={getThumbnailUrl(doc)}
+              alt={`${doc.title || 'Document'} thumbnail`}
+              className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+              loading={index === 0 ? 'eager' : 'lazy'}
+              onError={(e) => {
+                e.target.src = '';
+              }}
+            />
+          ) : (
+            <div className="w-full h-64 bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950 flex items-center justify-center">
+              <div className="flex flex-col items-center justify-center gap-2">
+                {getFileTypeIcon(doc.filePath)}
+                <span className="text-sm font-medium text-slate-300 dark:text-slate-500">{doc?.fileType || 'Document'}</span>
+              </div>
+            </div>
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-black/30 via-transparent pointer-events-none" />
+          <div className="absolute top-3 right-3 p-1.5 rounded-lg bg-black/50 backdrop-blur-sm border border-white/10">
+            <span className="text-[10px] font-bold text-white tracking-tighter uppercase">{doc?.fileType || 'DOC'}</span>
           </div>
-        )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-transparent pointer-events-none" />
-      </div>
+        </div>
 
-      <h3 className="text-xl sm:text-2xl font-bold text-white mb-2 line-clamp-2 min-h-[3.5rem]">
-        {doc.title || doc.id}
-      </h3>
-      <p className="text-emerald-50/90 text-sm sm:text-base mb-4 line-clamp-2 min-h-[3rem]">
-        {doc.description || 'No description available'}
-      </p>
+        <div className="p-5">
+          <div className="flex items-center justify-between mb-3">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 text-[10px] font-bold uppercase tracking-tighter">
+              Featured
+            </span>
+            {doc.courseId && (
+              <span className="text-xs font-bold text-slate-400 dark:text-slate-500">{doc.courseId.toUpperCase()}</span>
+            )}
+          </div>
 
-      <div className="flex flex-wrap justify-center gap-2 mb-5">
-        {doc.courseId && <span className="px-3 py-1 bg-white/15 border border-white/20 rounded-full text-white text-xs sm:text-sm">{doc.courseId.toUpperCase()}</span>}
-        {doc.semesterId && <span className="px-3 py-1 bg-white/15 border border-white/20 rounded-full text-white text-xs sm:text-sm">{doc.semesterId.toUpperCase()}</span>}
-      </div>
+          <h3 className="text-lg sm:text-xl font-bold text-slate-800 dark:text-slate-100 mb-2 line-clamp-1 text-center leading-tight">
+            {doc.title || doc.id}
+          </h3>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 line-clamp-2 text-center leading-relaxed">
+            {doc.description || 'No description available'}
+          </p>
 
-      <div className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4">
-        <button
-          onClick={() => (onReadDocument ? onReadDocument(doc) : readOnline(doc))}
-          disabled={!getDocumentUrl(doc)}
-          className="px-5 py-3 bg-white text-emerald-700 rounded-xl font-semibold hover:bg-emerald-50 active:scale-[0.98] transition-all shadow-lg disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          Read Online
-        </button>
-        <button
-          onClick={() => (onDownloadDocument ? onDownloadDocument(doc) : downloadDocument(doc))}
-          disabled={!getDocumentUrl(doc)}
-          className="px-5 py-3 bg-emerald-950/70 text-white border border-white/15 rounded-xl font-semibold hover:bg-emerald-950 active:scale-[0.98] transition-all shadow-lg disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          Download
-        </button>
+          <div className="flex flex-wrap justify-center gap-2 mb-5">
+            {doc.courseId && <span className="px-2.5 py-1 bg-emerald-50 border border-emerald-200 rounded-full text-emerald-700 text-[10px] font-semibold">{doc.courseId.toUpperCase()}</span>}
+            {doc.semesterId && <span className="px-2.5 py-1 bg-emerald-50 border border-emerald-200 rounded-full text-emerald-700 text-[10px] font-semibold">{doc.semesterId.toUpperCase()}</span>}
+          </div>
+
+          <div className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4 w-full">
+            <button
+              onClick={() => (onReadDocument ? onReadDocument(doc) : readOnline(doc))}
+              disabled={!getDocumentUrl(doc)}
+              className="flex-1 px-6 py-3 bg-white text-emerald-700 rounded-xl font-bold hover:bg-emerald-50 hover:shadow-lg active:scale-[0.98] transition-all shadow-lg disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <ArrowRight className="w-4 h-4 mr-2" />
+              Read Online
+            </button>
+            <button
+              onClick={() => (onDownloadDocument ? onDownloadDocument(doc) : downloadDocument(doc))}
+              disabled={!getDocumentUrl(doc)}
+              className="flex-1 px-6 py-3 bg-emerald-600 text-white border border-emerald-700 rounded-xl font-bold hover:bg-emerald-700 hover:shadow-lg hover:shadow-emerald-500/30 active:scale-[0.98] transition-all shadow-lg disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Download className="w-4 h-4 mr-2" />
+              Download
+            </button>
+          </div>
+        </div>
       </div>
     </article>
   );
 
   return (
     <section
-      className="w-full max-w-5xl mx-auto px-3 sm:px-4 py-7 sm:py-9"
+      className="w-full max-w-5xl mx-auto px-3 sm:px-4 py-12 sm:py-16"
       aria-label="Featured documents"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
@@ -152,17 +197,17 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
         if (!event.currentTarget.contains(event.relatedTarget)) setIsPaused(false);
       }}
     >
-      <div className="flex items-end justify-between gap-4 mb-5 px-1">
+      <div className="flex items-end justify-between gap-4 mb-10 px-1">
         <div>
-          <p className="text-xs sm:text-sm font-semibold uppercase tracking-[0.18em] text-emerald-100/90">MediDocs</p>
-          <h2 className="text-2xl sm:text-3xl font-bold text-white drop-shadow-lg">Featured Documents</h2>
+          <span className="text-xs font-bold uppercase tracking-[0.2em] text-emerald-500 mb-2 block">Featured</span>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-800 dark:text-slate-100 tracking-tight">Featured Documents</h2>
         </div>
-        <span className="hidden sm:inline-flex items-center rounded-full bg-white/10 px-3 py-1 text-xs text-white/90 border border-white/10">
+        <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
           {currentIndex + 1} / {displayDocs.length}
         </span>
       </div>
 
-      <div className="relative rounded-3xl bg-gradient-to-br from-emerald-500 via-teal-600 to-cyan-700 shadow-2xl ring-1 ring-white/10 overflow-hidden">
+      <div className="relative rounded-2xl shadow-2xl overflow-hidden border border-white/30">
         <div
           className={`overflow-hidden select-none ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
           onTouchStart={handleTouchStart}
@@ -182,20 +227,20 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
 
         {displayDocs.length > 1 && (
           <>
-            <button onClick={goToPrevious} aria-label="Previous document" className="absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 w-10 h-10 sm:w-11 sm:h-11 bg-black/20 hover:bg-black/35 backdrop-blur-sm rounded-full flex items-center justify-center transition-all hover:scale-105 text-white z-10 border border-white/10">
-              <svg className="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" /></svg>
+            <button onClick={goToPrevious} aria-label="Previous document" className="absolute left-4 sm:left-6 top-1/2 -translate-y-1/2 w-12 h-12 sm:w-14 sm:h-14 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-600 dark:text-emerald-400 backdrop-blur-sm rounded-full flex items-center justify-center transition-all hover:scale-105 shadow-lg z-10 border border-white/30">
+              <ArrowLeft className="w-6 h-6 sm:w-7 sm:h-7" />
             </button>
-            <button onClick={goToNext} aria-label="Next document" className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 w-10 h-10 sm:w-11 sm:h-11 bg-black/20 hover:bg-black/35 backdrop-blur-sm rounded-full flex items-center justify-center transition-all hover:scale-105 text-white z-10 border border-white/10">
-              <svg className="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" /></svg>
+            <button onClick={goToNext} aria-label="Next document" className="absolute right-4 sm:right-6 top-1/2 -translate-y-1/2 w-12 h-12 sm:w-14 sm:h-14 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-600 dark:text-emerald-400 backdrop-blur-sm rounded-full flex items-center justify-center transition-all hover:scale-105 shadow-lg z-10 border border-white/30">
+              <ArrowRight className="w-6 h-6 sm:w-7 sm:h-7" />
             </button>
           </>
         )}
 
-        <div className="px-5 sm:px-8 pb-5 sm:pb-6 pt-1">
-          <div className="h-1.5 rounded-full bg-white/15 overflow-hidden" aria-hidden="true">
-            <div className="h-full rounded-full bg-white/80 transition-all duration-500" style={{ width: `${((currentIndex + 1) / displayDocs.length) * 100}%` }} />
+        <div className="px-6 sm:px-8 pb-8 sm:pb-10 pt-4">
+          <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden mb-8" aria-hidden="true">
+            <div className="h-full rounded-full bg-emerald-500 transition-all duration-500" style={{ width: `${((currentIndex + 1) / displayDocs.length) * 100}%` }} />
           </div>
-          <div className="flex items-center justify-center gap-2 mt-4" role="tablist" aria-label="Featured document slides">
+          <div className="flex items-center justify-center gap-2 mt-2" role="tablist" aria-label="Featured document slides">
             {displayDocs.map((doc, index) => (
               <button
                 key={doc.id || index}
@@ -203,12 +248,12 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
                 role="tab"
                 aria-selected={index === currentIndex}
                 aria-label={`Go to document ${index + 1}`}
-                className={`h-2.5 rounded-full transition-all duration-300 ${index === currentIndex ? 'w-8 bg-white' : 'w-2.5 bg-white/40 hover:bg-white/70'}`}
+                className={`h-2 w-2 rounded-full transition-all duration-300 ${index === currentIndex ? 'w-8 bg-emerald-500' : 'w-2 h-2 bg-slate-300 dark:bg-slate-600 hover:bg-slate-400'}`}
               />
             ))}
           </div>
-          <div className="text-center mt-3 text-xs text-white/70 sm:hidden">
-            {currentIndex + 1} / {displayDocs.length} {isShowingLatest ? '• Latest' : ''}
+          <div className="text-center mt-4 text-xs text-slate-500 dark:text-slate-400 sm:hidden">
+            {currentIndex + 1} / {displayDocs.length} {isShowingLatest ? ' • Latest' : ''}
           </div>
         </div>
       </div>
