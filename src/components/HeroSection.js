@@ -81,11 +81,13 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
     { id: 'nursing', label: 'Nursing', subtitle: 'Clinical skills & patient support', color: 'from-rose-500 to-pink-700', icon: <HeartPulse className="w-7 h-7 text-rose-400" />, iconBg: 'bg-rose-300/15', accent: 'text-rose-200' },
   ];
 
+  // Keep each metric tied to a stable identity, never its displayed position.
+  // This prevents React from reusing a card when labels or fetched values change.
   const statList = [
-    stats.documents,
-    stats.courses,
-    stats.students,
-    stats.ai,
+    { id: 'documents', ...stats.documents },
+    { id: 'courses', ...stats.courses },
+    { id: 'students', ...stats.students },
+    { id: 'ai', ...stats.ai },
   ];
 
   return (
@@ -148,7 +150,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-3xl mx-auto mb-14">
             {statList.map((stat) => (
-              <div key={stat.label} className="p-8 rounded-3xl bg-white/20 border border-white/20 shadow-md hover:shadow-xl transition-all duration-300 group relative overflow-hidden">
+              <div key={stat.id} data-stat={stat.id} className="p-8 rounded-3xl bg-white/20 border border-white/20 shadow-md hover:shadow-xl transition-all duration-300 group relative overflow-hidden">
                 <div className="absolute inset-0 bg-gradient-to-br from-white/0 to-white/10 group-hover:to-white/20 transition-colors duration-300"></div>
                 <div className="relative z-10 flex flex-col items-start">
                   <div className="w-14 h-14 rounded-2xl bg-white/30 backdrop-blur-sm flex items-center justify-center mb-6 border border-white/30 shadow-lg">
