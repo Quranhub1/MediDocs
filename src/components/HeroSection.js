@@ -142,20 +142,34 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCate
           )}
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-3xl mx-auto mb-14">
-            {statList.map((stat) => (
-              <div
-                key={stat.label}
-                className="p-6 rounded-2xl bg-white/5 border border-white/10 shadow-sm hover:shadow-md transition-all group"
-              >
-                <span className="text-2xl font-bold text-white mb-2 block">{stat.icon}</span>
-                {stat.loading ? (
-                  <span className="text-2xl font-bold text-emerald-400 animate-shimmer">--</span>
-                ) : (
-                  <span className="text-3xl font-bold text-emerald-400">{stat.number}{stat.label === 'AI Study Assistant' ? '' : '+'}</span>
-                )}
-                <span className="mt-1 text-sm text-gray-300">{stat.label}</span>
-              </div>
-            ))}
+            {statList.map((stat) => {
+              const gradients = {
+                'Study Materials': 'from-emerald-500 to-teal-600',
+                'Courses & Programs': 'from-blue-500 to-indigo-600',
+                'Ugandan Students': 'from-purple-500 to-pink-600',
+                'AI Study Assistant': 'from-amber-500 to-orange-600'
+              };
+              return (
+                <div
+                  key={stat.label}
+                  className="relative p-8 rounded-3xl overflow-hidden group transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl"
+                >
+                  <div className={`absolute inset-0 bg-gradient-to-br ${gradients[stat.label]} opacity-10 group-hover:opacity-20 transition-opacity duration-300`}></div>
+                  <div className="relative z-10 flex flex-col items-start">
+                    <div className="w-12 h-12 rounded-2xl bg-white/10 backdrop-blur-sm flex items-center justify-center mb-4 border border-white/10 group-hover:border-emerald-400/50 transition-colors">
+                      <span className="text-xl">{stat.icon}</span>
+                    </div>
+                    {stat.loading ? (
+                      <span className="text-3xl font-bold text-white animate-shimmer">--</span>
+                    ) : (
+                      <span className="text-4xl font-extrabold text-white">{stat.number}{stat.label === 'AI Study Assistant' ? '' : '+'}</span>
+                    )}
+                    <span className="mt-2 text-sm text-white/70 font-medium tracking-wide uppercase">{stat.label}</span>
+                  </div>
+                  <div className="absolute top-0 right-0 w-full h-full bg-gradient-to-b from-transparent to-black/10 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none"></div>
+                </div>
+              );
+            })}
           </div>
 
           <div className="max-w-3xl mx-auto mb-14">
