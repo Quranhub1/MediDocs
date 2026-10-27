@@ -14,6 +14,7 @@ import AdaptiveQuiz from './AdaptiveQuiz';
 import CollaborativeNotes from './CollaborativeNotes';
 import AnalyticsDashboard from './AnalyticsDashboard';
 import AdvancedSearch from './AdvancedSearch';
+import Articles from './Articles';
 import LearningHub from './LearningHub';
 import StudyGroups from './StudyGroups';
 import { useTheme } from '../context/ThemeContext';
@@ -291,7 +292,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   if (view === 'home') {
     return (
       <div>
-        <HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} />
+        <HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} onViewChange={setView} />
         <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} />
         {!user && <div className="max-w-2xl mx-auto px-4 py-8 text-center"><p className="text-gray-600 mb-4">Login to access all documents</p><button onClick={onLoginClick} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600 transition-colors">Login</button></div>}
         {user && <><StatsSection /><div className="space-y-0"><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} /><CourseGrid courses={courses} onBrowseClick={handleCourseClick} /></div></>}
@@ -366,6 +367,9 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       break;
     case 'about':
       content = <AboutSection />;
+      break;
+    case 'articles':
+      content = <Articles />;
       break;
     case 'contact':
       content = <ContactSection onContactClick={onContactClick} />;

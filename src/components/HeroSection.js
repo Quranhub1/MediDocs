@@ -2,50 +2,99 @@ import React from 'react';
 import BackgroundImages from './BackgroundImages';
 import { useAuth } from '../context/AuthContext';
 
-const HeroSection = ({ user, onLoginClick, onRegisterClick }) => {
+const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
   const { userProfile } = useAuth();
   const profilePhoto = userProfile?.photoURL || user?.photoURL || '';
   const displayName = userProfile?.name || user?.displayName || user?.email?.split('@')[0] || 'User';
 
+  const stats = [
+    { number: '500+', label: 'Study Materials', icon: '📚' },
+    { number: '12+', label: 'Courses & Programs', icon: '🎓' },
+    { number: '10K+', label: 'Ugandan Students', icon: '👨‍⚕️' },
+    { number: '24/7', label: 'AI Study Assistant', icon: '🤖' }
+  ];
+
+  const categories = [
+    { id: 'medicine', label: 'Medicine', icon: '🩺', color: 'from-emerald-500 to-teal-600' },
+    { id: 'nursing', label: 'Nursing', icon: '🩹', color: 'from-blue-500 to-indigo-600' },
+    { id: 'laboratory', label: 'Clinical Laboratory', icon: '🔬', color: 'from-purple-500 to-pink-600' },
+    { id: 'osce', label: 'OSCE Prep', icon: '📋', color: 'from-amber-500 to-orange-600' }
+  ];
+
   return (
-    <section className="relative bg-gradient-to-br from-slate-900 via-emerald-900 to-teal-900 py-16 md:py-24 overflow-hidden">
+    <section className="relative bg-white overflow-hidden">
       <BackgroundImages />
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 z-10">
-        <div className="text-center">
-          <div className="flex justify-center mb-6">
-            <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-2xl">
-              <svg className="w-12 h-12 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m2 0a2 2 0 110 4 2 2 0 010-4zM3 6h18a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2z" /></svg>
-            </div>
+        <div className="text-center pt-16 md:pt-24 pb-12 md:pb-20">
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-50 border border-emerald-100 text-emerald-700 text-sm font-semibold mb-6">
+            <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+            New: AI-powered OSCE practice now live
           </div>
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold text-white mb-6">MediDocs Uganda</h1>
-          <p className="text-lg sm:text-xl text-gray-200 mb-8 max-w-2xl mx-auto leading-relaxed">Your trusted medical education platform for Ugandan students. Access comprehensive study materials for Certificate and Diploma programs, Nursing, and Clinical Medicine programs.</p>
+          <div className="flex items-center justify-center gap-3 mb-6">
+            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/30">
+              <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9 21v-6h6v6" /></svg>
+            </div>
+            <span className="text-3xl md:text-4xl font-extrabold text-gray-900 tracking-tight">MediDocs<span className="text-transparent bg-gradient-to-r from-emerald-500 to-teal-600 bg-clip-text">Uganda</span></span>
+          </div>
+          <h1 className="text-4xl md:text-6xl font-extrabold text-gray-900 mb-6 leading-tight">
+            Study smarter.{' '}
+            <span className="text-transparent bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-600 bg-clip-text">Pass your medical exams.</span>
+          </h1>
+          <p className="text-lg md:text-xl text-gray-600 mb-10 max-w-2xl mx-auto leading-relaxed">
+            The complete medical education platform for Ugandan students. Access course materials, quizzes, flashcards,
+            clinical cases, OSCE practice, and AI-powered tutoring built for Certificate, Diploma, and Degree programs.
+          </p>
+
           {!user ? (
-            <div className="flex flex-col sm:flex-row justify-center gap-4">
-              <button onClick={onRegisterClick} className="px-8 py-4 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-semibold rounded-full shadow-lg hover:shadow-xl transition-all duration-300 transform hover:scale-105 flex items-center justify-center space-x-2">
+            <div className="flex flex-col sm:flex-row gap-4 justify-center max-w-md mx-auto mb-10 md:mb-12">
+              <button onClick={onRegisterClick} className="flex-1 px-8 py-4 bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-semibold rounded-xl shadow-lg hover:shadow-xl hover:-translate-y-1 transition-all flex items-center justify-center gap-2">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.1 0-2 .9-2 2s.9 2 2 2-2 .9-2 2-2-2-2-2z" /></svg>
-                <span>Start Learning</span>
+                <span>Create free account</span>
               </button>
-              <button onClick={onLoginClick} className="px-8 py-4 bg-white border-2 border-emerald-500 text-emerald-600 font-semibold rounded-full hover:bg-emerald-50 transition-all duration-300 flex items-center justify-center space-x-2">
-                <span>Login</span>
+              <button onClick={onLoginClick} className="flex-1 px-8 py-4 border-2 border-emerald-500 text-emerald-600 font-semibold rounded-xl hover:bg-emerald-50 transition-all">
+                Login
               </button>
             </div>
           ) : (
-            <div className="flex justify-center items-center gap-4">
-              <div className="flex items-center space-x-3 bg-white/10 backdrop-blur-sm rounded-full px-6 py-3 border border-white/10">
-                <div className="w-11 h-11 rounded-full overflow-hidden shrink-0 ring-2 ring-emerald-300/70 bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center text-white font-bold shadow-lg">
+            <div className="flex justify-center items-center gap-4 mb-10 md:mb-14">
+              <div className="flex items-center space-x-3 bg-white/50 backdrop-blur-md rounded-2xl px-6 py-4 border border-white/50 shadow-xl">
+                <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 ring-2 ring-emerald-300 bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center text-white font-bold shadow-lg">
                   {profilePhoto ? <img src={profilePhoto} alt={`${displayName} profile`} className="w-full h-full object-cover" /> : displayName.charAt(0).toUpperCase()}
                 </div>
-                <div className="text-left"><p className="font-semibold text-white">{displayName}</p><p className="text-xs text-gray-300">{user.email}</p></div>
+                <div className="text-left">
+                  <p className="font-semibold text-gray-900">{displayName}</p>
+                  <p className="text-xs text-gray-500">{user.email}</p>
+                </div>
               </div>
             </div>
           )}
-          <div className="mt-12 grid grid-cols-2 md:grid-cols-4 gap-4 max-w-3xl mx-auto">
-            <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-4 border border-white/10"><p className="text-3xl font-bold text-white">500+</p><p className="text-sm text-gray-300">Documents</p></div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-4 border border-white/10"><p className="text-3xl font-bold text-white">4+</p><p className="text-sm text-gray-300">Courses</p></div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-4 border border-white/10"><p className="text-3xl font-bold text-white">10K+</p><p className="text-sm text-gray-300">Students</p></div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-4 border border-white/10"><p className="text-3xl font-bold text-white">24/7</p><p className="text-sm text-gray-300">AI Support</p></div>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-3xl mx-auto mb-14">
+            {stats.map((stat) => (
+              <div key={stat.label} className="p-6 rounded-2xl bg-gray-50 border border-gray-100 shadow-sm hover:shadow-md transition-all">
+                <span className="text-2xl font-bold text-emerald-600">{stat.number}</span>
+                <span className="mt-1 text-sm text-gray-600">{stat.label}</span>
+              </div>
+            ))}
           </div>
-          <p className="mt-8 text-sm text-gray-300">Join thousands of Ugandan medical students achieving their dreams</p>
+
+          <div className="max-w-3xl mx-auto mb-14">
+            <h2 className="text-2xl font-bold text-gray-900 mb-6 text-center">Start learning by category</h2>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {categories.map((cat) => (
+                <button
+                  key={cat.id}
+                  onClick={() => onViewChange?.('courses')}
+                  className={`p-6 rounded-2xl border border-white/40 bg-gradient-to-br ${cat.color} hover:shadow-lg hover:-translate-y-1 transition-all group text-left`}
+                >
+                  <span className="text-2xl mb-2 block">{cat.icon}</span>
+                  <h3 className="font-bold text-white">{cat.label}</h3>
+                  <span className="text-xs text-white/90 font-semibold group-hover:underline">Browse materials →</span>
+                </button>
+              ))}
+          </div>
+
+          <p className="text-sm text-gray-500">Join thousands of Ugandan medical students achieving their dreams</p>
         </div>
       </div>
     </section>

@@ -1358,9 +1358,78 @@ app.get('/api/subscriptions/expiring', generalLimiter, async (req, res) => {
   }
 });
 
-app.get('/sitemap.xml', (req, res) => {
-  res.setHeader('Content-Type', 'application/xml');
-  res.sendFile(path.join(__dirname, 'build', 'sitemap.xml'));
+const sitemapCache = { xml: null, generatedAt: 0 };
+const SITEMAP_CACHE_MS = 15 * 60 * 1000;
+
+const escapeXml = (value) => String(value || '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&apos;');
+
+const generateSitemapXml = async () => {
+  const now = new Date().toISOString();
+  const base = 'https://medidocs.onrender.com';
+  const staticUrls = [
+    { loc: '/', lastmod: now, changefreq: 'daily', priority: '1.0' },
+    { loc: '/courses', lastmod: now, changefreq: 'weekly', priority: '0.9' },
+    { loc: '/articles', lastmod: now, changefreq: 'weekly', priority: '0.9' },
+    { loc: '/search', lastmod: now, changefreq: 'monthly', priority: '0.8' },
+    { loc: '/about', lastmod: now, changefreq: 'monthly', priority: '0.7' },
+    { loc: '/contact', lastmod: now, changefreq: 'monthly', priority: '0.7' },
+    { loc: '/privacy', lastmod: now, changefreq: 'yearly', priority: '0.3' },
+    { loc: '/terms', lastmod: now, changefreq: 'yearly', priority: '0.3' },
+  ];
+
+  let dynamicUrls = [];
+  if (adminDb) {
+    try {
+      const coursesSnapshot = await adminDb.collection('RESOURCES_STUDYPEDIA').get();
+      for (const doc of coursesSnapshot.docs) {
+        const courseId = escapeXml(doc.id);
+        dynamicUrls.push({
+          loc: `/courses/${courseId}`,
+          lastmod: now,
+          changefreq: 'weekly',
+          priority: '0.8',
+        });
+      }
+    } catch (error) {
+      console.error('[SITEMAP] Failed to load courses for sitemap:', error?.message || error);
+    }
+  }
+
+  const allUrls = [...staticUrls, ...dynamicUrls];
+  const lines = allUrls.map((u) => (
+    `  <url>\n    <loc>${base}${escapeXml(u.loc)}</loc>\n` +
+    `    <lastmod>${escapeXml(u.lastmod)}</lastmod>\n` +
+    `    <changefreq>${escapeXml(u.changefreq)}</changefreq>\n` +
+    `    <priority>${escapeXml(u.priority)}</priority>\n  </url>`
+  ));
+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"\n        xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9\n        http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">\n${lines.join('\n')}\n</urlset>\n`;
+};
+
+app.get('/sitemap.xml', async (req, res) => {
+  try {
+    res.setHeader('Content-Type', 'application/xml');
+    res.setHeader('Cache-Control', 'public, max-age=900, stale-while-revalidate=3600');
+
+    const now = Date.now();
+    if (sitemapCache.xml && now - sitemapCache.generatedAt < SITEMAP_CACHE_MS) {
+      return res.send(sitemapCache.xml);
+    }
+
+    const xml = await generateSitemapXml();
+    sitemapCache.xml = xml;
+    sitemapCache.generatedAt = now;
+    return res.send(xml);
+  } catch (error) {
+    console.error('[SITEMAP] Generation failed:', error?.message || error);
+    res.setHeader('Content-Type', 'application/xml');
+    return res.sendFile(path.join(__dirname, 'build', 'sitemap.xml'));
+  }
 });
 
 app.get('*', generalLimiter, (req, res) => {
