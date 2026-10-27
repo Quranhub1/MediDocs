@@ -1,37 +1,21 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { readOnline, downloadDocument, getDocumentUrl } from '../utils/documentActions';
+import {
+  FileText,
+  File,
+  Image,
+  ArrowRight,
+  ArrowLeft,
+  Download,
+} from 'lucide-react';
 import './DocumentCarousel.css';
 
 const AUTO_PLAY_MS = 7000;
 
-const PdfIcon = () => (
-  <svg className="w-6 h-6 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-    <polyline points="6 9 12 15 18 9" />
-  </svg>
-);
-
-const DocIcon = () => (
-  <svg className="w-6 h-6 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-    <polyline points="6 9 12 15 18 9" />
-  </svg>
-);
-
-const ImageIcon = () => (
-  <svg className="w-6 h-6 text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-    <circle cx="8.5" cy="8.5" r="1.5" />
-    <polyline points="21 15 16 10 5 21" />
-  </svg>
-);
-
-const DefaultIcon = () => (
-  <svg className="w-6 h-6 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-    <polyline points="6 9 12 15 18 9" />
-  </svg>
-);
+const PdfIcon = () => <FileText className="w-6 h-6 text-red-500" />;
+const DocIcon = () => <File className="w-6 h-6 text-blue-500" />;
+const ImageIcon = () => <Image className="w-6 h-6 text-purple-500" />;
+const DefaultIcon = () => <File className="w-6 h-6 text-slate-400" />;
 
 const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDownloadDocument }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -87,12 +71,9 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
 
   if (displayDocs.length === 0) return (
     <section className="w-full max-w-5xl mx-auto px-3 sm:px-4 py-12 sm:py-16 text-center">
-      <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-slate-100 dark:bg-slate-800 mb-4">
-        <svg className="w-8 h-8 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="5" r="1" />
-          <path d="M12 1a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2s7-1.6 7-7.3V4a2 2 0 0 0-2-2z" />
-        </svg>
-      </div>
+    <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-slate-100 dark:bg-slate-800 mb-4">
+      <File className="w-8 h-8 text-slate-400" />
+    </div>
       <h3 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">No documents yet</h3>
       <p className="text-slate-500 dark:text-slate-400">Upload your first study material to see it featured here.</p>
     </section>
@@ -172,7 +153,7 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
           disabled={!getDocumentUrl(doc)}
           className="flex-1 px-6 py-3.5 bg-white text-emerald-700 rounded-2xl font-bold hover:bg-emerald-50 hover:shadow-lg active:scale-[0.98] transition-all shadow-lg disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12h18M18 18l-6-6 6-6" /></svg>
+          <ArrowRight className="w-4 h-4 mr-2" />
           Read Online
         </button>
         <button
@@ -180,7 +161,7 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
           disabled={!getDocumentUrl(doc)}
           className="flex-1 px-6 py-3.5 bg-emerald-600 text-white border border-emerald-700 rounded-2xl font-bold hover:bg-emerald-700 hover:shadow-lg hover:shadow-emerald-500/30 active:scale-[0.98] transition-all shadow-lg disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /></svg>
+          <Download className="w-4 h-4 mr-2" />
           Download
         </button>
       </div>
@@ -229,10 +210,10 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
         {displayDocs.length > 1 && (
           <>
             <button onClick={goToPrevious} aria-label="Previous document" className="absolute left-4 sm:left-6 top-1/2 -translate-y-1/2 w-12 h-12 sm:w-14 sm:h-14 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-600 dark:text-emerald-400 backdrop-blur-sm rounded-full flex items-center justify-center transition-all hover:scale-105 shadow-lg z-10 border border-white/30">
-              <svg className="w-6 h-6 sm:w-7 sm:h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 19l-7-7 7-7" /></svg>
+              <ArrowLeft className="w-6 h-6 sm:w-7 sm:h-7" />
             </button>
             <button onClick={goToNext} aria-label="Next document" className="absolute right-4 sm:right-6 top-1/2 -translate-y-1/2 w-12 h-12 sm:w-14 sm:h-14 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-600 dark:text-emerald-400 backdrop-blur-sm rounded-full flex items-center justify-center transition-all hover:scale-105 shadow-lg z-10 border border-white/30">
-              <svg className="w-6 h-6 sm:w-7 sm:h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5l7 7-7 7" /></svg>
+              <ArrowRight className="w-6 h-6 sm:w-7 sm:h-7" />
             </button>
           </>
         )}
