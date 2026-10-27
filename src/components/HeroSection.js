@@ -37,26 +37,36 @@ const RobotIcon = () => (
   </svg>
 );
 
-const MedicineCatIcon = () => (
-  <svg className="w-7 h-7 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="12" cy="5" r="1" />
-    <path d="M12 1a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2s7-1.6 7-7.3V4a2 2 0 0 0-2-2z" />
+const PharmacyIcon = () => (
+  <svg aria-hidden="true" className="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M10.5 3.5a4.95 4.95 0 0 1 7 7l-6 6a4.95 4.95 0 0 1-7-7z" />
+    <path d="m8 6 7 7M14 3l7 7" />
+    <path d="M3.5 16.5a4.95 4.95 0 0 0 7 7l2-2" />
   </svg>
 );
 
-const NursingCatIcon = () => (
-  <svg className="w-7 h-7 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M10 20V10m0 0l3-3m-3 3l3 3" />
-    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+const ClinicalMedicineIcon = () => (
+  <svg aria-hidden="true" className="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M6 3v5a4 4 0 0 0 8 0V3M4 3h4M12 3h4" />
+    <path d="M10 12v2a6 6 0 0 0 12 0v-1" />
+    <circle cx="22" cy="11" r="2" />
+    <path d="M18 21h-5a4 4 0 0 1-4-4v-1" />
   </svg>
 );
 
-const LabCatIcon = () => (
-  <svg className="w-7 h-7 text-purple-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-    <line x1="12" y1="9" x2="12" y2="15" />
-    <line x1="8" y1="11" x2="16" y2="11" />
-    <line x1="8" y1="15" x2="16" y2="15" />
+const MedicalLabIcon = () => (
+  <svg aria-hidden="true" className="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M9 3h6M10 3v6l-5.5 9.2A2.5 2.5 0 0 0 6.6 22h10.8a2.5 2.5 0 0 0 2.1-3.8L14 9V3" />
+    <path d="M7.5 16h9M9 13h6" />
+    <circle cx="10" cy="18.5" r=".6" fill="currentColor" />
+    <circle cx="14.5" cy="17.5" r=".6" fill="currentColor" />
+  </svg>
+);
+
+const NursingIcon = () => (
+  <svg aria-hidden="true" className="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12 21s-8-4.7-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6.3-8 11-8 11z" />
+    <path d="M12 8v7M8.5 11.5h7" />
   </svg>
 );
 
@@ -124,9 +134,10 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
   }, []);
 
   const categories = [
-    { id: 'medicine', label: 'Medicine', color: 'from-emerald-500 to-teal-600', icon: <MedicineCatIcon /> },
-    { id: 'nursing', label: 'Nursing', color: 'from-blue-500 to-indigo-600', icon: <NursingCatIcon /> },
-    { id: 'laboratory', label: 'Clinical Laboratory', color: 'from-purple-500 to-pink-600', icon: <LabCatIcon /> },
+    { id: 'pharmacy', label: 'Pharmacy', subtitle: 'Medicines, therapeutics & dispensing', color: 'from-emerald-500 to-teal-700', icon: <PharmacyIcon />, iconBg: 'bg-emerald-300/15', accent: 'text-emerald-200' },
+    { id: 'clinical-medicine', label: 'Clinical Medicine', subtitle: 'Diagnosis, treatment & patient care', color: 'from-blue-500 to-indigo-700', icon: <ClinicalMedicineIcon />, iconBg: 'bg-blue-300/15', accent: 'text-blue-200' },
+    { id: 'medical-lab', label: 'Medical Laboratory', subtitle: 'Diagnostics, specimens & analysis', color: 'from-violet-500 to-purple-700', icon: <MedicalLabIcon />, iconBg: 'bg-violet-300/15', accent: 'text-violet-200' },
+    { id: 'nursing', label: 'Nursing', subtitle: 'Clinical skills & patient support', color: 'from-rose-500 to-pink-700', icon: <NursingIcon />, iconBg: 'bg-rose-300/15', accent: 'text-rose-200' },
   ];
 
   const statList = [
@@ -217,26 +228,38 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
             ))}
           </div>
 
-          <div className="max-w-3xl mx-auto mb-14">
-            <h2 className="text-2xl font-bold text-white mb-6 text-center drop-shadow-md">Browse Ugandan medical courses</h2>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              {categories.map((cat) => (
+          <div className="max-w-7xl mx-auto mb-14">
+            <div className="text-center mb-7">
+              <p className="text-sm font-bold uppercase tracking-[0.22em] text-emerald-300 mb-2">Find your programme</p>
+              <h2 className="text-2xl md:text-3xl font-extrabold text-white drop-shadow-md">Explore medical courses</h2>
+              <p className="mt-2 text-sm sm:text-base text-white/70">Study resources tailored to your field.</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 lg:gap-5">
+              {categories.map((cat, index) => (
                 <button
                   type="button"
                   key={cat.id}
                   onClick={() => onViewChange?.('courses')}
                   aria-label={`Browse ${cat.label} learning materials`}
-                  className={`min-h-48 p-6 sm:p-8 rounded-3xl border border-white/20 bg-white/10 bg-gradient-to-br ${cat.color}/60 hover:shadow-xl hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80 transition-all duration-300 text-left relative overflow-hidden group`}
+                  style={{ animationDelay: `${index * 80}ms` }}
+                  className={`group relative isolate min-h-52 overflow-hidden rounded-3xl border border-white/15 bg-gradient-to-br ${cat.color} p-6 text-left shadow-lg shadow-slate-950/15 transition-all duration-300 hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-slate-950/30 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80`}
                 >
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-white/5 blur-3xl rounded-full -mr-16 -mt-16 group-hover:bg-white/10 transition-all duration-500"></div>
-                  <div className="relative z-10 flex flex-col">
-                    <span className="text-3xl mb-4 block text-white">{cat.icon}</span>
-                    <h3 className="font-extrabold text-white text-xl mb-2 leading-tight">{cat.label}</h3>
-                    <span className="text-xs font-semibold text-white/90 uppercase tracking-wider group-hover:underline group-hover:text-white">Explore {cat.label} →</span>
+                  <span aria-hidden="true" className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10 blur-2xl transition-transform duration-500 group-hover:scale-125" />
+                  <span aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 h-24 w-24 rounded-full bg-black/10 blur-2xl" />
+                  <div className="relative z-10 flex h-full flex-col">
+                    <div className={`mb-6 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/20 ${cat.iconBg} text-white shadow-inner backdrop-blur-sm transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-3`}>
+                      {cat.icon}
+                    </div>
+                    <h3 className="text-xl font-extrabold leading-tight text-white">{cat.label}</h3>
+                    <p className="mt-2 min-h-10 text-sm leading-relaxed text-white/80">{cat.subtitle}</p>
+                    <span className={`mt-5 inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.12em] ${cat.accent}`}>
+                      Explore programme
+                      <svg aria-hidden="true" className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+                    </span>
                   </div>
                 </button>
               ))}
-            )}
+            </div>
           </div>
 
           <p className="text-sm text-white/70">Join thousands of Ugandan medical students achieving their dreams</p>
