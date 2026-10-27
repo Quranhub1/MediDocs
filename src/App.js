@@ -457,54 +457,28 @@ function AppContent() {
             userProfile={userProfile}
           />
 
-          <footer className="hidden lg:block bg-gradient-to-r from-emerald-600 to-teal-700 text-white py-8 px-4">
-            <div className="max-w-7xl mx-auto">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          <footer className="hidden lg:block border-t border-emerald-100 bg-white px-4 py-4 text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300">
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-8 gap-y-3 text-sm">
+              <div className="flex items-center gap-3">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 font-extrabold text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300" aria-hidden="true">M</span>
                 <div>
-                  <h4 className="font-bold text-lg mb-4">MediDocs Uganda</h4>
-                  <p className="text-emerald-100 text-sm">
-                    Your trusted medical education platform for Ugandan students.
-                  </p>
-                </div>
-
-                <div>
-                  <h4 className="font-bold text-lg mb-4">Quick Links</h4>
-                  <ul className="space-y-2 text-sm text-emerald-100">
-                    <li>
-                      <button onClick={() => handleViewChange('home')} className="touch-target hover:text-white">
-                        Home
-                      </button>
-                    </li>
-                    <li>
-                      <button onClick={() => handleViewChange('courses')} className="touch-target hover:text-white">
-                        Courses
-                      </button>
-                    </li>
-                    <li>
-                      <button onClick={() => handleViewChange('about')} className="touch-target hover:text-white">
-                        About Us
-                      </button>
-                    </li>
-                    <li>
-                      <button onClick={() => handleViewChange('contact')} className="touch-target hover:text-white">
-                        Contact
-                      </button>
-                    </li>
-                  </ul>
-                </div>
-
-                <div>
-                  <h4 className="font-bold text-lg mb-4">Contact</h4>
-                  <ul className="space-y-2 text-sm text-emerald-100">
-                    <li>Email: kaigwaakram123@gmail.com</li>
-                    <li>Phone: +256 749 846 848</li>
-                    <li>Kampala, Uganda</li>
-                  </ul>
+                  <p className="font-bold leading-tight text-slate-800 dark:text-white">MediDocs Uganda</p>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Medical learning, made easier.</p>
                 </div>
               </div>
 
-              <div className="mt-8 pt-4 border-t border-emerald-500 text-center text-sm text-emerald-200">
-                2026 MediDocs Uganda. All rights reserved.
+              <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                <button onClick={() => handleViewChange('home')} className="transition-colors hover:text-emerald-700 dark:hover:text-emerald-300">Home</button>
+                <button onClick={() => handleViewChange('courses')} className="transition-colors hover:text-emerald-700 dark:hover:text-emerald-300">Courses</button>
+                <button onClick={() => handleViewChange('about')} className="transition-colors hover:text-emerald-700 dark:hover:text-emerald-300">About</button>
+                <button onClick={() => handleViewChange('contact')} className="transition-colors hover:text-emerald-700 dark:hover:text-emerald-300">Contact</button>
+                <button onClick={() => handleViewChange('privacy')} className="transition-colors hover:text-emerald-700 dark:hover:text-emerald-300">Privacy</button>
+              </nav>
+
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                <a href="mailto:kaigwaakram123@gmail.com" className="transition-colors hover:text-emerald-700 dark:hover:text-emerald-300">Contact support</a>
+                <span className="mx-2 text-slate-300 dark:text-slate-700" aria-hidden="true">•</span>
+                <span>© 2026 MediDocs Uganda</span>
               </div>
             </div>
           </footer>
