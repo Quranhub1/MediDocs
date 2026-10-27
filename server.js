@@ -75,33 +75,59 @@ const getAdminProfile = (uid, email, existing = {}) => ({
 });
 
 // Public aggregate only: never expose the private /users documents to browsers.
-const PUBLIC_USER_COUNT_CACHE_MS = 5 * 60 * 1000;
+// Firestore can exhaust its daily quota; Firebase Auth provides a fallback that
+// does not consume Firestore document/index reads.
+const PUBLIC_USER_COUNT_CACHE_MS = 30 * 60 * 1000;
 let publicUserCountCache = { value: null, cachedAt: 0 };
 
+const countFirebaseAuthUsers = async () => {
+  if (!adminAuth) throw new Error('Firebase Admin Auth is not configured');
+
+  let totalUsers = 0;
+  let pageToken;
+  do {
+    const page = await adminAuth.listUsers(1000, pageToken);
+    totalUsers += page.users.length;
+    pageToken = page.pageToken;
+  } while (pageToken);
+
+  return totalUsers;
+};
+
 app.get('/api/users/count', async (req, res) => {
-  res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=240');
+  res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=1500');
+
+  if (
+    publicUserCountCache.value !== null &&
+    Date.now() - publicUserCountCache.cachedAt < PUBLIC_USER_COUNT_CACHE_MS
+  ) {
+    return res.json({ success: true, totalUsers: publicUserCountCache.value, cached: true });
+  }
+
+  // Prefer the profile collection for compatibility with the existing metric.
+  // If Firestore quota is exhausted, fall back to Firebase Authentication's
+  // paginated user listing instead of making the homepage statistic disappear.
   try {
-    if (!adminDb) {
-      return res.status(503).json({
-        success: false,
-        error: 'User count service is not configured'
-      });
-    }
-
-    if (
-      publicUserCountCache.value !== null &&
-      Date.now() - publicUserCountCache.cachedAt < PUBLIC_USER_COUNT_CACHE_MS
-    ) {
-      return res.json({ success: true, totalUsers: publicUserCountCache.value, cached: true });
-    }
-
+    if (!adminDb) throw new Error('Firestore Admin is not configured');
     const snapshot = await adminDb.collection('users').count().get();
     const totalUsers = Number(snapshot.data().count) || 0;
     publicUserCountCache = { value: totalUsers, cachedAt: Date.now() };
-    return res.json({ success: true, totalUsers });
-  } catch (error) {
-    console.error('[USER COUNT] Failed to retrieve aggregate count:', error?.message || error);
-    return res.status(500).json({ success: false, error: 'User count unavailable' });
+    return res.json({ success: true, totalUsers, source: 'firestore' });
+  } catch (firestoreError) {
+    console.warn('[USER COUNT] Firestore count unavailable; trying Firebase Auth:', firestoreError?.message || firestoreError);
+  }
+
+  try {
+    const totalUsers = await countFirebaseAuthUsers();
+    publicUserCountCache = { value: totalUsers, cachedAt: Date.now() };
+    return res.json({ success: true, totalUsers, source: 'firebase-auth' });
+  } catch (authError) {
+    console.error('[USER COUNT] Firestore and Firebase Auth counts failed:', authError?.message || authError);
+    // Serve the last known value, if this process previously fetched one.
+    if (publicUserCountCache.value !== null) {
+      return res.json({ success: true, totalUsers: publicUserCountCache.value, stale: true });
+    }
+    return res.status(503).json({ success: false, error: 'User count temporarily unavailable' });
   }
 });
 
