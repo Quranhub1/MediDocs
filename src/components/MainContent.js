@@ -21,7 +21,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useStudy } from '../context/StudyContext';
 import { useBookmarks } from '../context/BookmarkContext';
 import { useToast } from '../context/ToastContext';
-import { fetchLatestDocuments, subscribeToCourses, subscribeToSemesters, subscribeToCourseUnits, subscribeToDocuments } from '../services/FirestoreService';
+import { fetchLatestDocuments, subscribeToCourses, subscribeToSemesters, subscribeToCourseUnits, subscribeToDocuments, generateAndSaveDocumentThumbnail } from '../services/FirestoreService';
 import { getDocumentUrl, downloadDocument } from '../utils/documentActions';
 
 const getAnalyticsDocumentId = (doc) => {
@@ -232,6 +232,9 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       courseName: doc?.courseName || selectedCourse?.name || null
     });
     setShowReader(true);
+    // Generate thumbnail on first view (non-blocking, fire-and-forget).
+    // Saves to Firebase Storage + Firestore so all users can load it.
+    void generateAndSaveDocumentThumbnail(doc);
   };
 
   // Keep legacy document-action fallbacks inside the same MediDocs reader.

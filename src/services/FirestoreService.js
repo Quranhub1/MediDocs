@@ -597,6 +597,52 @@ export const uploadThumbnail = async (file, path = 'thumbnails') => {
   }
 };
 
+// Generate and save a thumbnail for a document on first view.
+// Non-blocking: creates a canvas-based thumbnail (image resize for images,
+// text-based for PDFs/docs), uploads to Firebase Storage, and updates Firestore.
+export const generateAndSaveDocumentThumbnail = async (doc) => {
+  try {
+    if (!doc || doc.thumbnailUrl) return { success: false, skipped: true, reason: 'already has thumbnail' };
+    if (!doc.fileUrl) return { success: false, error: 'no file URL' };
+
+    const { generateThumbnail } = await import('../utils/thumbnailGenerator');
+
+    let thumbResult;
+    if (doc.documentFile) {
+      thumbResult = await generateThumbnail(doc.documentFile, {
+        title: doc.title || 'Document',
+        courseId: doc.courseId,
+      });
+    } else {
+      // For already-uploaded docs without a File object, generate a text-based thumbnail directly
+      const ext = (doc.fileUrl || '').split('.').pop().toLowerCase();
+      const fileTypeLabel = ext === 'pdf' ? 'pdf' : ext === 'doc' || ext === 'docx' ? 'doc' : ext.toUpperCase() || 'DOC';
+      thumbResult = await generateTextThumbnail({
+        title: doc.title || 'Document',
+        courseId: doc.courseId,
+        fileType: fileTypeLabel,
+      });
+    }
+
+    if (!thumbResult.success || !thumbResult.file) {
+      return { success: false, error: thumbResult.error || 'thumbnail generation failed' };
+    }
+
+    const uploadResult = await uploadThumbnail(thumbResult.file);
+    if (!uploadResult.success || !uploadResult.url) {
+      return { success: false, error: uploadResult.error || 'thumbnail upload failed' };
+    }
+
+    const docRefPath = `RESOURCES_STUDYPEDIA/${doc.courseId}/semesters/${doc.semesterId}/courseunits/${doc.unitId}/documents/${doc.id}`;
+    await updateDoc(docRef(db, docRefPath), { thumbnailUrl: uploadResult.url });
+
+    return { success: true, thumbnailUrl: uploadResult.url };
+  } catch (error) {
+    console.error('[THUMBNAIL] generateAndSaveDocumentThumbnail failed:', error?.message || error);
+    return { success: false, error: error?.message || 'unknown error' };
+  }
+};
+
 // Upload document to Firebase Storage
 export const uploadDocument = async (file, path = 'documents') => {
   try {
