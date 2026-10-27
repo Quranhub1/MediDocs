@@ -32,9 +32,9 @@ const BackgroundImages = () => {
 
   return (
     <div className="absolute inset-0 z-0 overflow-hidden">
-      <div className="absolute inset-0 bg-gradient-to-br from-emerald-950 via-teal-900 to-cyan-950"></div>
+      <div className="absolute inset-0 bg-gradient-to-br from-emerald-50 via-white to-teal-50"></div>
 
-      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/40 z-10"></div>
+      <div className="absolute inset-0 bg-gradient-to-t from-white/80 via-white/70 to-white/85 z-10"></div>
 
       <div className="absolute inset-0 z-5 overflow-hidden pointer-events-none">
         {floatingShapes.map((shape, index) => (
@@ -63,8 +63,8 @@ const BackgroundImages = () => {
           <img
             src={image}
             alt={`Medical education ${index + 1}`}
-            className="w-full h-full object-cover"
-            style={{ filter: 'brightness(0.55) saturate(1.05)' }}
+            className="w-full h-full object-cover opacity-10"
+            style={{ filter: 'brightness(1) saturate(0.8)' }}
             loading="lazy"
           />
         </div>
