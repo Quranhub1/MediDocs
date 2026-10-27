@@ -27,7 +27,7 @@ import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 
 const AdminDashboard = ({ user, onViewChange }) => {
-  const { createUser, banUser } = useAuth();
+  const { createUser, banUser, currentUser } = useAuth();
   const [activeTab, setActiveTab] = useState(() => {
     try {
       return localStorage.getItem('medidocs_admin_tab') || 'overview';
