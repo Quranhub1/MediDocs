@@ -17,7 +17,7 @@ const DocIcon = () => <File className="w-6 h-6 text-blue-500" />;
 const ImageIcon = () => <Image className="w-6 h-6 text-purple-500" />;
 const DefaultIcon = () => <File className="w-6 h-6 text-slate-400" />;
 
-const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDownloadDocument }) => {
+const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDownloadDocument, onRetry }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -75,7 +75,8 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
         <File className="w-8 h-8 text-slate-400" />
       </div>
       <h3 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">Featured documents are unavailable</h3>
-      <p className="text-slate-500 dark:text-slate-400">We couldn't load the featured study materials right now. Please try again shortly.</p>
+      <p className="text-slate-500 dark:text-slate-400">We couldn't load the featured study materials right now.</p>
+      <button type="button" onClick={onRetry} className="mt-5 inline-flex items-center justify-center rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">Try loading again</button>
     </section>
   );
 
