@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import {
   fetchTotalResourceCount,
   fetchCourses,
+  fetchTotalUsersCount,
 } from '../services/FirestoreService';
 
 const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCategorySelect }) => {
@@ -23,9 +24,10 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCate
 
     const loadStats = async () => {
       try {
-        const [countResult, coursesResult] = await Promise.all([
+        const [countResult, coursesResult, usersResult] = await Promise.all([
           fetchTotalResourceCount(false),
           fetchCourses(false),
+          fetchTotalUsersCount(false),
         ]);
 
         if (!mounted) return;
@@ -44,6 +46,11 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCate
               : '0',
             loading: false,
           },
+          students: {
+            ...prev.students,
+            number: usersResult.success ? String(usersResult.totalUsers) : '0',
+            loading: false,
+          },
         }));
       } catch (error) {
         console.error('[HERO] Failed to load stats:', error);
@@ -52,16 +59,11 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange, onCate
             ...prev,
             documents: { ...prev.documents, loading: false },
             courses: { ...prev.courses, loading: false },
+            students: { ...prev.students, loading: false },
           }));
         }
       }
 
-      if (mounted) {
-        setStats((prev) => ({
-          ...prev,
-          students: { ...prev.students, loading: false },
-        }));
-      }
     };
 
     void loadStats();
