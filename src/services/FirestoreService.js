@@ -197,40 +197,90 @@ const fetchLatestDocumentsFromFirestore = async (maxItems = 10) => {
   return data.slice(0, Math.max(1, Math.min(50, Number(maxItems) || 10)));
 };
 
+const LATEST_DOCUMENTS_CACHE_KEY = 'medidocs_latest_documents_v1';
+
+const normalizeLatestDocuments = (items, maxItems) => (Array.isArray(items) ? items : [])
+  .map((item) => ({
+    ...item,
+    status: item.status || 'free',
+    createdAtDate: convertTimestamp(item.createdAt) || convertTimestamp(item.createdAtDate)
+  }))
+  .filter((item) => item.status !== 'deleted')
+  .slice(0, Math.max(1, Math.min(50, Number(maxItems) || 10)));
+
+const readCachedLatestDocuments = (maxItems) => {
+  try {
+    // This dedicated last-known-good cache survives API errors, Firestore quota
+    // exhaustion, and browser restarts. Do not expire it during an outage.
+    const stored = JSON.parse(localStorage.getItem(LATEST_DOCUMENTS_CACHE_KEY) || 'null');
+    if (Array.isArray(stored?.data) && stored.data.length > 0) {
+      return normalizeLatestDocuments(stored.data, maxItems);
+    }
+
+    // Migrate previously cached full resource indexes into the dedicated cache.
+    const legacy = JSON.parse(localStorage.getItem('medidocs_resource_index_v1') || 'null');
+    if (Array.isArray(legacy?.data?.data) && legacy.data.data.length > 0) {
+      const data = normalizeLatestDocuments(legacy.data.data, 50);
+      localStorage.setItem(LATEST_DOCUMENTS_CACHE_KEY, JSON.stringify({ cachedAt: legacy.cachedAt || Date.now(), data }));
+      return normalizeLatestDocuments(data, maxItems);
+    }
+  } catch (error) {
+    console.info('[CACHE] Latest documents cache unavailable:', error?.message || error);
+  }
+  return [];
+};
+
 export const fetchLatestDocuments = async (maxItems = 10, forceRefresh = false) => {
   try {
     const result = await fetchResourceIndexFromApi(maxItems, forceRefresh);
     if (result?.success && Array.isArray(result.data)) {
-      const data = result.data
-        .map((item) => ({
-          ...item,
-          status: item.status || 'free',
-          createdAtDate: convertTimestamp(item.createdAt)
-        }))
-        .filter((item) => item.status !== 'deleted')
-        .slice(0, Math.max(1, Math.min(50, Number(maxItems) || 10)));
-
-      if (data.length > 0) return { success: true, data };
+      const data = normalizeLatestDocuments(result.data, maxItems);
+      if (data.length > 0) {
+        try {
+          // Save a durable last-known-good snapshot before returning it to the UI.
+          const previous = readCachedLatestDocuments(50);
+          const cacheData = normalizeLatestDocuments(
+            [...data, ...previous.filter((cached) => !data.some((fresh) =>
+              (fresh.fullPath && cached.fullPath && fresh.fullPath === cached.fullPath) ||
+              (fresh.id && cached.id === fresh.id && fresh.courseId === cached.courseId &&
+                fresh.semesterId === cached.semesterId && fresh.unitId === cached.unitId)
+            ))],
+            50
+          );
+          localStorage.setItem(LATEST_DOCUMENTS_CACHE_KEY, JSON.stringify({ cachedAt: Date.now(), data: cacheData }));
+        } catch (cacheError) {
+          console.info('[CACHE] Could not persist latest documents:', cacheError?.message || cacheError);
+        }
+        return { success: true, data };
+      }
     }
 
-    // Recover if the backend index is unavailable or empty. The fallback first
-    // checks Firestore's local cache, then attempts one collection-group query.
+    // Prefer the last-known-good index over another Firestore query. During
+    // RESOURCE_EXHAUSTED incidents this avoids multiplying reads and keeps the
+    // homepage populated with documents already fetched by this browser.
+    const cachedData = readCachedLatestDocuments(maxItems);
+    if (cachedData.length > 0) return { success: true, data: cachedData, stale: true, fallback: 'local-cache' };
+
+    // Firestore's local SDK cache is the final fallback; never issue an extra
+    // network collection-group scan just because the backend index failed.
     const fallbackData = await fetchLatestDocumentsFromFirestore(maxItems);
     if (fallbackData.length > 0) return { success: true, data: fallbackData, fallback: true };
 
     if (result?.success) return { success: true, data: [] };
     return {
       success: false,
-      error: result?.error || 'Resource index unavailable and Firestore fallback returned no documents',
+      error: result?.error || 'Resource index unavailable; no previously cached documents are available',
       data: []
     };
   } catch (error) {
-    console.error('[REALTIME] Latest-document index failed; trying Firestore fallback:', error);
+    console.error('[REALTIME] Latest-document index failed; using cached documents:', error);
+    const cachedData = readCachedLatestDocuments(maxItems);
+    if (cachedData.length > 0) return { success: true, data: cachedData, stale: true, fallback: 'local-cache' };
     try {
       const fallbackData = await fetchLatestDocumentsFromFirestore(maxItems);
       if (fallbackData.length > 0) return { success: true, data: fallbackData, fallback: true };
     } catch (fallbackError) {
-      console.error('[REALTIME] Latest-document Firestore fallback failed:', fallbackError);
+      console.error('[REALTIME] Latest-document Firestore cache fallback failed:', fallbackError);
     }
     return { success: false, error: error?.message || 'Resource index unavailable', data: [] };
   }
