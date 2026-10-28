@@ -1541,6 +1541,309 @@ app.post('/api/notify/email', generalLimiter, async (req, res) => {
   }
 });
 
+/* ============================================================
+   AUTO-FLASHCARD GENERATION SYSTEM
+   Generates AI-powered flashcards and saves them to Firestore.
+   Old flashcards (older than 7 days) are auto-deleted.
+   Call POST /api/admin/generate-flashcards with admin auth.
+   ============================================================ */
+const FLASHCARD_TOPICS = [
+  'Medical terminology prefixes and suffixes',
+  'Cardiac cycle phases and heart sounds',
+  'Cranial nerves and their functions',
+  'Acid-base balance and ABG interpretation',
+  'Drug classifications and mechanisms',
+  'Embryology stages and germ layers',
+  'Immune system cells and antibodies',
+  'Renal physiology and nephron function',
+  'Respiratory volumes and capacities',
+  'Skeletal muscle anatomy and contraction'
+];
+
+const generateFlashcardsWithAI = async (topic) => {
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${GROQ_API_KEY}`
+    },
+    body: JSON.stringify({
+      model: GROQ_MODEL,
+      messages: [
+        {
+          role: 'system',
+          content: 'You are a medical education expert creating flashcards for Ugandan medical and nursing students. Write clear Q&A pairs.'
+        },
+        {
+          role: 'user',
+          content: `Create 8 flashcards about "${topic}" for Ugandan medical and nursing students. Each flashcard needs a question/front and answer/back. Format as JSON with fields: cards (array of {front, back}).`
+        }
+      ],
+      max_tokens: 1500,
+      temperature: 0.7
+    })
+  });
+
+  const data = await response.json();
+  if (!data.choices || !data.choices.length) return null;
+
+  const aiText = data.choices[0].message.content;
+  let cardsData;
+  try {
+    cardsData = JSON.parse(aiText);
+  } catch (e) {
+    const jsonMatch = aiText.match(/```json\s*([\s\S]*?)\s*```/);
+    if (jsonMatch) {
+      cardsData = JSON.parse(jsonMatch[1]);
+    } else {
+      cardsData = { cards: aiText.split('\n').filter(l => l.trim()).map(l => ({ front: l.trim(), back: 'See notes' })) };
+    }
+  }
+
+  return cardsData.cards || cardsData;
+};
+
+const runFlashcardGeneration = async () => {
+  if (!adminDb || !GROQ_API_KEY) {
+    console.error('[FLASHCARDS] Admin DB or GROQ API key not configured');
+    return { success: false, generated: 0, deleted: 0 };
+  }
+
+  // Delete flashcards older than 7 days
+  const sevenDaysAgo = new Date();
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+
+  const oldSnapshot = await adminDb.collection('flashcards')
+    .where('createdAt', '<', sevenDaysAgo)
+    .get();
+
+  const deletePromises = oldSnapshot.docs.map(doc =>
+    adminDb.collection('flashcards').doc(doc.id).delete()
+  );
+  await Promise.all(deletePromises);
+  const deletedCount = oldSnapshot.docs.length;
+
+  // Generate new flashcards
+  const selectedTopics = FLASHCARD_TOPICS.sort(() => 0.5 - Math.random()).slice(0, 5);
+  const generatedCards = [];
+
+  for (const topic of selectedTopics) {
+    try {
+      const cards = await generateFlashcardsWithAI(topic);
+      if (!cards) continue;
+
+      for (const card of cards) {
+        const docRef = await adminDb.collection('flashcards').add({
+          front: card.front || '',
+          back: card.back || '',
+          topic: topic,
+          category: 'Medical Education',
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          source: 'ai-generated',
+          aiGenerated: true
+        });
+        generatedCards.push({ id: docRef.id, ...card });
+      }
+    } catch (err) {
+      console.error('[FLASHCARDS] Failed to generate:', topic, err);
+    }
+  }
+
+  console.log(`[FLASHCARDS] Auto-generation complete: ${generatedCards.length} generated, ${deletedCount} deleted`);
+  return { success: true, generated: generatedCards.length, deleted: deletedCount };
+};
+
+/* ============================================================
+   AUTO-QUIZ GENERATION SYSTEM
+   Generates AI-powered quiz questions and saves them to Firestore.
+   Old quizzes (older than 7 days) are auto-deleted.
+   Call POST /api/admin/generate-quizzes with admin auth.
+   ============================================================ */
+const QUIZ_TOPICS = [
+  'Cardiovascular system anatomy and physiology',
+  'Respiratory system diseases and management',
+  'Pharmacology: antibiotics and antivirals',
+  'Pediatrics: growth and development milestones',
+  'Obstetrics and gynecology basics',
+  'Surgery: wound healing and suturing',
+  'Pathology: inflammation and neoplasia',
+  'Pharmacology: cardiovascular drugs',
+  'Neurology: stroke and seizure management',
+  'Endocrinology: thyroid and adrenal disorders'
+];
+
+const generateQuizWithAI = async (topic) => {
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${GROQ_API_KEY}`
+    },
+    body: JSON.stringify({
+      model: GROQ_MODEL,
+      messages: [
+        {
+          role: 'system',
+          content: 'You are a medical education expert creating quiz questions for Ugandan medical and nursing students.'
+        },
+        {
+          role: 'user',
+          content: `Create 10 multiple-choice quiz questions about "${topic}" for Ugandan medical and nursing students. Each question needs: question text, 4 options (A-D), correct answer letter (0-3), and category. Format as JSON with fields: title, questions (array of {question, options: [4 strings], answerIndex: 0-3, category}).`
+        }
+      ],
+      max_tokens: 2000,
+      temperature: 0.7
+    })
+  });
+
+  const data = await response.json();
+  if (!data.choices || !data.choices.length) return null;
+
+  const aiText = data.choices[0].message.content;
+  let quizData;
+  try {
+    quizData = JSON.parse(aiText);
+  } catch (e) {
+    const jsonMatch = aiText.match(/```json\s*([\s\S]*?)\s*```/);
+    if (jsonMatch) {
+      quizData = JSON.parse(jsonMatch[1]);
+    } else {
+      quizData = { title: topic, questions: [] };
+    }
+  }
+
+  return quizData;
+};
+
+const runQuizGeneration = async () => {
+  if (!adminDb || !GROQ_API_KEY) {
+    console.error('[QUIZZES] Admin DB or GROQ API key not configured');
+    return { success: false, generated: 0, deleted: 0 };
+  }
+
+  // Delete quizzes older than 7 days
+  const sevenDaysAgo = new Date();
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+
+  const oldSnapshot = await adminDb.collection('quizzes')
+    .where('createdAt', '<', sevenDaysAgo)
+    .get();
+
+  const deletePromises = oldSnapshot.docs.map(doc =>
+    adminDb.collection('quizzes').doc(doc.id).delete()
+  );
+  await Promise.all(deletePromises);
+  const deletedCount = oldSnapshot.docs.length;
+
+  // Generate new quizzes
+  const selectedTopics = QUIZ_TOPICS.sort(() => 0.5 - Math.random()).slice(0, 5);
+  const generatedQuizzes = [];
+
+  for (const topic of selectedTopics) {
+    try {
+      const quizData = await generateQuizWithAI(topic);
+      if (!quizData) continue;
+
+      const quizDoc = {
+        title: quizData.title || topic,
+        questions: quizData.questions || [],
+        category: 'Medical Education',
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        source: 'ai-generated',
+        aiGenerated: true
+      };
+
+      const docRef = await adminDb.collection('quizzes').add(quizDoc);
+      generatedQuizzes.push({ id: docRef.id, ...quizDoc });
+    } catch (err) {
+      console.error('[QUIZZES] Failed to generate:', topic, err);
+    }
+  }
+
+  console.log(`[QUIZZES] Auto-generation complete: ${generatedQuizzes.length} generated, ${deletedCount} deleted`);
+  return { success: true, generated: generatedQuizzes.length, deleted: deletedCount };
+};
+
+// Weekly timers for flashcards and quizzes (run every 7 days)
+const WEEKLY_MS = 7 * 24 * 60 * 60 * 1000;
+setInterval(runFlashcardGeneration, WEEKLY_MS);
+setInterval(runQuizGeneration, WEEKLY_MS);
+console.log('[FLASHCARDS/QUIZZES] Weekly generation timers started');
+
+app.post('/api/admin/generate-flashcards', generalLimiter, async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb) {
+      return res.status(503).json({ success: false, error: 'Admin SDK not configured' });
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      return res.status(401).json({ success: false, error: 'Missing authorization token' });
+    }
+
+    let decodedToken;
+    try {
+      decodedToken = await adminAuth.verifyIdToken(token);
+    } catch (error) {
+      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    }
+
+    const email = (decodedToken.email || '').trim().toLowerCase();
+    if (email !== ADMIN_EMAIL.toLowerCase()) {
+      return res.status(403).json({ success: false, error: 'Admin access required' });
+    }
+
+    if (!GROQ_API_KEY) {
+      return res.status(503).json({ success: false, error: 'AI service is not configured' });
+    }
+
+    const result = await runFlashcardGeneration();
+    res.json(result);
+  } catch (error) {
+    console.error('[FLASHCARDS-GEN] Error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post('/api/admin/generate-quizzes', generalLimiter, async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb) {
+      return res.status(503).json({ success: false, error: 'Admin SDK not configured' });
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      return res.status(401).json({ success: false, error: 'Missing authorization token' });
+    }
+
+    let decodedToken;
+    try {
+      decodedToken = await adminAuth.verifyIdToken(token);
+    } catch (error) {
+      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    }
+
+    const email = (decodedToken.email || '').trim().toLowerCase();
+    if (email !== ADMIN_EMAIL.toLowerCase()) {
+      return res.status(403).json({ success: false, error: 'Admin access required' });
+    }
+
+    if (!GROQ_API_KEY) {
+      return res.status(503).json({ success: false, error: 'AI service is not configured' });
+    }
+
+    const result = await runQuizGeneration();
+    res.json(result);
+  } catch (error) {
+    console.error('[QUIZZES-GEN] Error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 app.get('/api/subscriptions/expiring', generalLimiter, async (req, res) => {
   try {
     if (!adminDb) return res.status(500).json({ success: false, error: 'Admin SDK not initialized' });
