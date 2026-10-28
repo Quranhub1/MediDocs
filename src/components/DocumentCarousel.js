@@ -115,74 +115,79 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
   };
 
   const renderSlide = (doc, index) => (
-    <article key={doc.id || index} className="w-full shrink-0 p-4 sm:p-6 flex flex-col items-center" aria-hidden={index !== currentIndex}>
-      <div className="relative w-full max-w-sm sm:max-w-md mb-6 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 shadow-lg shadow-slate-900/20 bg-white dark:bg-slate-900">
-        <div className="relative w-full h-64">
-          {getThumbnailUrl(doc) ? (
-            <img
-              src={getThumbnailUrl(doc)}
-              alt={`${doc.title || 'Document'} thumbnail`}
-              className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-              loading={index === 0 ? 'eager' : 'lazy'}
-              onError={(e) => {
-                e.target.src = '';
-              }}
-            />
-          ) : (
-            <div className="w-full h-64 bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950 flex items-center justify-center">
-              <div className="flex flex-col items-center justify-center gap-2">
-                {getFileTypeIcon(doc.filePath)}
-                <span className="text-sm font-medium text-slate-300 dark:text-slate-500">{doc?.fileType || 'Document'}</span>
-              </div>
-            </div>
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/30 via-transparent pointer-events-none" />
-          <div className="absolute top-3 right-3 p-1.5 rounded-lg bg-black/50 backdrop-blur-sm border border-white/10">
-            <span className="text-[10px] font-bold text-white tracking-tighter uppercase">{doc?.fileType || 'DOC'}</span>
+    <article key={doc.id || index} className="md-featured-slide w-full shrink-0" aria-hidden={index !== currentIndex}>
+      <div className="md-featured-panel">
+        <div className="md-featured-copy">
+          <div className="md-featured-eyebrow">
+            <span className="md-featured-sparkle" aria-hidden="true">✦</span>
+            <span>CURATED FOR YOUR STUDIES</span>
           </div>
-        </div>
-
-        <div className="p-5">
-          <div className="flex items-center justify-between mb-3">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 text-[10px] font-bold uppercase tracking-tighter">
-              Featured
-            </span>
-            {doc.courseId && (
-              <span className="text-xs font-bold text-slate-400 dark:text-slate-500">{doc.courseId.toUpperCase()}</span>
-            )}
+          <div className="md-featured-tags">
+            <span className="md-featured-badge">Featured resource</span>
+            {doc?.status && <span className={`md-featured-status ${String(doc.status).toLowerCase() === 'premium' ? 'is-premium' : ''}`}>{String(doc.status).toLowerCase() === 'premium' ? 'Premium' : String(doc.status)}</span>}
           </div>
-
-          <h3 className="text-lg sm:text-xl font-bold text-slate-800 dark:text-slate-100 mb-2 line-clamp-1 text-center leading-tight">
-            {doc.title || doc.id}
-          </h3>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 line-clamp-2 text-center leading-relaxed">
-            {doc.description || 'No description available'}
-          </p>
-
-          <div className="flex flex-wrap justify-center gap-2 mb-5">
-            {doc.courseId && <span className="px-2.5 py-1 bg-emerald-50 border border-emerald-200 rounded-full text-emerald-700 text-[10px] font-semibold">{doc.courseId.toUpperCase()}</span>}
-            {doc.semesterId && <span className="px-2.5 py-1 bg-emerald-50 border border-emerald-200 rounded-full text-emerald-700 text-[10px] font-semibold">{doc.semesterId.toUpperCase()}</span>}
+          <h3 className="md-featured-title">{doc.title || doc.id || 'Study document'}</h3>
+          <p className="md-featured-description">{doc.description || 'Explore this study resource and strengthen your understanding with MediDocs.'}</p>
+          <div className="md-featured-meta">
+            {doc.courseId && <span>{doc.courseName || doc.courseId}</span>}
+            {doc.semesterId && <span>{doc.semesterName || doc.semesterId}</span>}
+            {doc.fileType && <span>{doc.fileType}</span>}
           </div>
-
-          <div className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4 w-full">
+          <div className="md-featured-actions">
             <button
+              type="button"
               onClick={() => (onReadDocument ? onReadDocument(doc) : readOnline(doc))}
               disabled={!getDocumentUrl(doc)}
-              className="group relative isolate flex min-h-12 flex-1 items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 px-5 py-3 font-bold text-white shadow-lg shadow-emerald-900/20 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-emerald-900/30 active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none"
+              className="md-featured-primary"
             >
-              <span className="absolute inset-0 -z-10 translate-x-[-120%] skew-x-[-18deg] bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 group-hover:translate-x-[120%]" aria-hidden="true" />
-              <ArrowRight className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-1" aria-hidden="true" />
-              <span>Read Online</span>
+              <FileText aria-hidden="true" size={19} />
+              <span>Read document</span>
+              <ArrowRight aria-hidden="true" size={17} />
             </button>
             <button
+              type="button"
               onClick={() => (onDownloadDocument ? onDownloadDocument(doc) : downloadDocument(doc))}
               disabled={!getDocumentUrl(doc)}
-              className="group flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-white px-5 py-3 font-bold text-emerald-800 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-400 hover:bg-emerald-50 hover:shadow-lg active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/50"
+              className="md-featured-secondary"
             >
-              <Download className="h-5 w-5 transition-transform duration-300 group-hover:translate-y-0.5 group-hover:scale-110" aria-hidden="true" />
+              <Download aria-hidden="true" size={18} />
               <span>Download</span>
             </button>
           </div>
+          <div className="md-featured-trust"><span aria-hidden="true">✓</span> Medical learning resources, all in one place</div>
+        </div>
+        <div className="md-featured-art" aria-label={`Preview of ${doc.title || 'featured document'}`}>
+          <div className="md-featured-glow" aria-hidden="true" />
+          <div className="md-featured-orbit md-featured-orbit-one" aria-hidden="true" />
+          <div className="md-featured-orbit md-featured-orbit-two" aria-hidden="true" />
+          <div className="md-featured-document">
+            <div className="md-featured-document-top">
+              <span className="md-featured-file-icon">{getFileTypeIcon(doc.filePath || doc.fileUrl || doc.url)}</span>
+              <span className="md-featured-file-type">{doc?.fileType || (String(doc.filePath || doc.fileUrl || '').split('.').pop() || 'DOC').toUpperCase()}</span>
+            </div>
+            {getThumbnailUrl(doc) ? (
+              <img
+                src={getThumbnailUrl(doc)}
+                alt=""
+                className="md-featured-thumbnail"
+                loading={index === 0 ? 'eager' : 'lazy'}
+                onError={(event) => {
+                  event.currentTarget.style.display = 'none';
+                }}
+              />
+            ) : (
+              <div className="md-featured-cover-placeholder">
+                {getFileTypeIcon(doc.filePath || doc.fileUrl || doc.url)}
+                <span>MEDIDOCS STUDY RESOURCE</span>
+              </div>
+            )}
+            <div className="md-featured-document-lines" aria-hidden="true"><span /><span /><span /></div>
+            <div className="md-featured-document-caption">
+              <span>MEDIDOCS LIBRARY</span>
+              <strong>{doc.title || 'Featured study resource'}</strong>
+            </div>
+          </div>
+          <div className="md-featured-floating-chip"><span aria-hidden="true">✦</span> Learn something new</div>
         </div>
       </div>
     </article>
@@ -190,7 +195,7 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
 
   return (
     <section
-      className="w-full max-w-5xl mx-auto px-3 sm:px-4 py-12 sm:py-16"
+      className="md-featured-section w-full"
       aria-label="Featured documents"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
@@ -199,19 +204,22 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
         if (!event.currentTarget.contains(event.relatedTarget)) setIsPaused(false);
       }}
     >
-      <div className="flex items-end justify-between gap-4 mb-10 px-1">
+      <div className="md-featured-heading">
         <div>
-          <span className="text-xs font-bold uppercase tracking-[0.2em] text-emerald-500 mb-2 block">Featured</span>
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-800 dark:text-slate-100 tracking-tight">Featured Documents</h2>
+          <span className="md-featured-kicker"><span aria-hidden="true">✦</span> THE MEDIDOCS COLLECTION</span>
+          <h2>Featured Documents</h2>
+          <p>Hand-picked resources to support your next study session.</p>
         </div>
-        <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-          {currentIndex + 1} / {displayDocs.length}
-        </span>
+        <div className="md-featured-counter" aria-live="polite">
+          <span>{String(currentIndex + 1).padStart(2, '0')}</span>
+          <i aria-hidden="true">/</i>
+          <span>{String(displayDocs.length).padStart(2, '0')}</span>
+        </div>
       </div>
 
-      <div className="relative rounded-2xl shadow-2xl overflow-hidden border border-white/30">
+      <div className="md-featured-carousel">
         <div
-          className={`overflow-hidden select-none ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+          className={`md-featured-viewport ${isDragging ? 'is-dragging' : ''}`}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
           onPointerDown={handlePointerDown}
@@ -220,7 +228,7 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
           style={{ touchAction: 'pan-y' }}
         >
           <div
-            className="flex transition-transform duration-700 ease-[cubic-bezier(.22,1,.36,1)] will-change-transform"
+            className="md-featured-track"
             style={{ transform: `translate3d(-${currentIndex * 100}%, 0, 0)` }}
           >
             {displayDocs.map(renderSlide)}
@@ -229,33 +237,36 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
 
         {displayDocs.length > 1 && (
           <>
-            <button onClick={goToPrevious} aria-label="Previous document" className="absolute left-4 sm:left-6 top-1/2 -translate-y-1/2 w-12 h-12 sm:w-14 sm:h-14 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-600 dark:text-emerald-400 backdrop-blur-sm rounded-full flex items-center justify-center transition-all hover:scale-105 shadow-lg z-10 border border-white/30">
-              <ArrowLeft className="w-6 h-6 sm:w-7 sm:h-7" />
+            <button type="button" onClick={goToPrevious} aria-label="Previous featured document" className="md-featured-arrow md-featured-arrow-prev">
+              <ArrowLeft size={20} aria-hidden="true" />
             </button>
-            <button onClick={goToNext} aria-label="Next document" className="absolute right-4 sm:right-6 top-1/2 -translate-y-1/2 w-12 h-12 sm:w-14 sm:h-14 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-600 dark:text-emerald-400 backdrop-blur-sm rounded-full flex items-center justify-center transition-all hover:scale-105 shadow-lg z-10 border border-white/30">
-              <ArrowRight className="w-6 h-6 sm:w-7 sm:h-7" />
+            <button type="button" onClick={goToNext} aria-label="Next featured document" className="md-featured-arrow md-featured-arrow-next">
+              <ArrowRight size={20} aria-hidden="true" />
             </button>
           </>
         )}
 
-        <div className="px-6 sm:px-8 pb-8 sm:pb-10 pt-4">
-          <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden mb-8" aria-hidden="true">
-            <div className="h-full rounded-full bg-emerald-500 transition-all duration-500" style={{ width: `${((currentIndex + 1) / displayDocs.length) * 100}%` }} />
+        <div className="md-featured-footer">
+          <div className="md-featured-progress" aria-hidden="true">
+            <span style={{ width: `${((currentIndex + 1) / displayDocs.length) * 100}%` }} />
           </div>
-          <div className="flex items-center justify-center gap-2 mt-2" role="tablist" aria-label="Featured document slides">
-            {displayDocs.map((doc, index) => (
-              <button
-                key={doc.id || index}
-                onClick={() => goTo(index)}
-                role="tab"
-                aria-selected={index === currentIndex}
-                aria-label={`Go to document ${index + 1}`}
-                className={`h-2 w-2 rounded-full transition-all duration-300 ${index === currentIndex ? 'w-8 bg-emerald-500' : 'w-2 h-2 bg-slate-300 dark:bg-slate-600 hover:bg-slate-400'}`}
-              />
-            ))}
-          </div>
-          <div className="text-center mt-4 text-xs text-slate-500 dark:text-slate-400 sm:hidden">
-            {currentIndex + 1} / {displayDocs.length} {isShowingLatest ? ' • Latest' : ''}
+          <div className="md-featured-footer-bottom">
+            <span>{isShowingLatest ? 'Recently added to the collection' : 'Selected study materials'}</span>
+            {displayDocs.length > 1 && (
+              <div className="md-featured-dots" role="tablist" aria-label="Choose featured document">
+                {displayDocs.map((doc, index) => (
+                  <button
+                    type="button"
+                    key={doc.id || index}
+                    onClick={() => goTo(index)}
+                    role="tab"
+                    aria-selected={index === currentIndex}
+                    aria-label={`Show featured document ${index + 1}: ${doc.title || doc.id || 'Untitled'}`}
+                    className={index === currentIndex ? 'is-active' : ''}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
