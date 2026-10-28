@@ -2190,38 +2190,51 @@ const generateSitemapXml = async () => {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"\n        xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9\n        http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">\n${lines.join('\n')}\n</urlset>\n`;
 };
 
-app.post('/api/admin/seed-thumbnails', async (req, res) => {
-  // Admin authorization
+const thumbnailSeedConfigRef = () => adminDb.collection('config').doc('thumbnail_seed');
+let thumbnailSeedRunning = false;
+
+const verifyThumbnailSeedAdmin = async (req, res) => {
   if (!adminAuth || !adminDb) {
-    return res.status(503).json({ success: false, error: 'Firebase Admin not configured' });
+    res.status(503).json({ success: false, error: 'Firebase Admin not configured' });
+    return false;
   }
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!token) return res.status(401).json({ success: false, error: 'Missing authorization token' });
-  let decodedToken;
-  try { decodedToken = await adminAuth.verifyIdToken(token); }
-  catch (error) { return res.status(401).json({ success: false, error: 'Invalid authentication token' }); }
-  const email = (decodedToken.email || '').trim().toLowerCase();
-  if (!isConfiguredAdmin(email)) return res.status(403).json({ success: false, error: 'Admin access required' });
-
-  // Check if seeding already completed (self-deactivates after one run)
-  const seedConfigRef = adminDb.collection('config').doc('thumbnail_seed');
-  const seedConfigSnap = await seedConfigRef.get();
-  if (seedConfigSnap.exists && seedConfigSnap.data().completed) {
-    return res.json({
-      success: true,
-      skipped: true,
-      reason: 'Thumbnail seeding already completed',
-      ...seedConfigSnap.data(),
-    });
+  if (!token) {
+    res.status(401).json({ success: false, error: 'Missing authorization token' });
+    return false;
   }
+  let decodedToken;
+  try {
+    decodedToken = await adminAuth.verifyIdToken(token);
+  } catch (error) {
+    res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    return false;
+  }
+  const email = (decodedToken.email || '').trim().toLowerCase();
+  if (!isConfiguredAdmin(email)) {
+    res.status(403).json({ success: false, error: 'Admin access required' });
+    return false;
+  }
+  return true;
+};
 
+const getThumbnailSeedStatus = async () => {
+  const snapshot = await thumbnailSeedConfigRef().get();
+  return snapshot.exists ? snapshot.data() : { status: 'idle', completed: false };
+};
+
+const runThumbnailSeedJob = async () => {
+  if (thumbnailSeedRunning || !adminDb) return;
+  thumbnailSeedRunning = true;
+  const seedConfigRef = thumbnailSeedConfigRef();
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME || process.env.REACT_APP_CLOUDINARY_CLOUD_NAME || 'nasvtpxr';
   const uploadPreset = process.env.CLOUDINARY_UPLOAD_PRESET || process.env.REACT_APP_CLOUDINARY_UPLOAD_PRESET || 'medidocs_profile_photos';
-
-  if (!cloudName || !uploadPreset) {
-    return res.status(503).json({ success: false, error: 'Cloudinary not configured' });
-  }
+  let processed = 0;
+  let skipped = 0;
+  let failed = 0;
+  let total = 0;
+  const errors = [];
 
   const COURSE_COLORS = {
     medicine: ['#10b981', '#0d9488'],
@@ -2230,126 +2243,117 @@ app.post('/api/admin/seed-thumbnails', async (req, res) => {
     'medical-lab': ['#8b5cf6', '#a855f7'],
     pharmacy: ['#f59e0b', '#fb923c'],
   };
-
-  const TAILWIND_COLORS = {
-    emerald: '#10b981', teal: '#0d9488', blue: '#3b82f6', indigo: '#4f46e5',
-    purple: '#a855f7', pink: '#ec4899', violet: '#8b5cf6', amber: '#f59e0b',
-    orange: '#fb923c', rose: '#f43f5e', slate: '#64748b',
-  };
-
-  const getCourseColors = (courseId) => {
-    const key = (courseId || '').toLowerCase();
-    const colors = COURSE_COLORS[key] || ['#64748b', '#475569'];
-    return colors;
-  };
+  const getCourseColors = (courseId) => COURSE_COLORS[(courseId || '').toLowerCase()] || ['#64748b', '#475569'];
 
   const generateSvgThumbnail = (title, courseId, fileType) => {
-    const [c1, c2] = getCourseColors(courseId);
-    const typeLetter = fileType === 'pdf' ? 'PDF' : fileType === 'doc' || fileType === 'docx' ? 'DOC' : 'IMG';
-    const safeTitle = (title || 'Document').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const words = safeTitle.split(' ');
-    let line = '';
+    const colors = getCourseColors(courseId);
+    const typeLetter = fileType === 'pdf' ? 'PDF' : (fileType === 'doc' || fileType === 'docx' ? 'DOC' : 'IMG');
+    const safeTitle = (title || 'Document').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
     const lines = [];
-    const maxWidth = 160;
-    for (const word of words) {
+    let line = '';
+    for (const word of safeTitle.split(/\s+/)) {
       const testLine = line ? line + ' ' + word : word;
-      if (testLine.length > 22 && line !== '') {
-        lines.push(line);
-        line = word;
-      } else {
-        line = testLine;
-      }
+      if (testLine.length > 22 && line) { lines.push(line); line = word; } else { line = testLine; }
     }
-    lines.push(line);
-    const lineHeight = 16;
-    const startY = 130 - ((lines.length - 1) * lineHeight / 2);
+    if (line) lines.push(line);
+    const startY = 130 - ((lines.length - 1) * 16 / 2);
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">' +
+      '<defs><linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" style="stop-color:' + colors[0] + ';stop-opacity:1"/><stop offset="100%" style="stop-color:' + colors[1] + ';stop-opacity:1"/></linearGradient></defs>' +
+      '<rect width="400" height="400" fill="url(#grad)"/><rect x="8" y="8" width="384" height="384" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="2" rx="24" ry="24"/>' +
+      '<text x="200" y="150" font-family="Arial,sans-serif" font-size="56" font-weight="bold" fill="white" text-anchor="middle" opacity="0.9">' + typeLetter + '</text>' +
+      lines.map((lineText, i) => '<text x="200" y="' + (startY + i * 16) + '" font-family="Arial,sans-serif" font-size="16" fill="white" text-anchor="middle" opacity="0.95">' + lineText + '</text>').join('') +
+      '<text x="200" y="380" font-family="Arial,sans-serif" font-size="12" fill="rgba(255,255,255,0.6)" text-anchor="middle">MediDocs Uganda</text></svg>';
+  };
 
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">
-      <defs>
-        <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" style="stop-color:${c1};stop-opacity:1" />
-          <stop offset="100%" style="stop-color:${c2};stop-opacity:1" />
-        </linearGradient>
-      </defs>
-      <rect width="400" height="400" fill="url(#grad)" />
-      <rect x="8" y="8" width="384" height="384" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="2" rx="24" ry="24" />
-      <text x="200" y="150" font-family="Arial, sans-serif" font-size="56" font-weight="bold" fill="white" text-anchor="middle" opacity="0.9">${typeLetter}</text>
-      ${lines.map((l, i) => `<text x="200" y="${startY + i * lineHeight}" font-family="Arial, sans-serif" font-size="16" fill="white" text-anchor="middle" opacity="0.95">${l}</text>`).join('')}
-      <text x="200" y="380" font-family="Arial, sans-serif" font-size="12" fill="rgba(255,255,255,0.6)" text-anchor="middle">MediDocs Uganda</text>
-    </svg>`;
-    return svg;
+  const persistProgress = async (status, extra = {}) => {
+    await seedConfigRef.set({
+      status, completed: status === 'completed', processed, skipped, failed, total,
+      errors: errors.slice(-20),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      ...extra,
+    }, { merge: true });
   };
 
   try {
+    if (!cloudName || !uploadPreset) throw new Error('Cloudinary not configured');
+    await persistProgress('running', { startedAt: admin.firestore.FieldValue.serverTimestamp(), lastError: null });
+
+    // Work happens after the HTTP response; existing thumbnailUrl values make
+    // retries resumable by skipping documents already successfully processed.
     const documentsSnapshot = await adminDb.collectionGroup('documents').get();
-    let processed = 0;
-    let skipped = 0;
-    let failed = 0;
-    const errors = [];
+    total = documentsSnapshot.size;
+    await persistProgress('running');
 
     for (const doc of documentsSnapshot.docs) {
       const data = doc.data();
-      if (data.thumbnailUrl) {
-        skipped++;
-        continue;
-      }
-
+      if (data.thumbnailUrl) { skipped++; continue; }
       try {
         const fileType = (data.fileType || data.filePath?.split('.').pop() || 'DOC').toLowerCase();
-        const svg = generateSvgThumbnail(data.title, data.courseId, fileType);
-        const svgBuffer = Buffer.from(svg, 'utf8');
-        const base64Svg = svgBuffer.toString('base64');
-        const dataUri = `data:image/svg+xml;base64,${base64Svg}`;
-
+        const dataUri = 'data:image/svg+xml;base64,' + Buffer.from(generateSvgThumbnail(data.title, data.courseId, fileType), 'utf8').toString('base64');
         const formData = new FormData();
         formData.append('file', dataUri);
         formData.append('upload_preset', uploadPreset);
         formData.append('folder', 'thumbnails');
-
-        const uploadResponse = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-          method: 'POST',
-          body: formData,
+        const uploadResponse = await fetch('https://api.cloudinary.com/v1_1/' + cloudName + '/image/upload', {
+          method: 'POST', body: formData, signal: AbortSignal.timeout(20000),
         });
-
         const uploadResult = await uploadResponse.json();
-
         if (!uploadResponse.ok || !uploadResult.secure_url) {
-          throw new Error(uploadResult.error?.message || `Cloudinary upload failed (HTTP ${uploadResponse.status})`);
+          throw new Error(uploadResult.error?.message || 'Cloudinary upload failed (HTTP ' + uploadResponse.status + ')');
         }
-
-        const docRefPath = `RESOURCES_STUDYPEDIA/${data.courseId}/semesters/${data.semesterId}/courseunits/${data.unitId}/documents/${doc.id}`;
-        await adminDb.doc(docRefPath).update({ thumbnailUrl: uploadResult.secure_url });
-
+        await doc.ref.update({ thumbnailUrl: uploadResult.secure_url });
         processed++;
-        console.log(`[SEED] Thumbnail created for ${doc.id}: ${uploadResult.secure_url}`);
+        console.log('[SEED] Thumbnail created for ' + doc.id);
       } catch (err) {
         failed++;
         errors.push({ docId: doc.id, error: err?.message || String(err) });
-        console.error(`[SEED] Failed for ${doc.id}:`, err?.message || err);
+        console.error('[SEED] Failed for ' + doc.id + ':', err?.message || err);
       }
+      if ((processed + skipped + failed) % 5 === 0) await persistProgress('running');
     }
-
-    // Mark seeding as completed so subsequent calls self-deactivate
-      await seedConfigRef.set({
-        completed: true,
-        completedAt: FieldValue.serverTimestamp(),
-        processed,
-        skipped,
-        failed,
-        total: documentsSnapshot.docs.length,
-      });
-
-    return res.json({
-      success: true,
-      processed,
-      skipped,
-      failed,
-      total: documentsSnapshot.docs.length,
-      errors: errors.slice(0, 10),
-    });
+    await persistProgress('completed', { completedAt: admin.firestore.FieldValue.serverTimestamp(), lastError: null });
+    console.log('[SEED] Thumbnail seeding complete: ' + processed + ' created, ' + skipped + ' skipped, ' + failed + ' failed');
   } catch (error) {
-    console.error('[SEED] Fatal error:', error);
-    return res.status(500).json({ success: false, error: error?.message || String(error) });
+    console.error('[SEED] Fatal error:', error?.message || error);
+    try { await persistProgress('failed', { lastError: error?.message || String(error) }); }
+    catch (persistError) { console.error('[SEED] Could not persist failure state:', persistError?.message || persistError); }
+  } finally {
+    thumbnailSeedRunning = false;
+  }
+};
+
+app.post('/api/admin/seed-thumbnails', async (req, res) => {
+  try {
+    if (!await verifyThumbnailSeedAdmin(req, res)) return;
+    const status = await getThumbnailSeedStatus();
+    if (status.completed || status.status === 'completed') {
+      return res.json({ success: true, skipped: true, reason: 'Thumbnail seeding already completed', ...status });
+    }
+    if (thumbnailSeedRunning) {
+      return res.status(202).json({ success: true, started: true, alreadyRunning: true, status: 'running', ...status });
+    }
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME || process.env.REACT_APP_CLOUDINARY_CLOUD_NAME || 'nasvtpxr';
+    const uploadPreset = process.env.CLOUDINARY_UPLOAD_PRESET || process.env.REACT_APP_CLOUDINARY_UPLOAD_PRESET || 'medidocs_profile_photos';
+    if (!cloudName || !uploadPreset) return res.status(503).json({ success: false, error: 'Cloudinary not configured' });
+
+    // Reply immediately to avoid keeping a Render request open during uploads.
+    res.status(202).json({ success: true, started: true, status: 'running', message: 'Thumbnail seeding started in the background.' });
+    setImmediate(() => runThumbnailSeedJob().catch((error) => console.error('[SEED] Background job rejected:', error?.message || error)));
+  } catch (error) {
+    console.error('[SEED] Could not start thumbnail seeding:', error?.message || error);
+    if (!res.headersSent) res.status(500).json({ success: false, error: error?.message || String(error) });
+  }
+});
+
+app.get('/api/admin/seed-thumbnails/status', async (req, res) => {
+  try {
+    if (!await verifyThumbnailSeedAdmin(req, res)) return;
+    const status = await getThumbnailSeedStatus();
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ success: true, running: thumbnailSeedRunning, ...status });
+  } catch (error) {
+    console.error('[SEED] Status check failed:', error?.message || error);
+    return res.status(500).json({ success: false, error: 'Unable to retrieve thumbnail seeding status' });
   }
 });
 
