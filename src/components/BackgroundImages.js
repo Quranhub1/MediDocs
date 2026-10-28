@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import DynamicImage from './DynamicImage';
 
 const BackgroundImages = () => {
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
@@ -61,11 +62,12 @@ const BackgroundImages = () => {
               : 'opacity-0 scale-105'
           }`}
         >
-          <img
+          <DynamicImage
             src={image}
             alt={`Medical education ${index + 1}`}
-            className="w-full h-full object-cover"
-            style={{ filter: 'brightness(0.55) saturate(1.05)' }}
+            className="w-full h-full"
+            loading={index === currentImageIndex ? 'eager' : 'lazy'}
+            imageStyle={{ objectFit: 'cover', filter: 'brightness(0.55) saturate(1.05)' }}
           />
         </div>
       ))}
