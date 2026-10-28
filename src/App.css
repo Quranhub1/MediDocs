@@ -577,3 +577,12 @@ button, a, input, select, textarea { touch-action: manipulation; }
   .md-footer-orb, .md-footer-logo, .md-footer-enter { animation: none !important; }
   .md-footer-link, .md-footer-social, .md-footer-message { transition: none !important; }
 }
+
+/* Reserve a clear right-side lane for the floating AI assistant. */
+@media (min-width: 768px) {
+  .md-courses-section .md-course-grid {
+    width: calc(100% - 5.5rem);
+    margin-left: 0;
+    margin-right: auto;
+  }
+}
