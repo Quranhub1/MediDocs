@@ -62,7 +62,13 @@ const AdminDashboard = ({ user, onViewChange }) => {
         },
       });
 
-      const data = await response.json();
+      let data;
+      try {
+        data = await response.json();
+      } catch (parseError) {
+        setSeedError(`Server returned an unexpected response (HTTP ${response.status}). The thumbnail seeding endpoint may not be available on this deployment.`);
+        return;
+      }
 
       if (!response.ok) {
         setSeedError(data.error || `Request failed with status ${response.status}`);
@@ -113,7 +119,13 @@ const AdminDashboard = ({ user, onViewChange }) => {
         },
       });
 
-      const data = await response.json();
+      let data;
+      try {
+        data = await response.json();
+      } catch (parseError) {
+        setArticleError(`Server returned an unexpected response (HTTP ${response.status}). The article generation endpoint may not be available on this deployment.`);
+        return;
+      }
 
       if (!response.ok) {
         setArticleError(data.error || `Request failed with status ${response.status}`);
