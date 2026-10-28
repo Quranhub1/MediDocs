@@ -301,16 +301,19 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
     });
   };
 
+  const handleReadOnlineRef = useRef(handleReadOnline);
+  handleReadOnlineRef.current = handleReadOnline;
+
   // Keep legacy document-action fallbacks inside the same MediDocs reader.
   useEffect(() => {
     const handleInAppReadRequest = (event) => {
       if (event?.detail && typeof event.detail === 'object') {
-        handleReadOnline(event.detail);
+        handleReadOnlineRef.current(event.detail);
       }
     };
     window.addEventListener('medidocs:read-document', handleInAppReadRequest);
     return () => window.removeEventListener('medidocs:read-document', handleInAppReadRequest);
-  }, [handleReadOnline]);
+  }, []);
 
   const handleDownload = async (doc) => {
     if (!canAccessDocument(doc)) return;
