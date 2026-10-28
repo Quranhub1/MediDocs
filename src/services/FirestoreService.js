@@ -197,9 +197,9 @@ const fetchLatestDocumentsFromFirestore = async (maxItems = 10) => {
   return data.slice(0, Math.max(1, Math.min(50, Number(maxItems) || 10)));
 };
 
-export const fetchLatestDocuments = async (maxItems = 10) => {
+export const fetchLatestDocuments = async (maxItems = 10, forceRefresh = false) => {
   try {
-    const result = await fetchResourceIndexFromApi(maxItems, false);
+    const result = await fetchResourceIndexFromApi(maxItems, forceRefresh);
     if (result?.success && Array.isArray(result.data)) {
       const data = result.data
         .map((item) => ({
@@ -305,7 +305,7 @@ const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) =>
     return getStaleCache() || { success: false, quotaExceeded: true, error: resourceIndexFailureError || 'Resource index temporarily unavailable', data: [], courseCounts: [], totalDocuments: 0 };
   }
   try {
-    const response = await fetch(`/api/resources/index?limit=${Math.max(1, Math.min(10000, Number(maxItems) || 50))}`);
+    const response = await fetch(`/api/resources/index?limit=${Math.max(1, Math.min(10000, Number(maxItems) || 50))}${forceRefresh ? '&refresh=1' : ''}`, { cache: forceRefresh ? 'no-store' : 'default' });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.success) {
       const error = new Error(result.error || `Resource index request failed: ${response.status}`);
