@@ -1,17 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import {
-  collection,
-  getDocs,
-  query,
-  orderBy,
-  onSnapshot,
-} from 'firebase/firestore';
+import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 
 const Articles = () => {
   const [articles, setArticles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     if (!db) {
@@ -20,29 +15,53 @@ const Articles = () => {
       return;
     }
 
-    const articlesRef = collection(db, 'articles');
-    const articlesQuery = query(articlesRef, orderBy('createdAt', 'desc'));
+    setLoading(true);
+    setError(null);
 
+    // Read the collection without orderBy so legacy articles missing createdAt
+    // are not silently omitted by Firestore's ordered-query semantics.
+    const articlesRef = collection(db, 'articles');
     const unsubscribe = onSnapshot(
-      articlesQuery,
+      articlesRef,
       (snapshot) => {
-        const data = snapshot.docs.map((doc) => ({
-          id: doc.id,
-          ...doc.data(),
+        const data = snapshot.docs.map((articleDoc) => ({
+          id: articleDoc.id,
+          ...articleDoc.data(),
         }));
+
+        const toMillis = (value) => {
+          if (!value) return 0;
+          if (typeof value.toDate === 'function') return value.toDate().getTime();
+          const date = new Date(value);
+          return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+        };
+
+        data.sort((a, b) =>
+          toMillis(b.createdAt || b.publishedAt || b.updatedAt) -
+          toMillis(a.createdAt || a.publishedAt || a.updatedAt)
+        );
+
         setArticles(data);
         setLoading(false);
         setError(null);
       },
       (err) => {
-        console.error('[ARTICLES] Listener failed:', err);
+        console.error('[ARTICLES] Listener failed:', {
+          code: err?.code,
+          message: err?.message,
+          error: err,
+        });
         setLoading(false);
-        setError('Unable to load articles.');
+        setError(
+          err?.code === 'permission-denied'
+            ? 'The database denied access to articles. Check the deployed Firestore rules and project configuration.'
+            : 'Unable to connect to the articles collection. Please try again.'
+        );
       }
     );
 
     return unsubscribe;
-  }, []);
+  }, [retryCount]);
 
   if (loading) {
     return (
@@ -62,7 +81,7 @@ const Articles = () => {
           <div className="text-red-500 text-5xl mb-4">⚠️</div>
           <h2 className="text-2xl font-bold text-gray-800 mb-4">Unable to load articles</h2>
           <p className="text-gray-600 mb-6">{error}</p>
-          <button onClick={() => window.location.reload()} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600">
+          <button onClick={() => { setLoading(true); setRetryCount((count) => count + 1); }} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600">
             Try Again
           </button>
         </div>
