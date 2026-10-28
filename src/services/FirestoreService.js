@@ -160,16 +160,17 @@ const fetchLatestDocumentsFromFirestore = async (maxItems = 10) => {
   const documentsQuery = collectionGroup(db, 'documents');
   let snapshot = null;
 
-  // Prefer locally cached metadata first so the homepage can still render
-  // during a temporary backend/API outage without triggering network reads.
+  // During backend/API outages, use local cache only. A network collection-group
+  // query here would repeat the expensive read that may have caused Firestore
+  // RESOURCE_EXHAUSTED and amplify the outage on every homepage load.
   try {
     const cached = await getDocsFromCache(documentsQuery);
     if (!cached.empty) snapshot = cached;
   } catch {
-    // No usable local cache; continue to the server query below.
+    // No local cache is available; return an empty result without network reads.
   }
 
-  if (!snapshot) snapshot = await getDocs(documentsQuery);
+  if (!snapshot) return [];
 
   const data = snapshot.docs.map((item) => {
     const parts = item.ref.path.split('/');
