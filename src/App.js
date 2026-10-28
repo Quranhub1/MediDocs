@@ -499,7 +499,6 @@ function AppContent() {
                     </li>
                   </ul>
                 </div>
-                </div>
               </div>
 
               <div className="mt-5 flex flex-col gap-2 border-t border-white/10 pt-4 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
