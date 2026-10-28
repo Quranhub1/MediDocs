@@ -21,6 +21,7 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [actionMessage, setActionMessage] = useState('');
   const touchStartX = useRef(null);
   const pointerStartX = useRef(null);
 
@@ -117,25 +118,31 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
   };
 
   const handleRead = (doc) => {
-    if (!getDocumentUrl(doc)) {
+    const url = getDocumentUrl(doc);
+    if (!url) {
+      setActionMessage('This featured document has no usable file link yet. Please try another document or report this item.');
       window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
         detail: { action: 'read', message: 'This document does not have a valid file link yet.' }
       }));
       return;
     }
-    if (onReadDocument) onReadDocument(doc);
-    else readOnline(doc);
+    setActionMessage('');
+    if (onReadDocument) onReadDocument({ ...doc, fileUrl: url });
+    else readOnline({ ...doc, fileUrl: url });
   };
 
   const handleDownload = (doc) => {
-    if (!getDocumentUrl(doc)) {
+    const url = getDocumentUrl(doc);
+    if (!url) {
+      setActionMessage('This featured document has no usable download link yet. Please try another document or report this item.');
       window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
         detail: { action: 'download', message: 'This document does not have a valid file link yet.' }
       }));
       return;
     }
-    if (onDownloadDocument) onDownloadDocument(doc);
-    else void downloadDocument(doc);
+    setActionMessage('');
+    if (onDownloadDocument) void onDownloadDocument({ ...doc, fileUrl: url });
+    else void downloadDocument({ ...doc, fileUrl: url });
   };
 
   const renderSlide = (doc, index) => (
@@ -163,8 +170,7 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
               onPointerDown={(event) => event.stopPropagation()}
               onTouchStart={(event) => event.stopPropagation()}
               onClick={() => handleRead(doc)}
-              disabled={!getDocumentUrl(doc)}
-              title={!getDocumentUrl(doc) ? 'No file link is stored for this document' : 'Read this document'}
+              title={!getDocumentUrl(doc) ? 'Click to check this document link' : 'Read this document'}
               className="md-featured-primary"
             >
               <FileText aria-hidden="true" size={19} />
@@ -176,14 +182,14 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
               onPointerDown={(event) => event.stopPropagation()}
               onTouchStart={(event) => event.stopPropagation()}
               onClick={() => handleDownload(doc)}
-              disabled={!getDocumentUrl(doc)}
-              title={!getDocumentUrl(doc) ? 'No file link is stored for this document' : 'Download this document'}
+              title={!getDocumentUrl(doc) ? 'Click to check this document link' : 'Download this document'}
               className="md-featured-secondary"
             >
               <Download aria-hidden="true" size={18} />
               <span>Download</span>
             </button>
           </div>
+          {actionMessage && <p className="md-featured-action-message" role="status">{actionMessage}</p>}
           <div className="md-featured-trust"><span aria-hidden="true">✓</span> Medical learning resources, all in one place</div>
         </div>
         <div className="md-featured-art" aria-label={`Preview of ${doc.title || 'featured document'}`}>
