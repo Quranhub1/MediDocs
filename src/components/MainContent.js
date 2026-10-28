@@ -144,6 +144,10 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   }, [selectedCourse, selectedSemester, selectedUnit, semesters, courseUnits, documents]);
 
   const handleCourseClick = (course) => {
+    // Selecting a course must always enter its semester list, never leave a
+    // previously opened document reader on top of the navigation view.
+    setShowReader(false);
+    setSelectedDocument(null);
     setSelectedCourse(course);
     setSelectedSemester(null);
     setSelectedUnit(null);
