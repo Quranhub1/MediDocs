@@ -89,7 +89,12 @@ export const subscribeToAllResources = (onData, onError) => {
 };
 
 export const subscribeToSemesters = (courseId, onData, onError) => {
-  if (!db || !courseId) return () => {};
+  if (!db || !courseId) {
+    const error = new Error(!db ? 'Firestore is not configured' : 'A course ID is required to load semesters');
+    console.error('[REALTIME] Cannot subscribe to semesters:', error.message);
+    if (onError) onError(error);
+    return () => {};
+  }
   return onSnapshot(
     collection(db, `RESOURCES_STUDYPEDIA/${courseId}/semesters`),
     (snapshot) => onData(snapshot.docs.map((item) => ({
