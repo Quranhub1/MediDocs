@@ -1560,6 +1560,182 @@ app.get('/api/subscriptions/expiring', generalLimiter, async (req, res) => {
   }
 });
 
+/* ============================================================
+   AUTO-ARTICLE GENERATION SYSTEM
+   Generates AI-powered medical articles and saves them to Firestore.
+   Old articles (older than 7 days) are auto-deleted.
+   Call POST /api/admin/generate-articles with admin auth to trigger manually.
+   ============================================================ */
+const ARTICLE_TOPICS = [
+  'Understanding Malaria: Symptoms, Prevention, and Treatment for Ugandan Students',
+  'Hypertension in Young Adults: What Medical Students Should Know',
+  'Tuberculosis Management in Uganda: A Clinical Overview',
+  'Diabetes Mellitus: Types, Diagnosis, and Nursing Care',
+  'Hepatitis B Vaccination: Importance for Healthcare Students',
+  'Anemia in Pregnancy: Clinical Presentation and Management',
+  'Typhoid Fever: Diagnosis, Treatment, and Prevention',
+  'Asthma Management: Inhaler Techniques and Emergency Care',
+  'HIV/AIDS: Current Guidelines for Healthcare Workers in Uganda',
+  'Mental Health Awareness: Supporting Medical Students During Training'
+];
+
+const generateArticleWithAI = async (topic) => {
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${GROQ_API_KEY}`
+    },
+    body: JSON.stringify({
+      model: GROQ_MODEL,
+      messages: [
+        {
+          role: 'system',
+          content: 'You are a medical education expert writing for Ugandan medical and nursing students. Write clear, accurate, educational articles.'
+        },
+        {
+          role: 'user',
+          content: `Write a comprehensive medical article about "${topic}" for Ugandan medical and nursing students. Include:
+1. A catchy title
+2. A brief excerpt (2-3 sentences)
+3. Full content with headings
+4. Category (Medicine, Nursing, Clinical Laboratory, or Pharmacy)
+5. Estimated read time in minutes
+
+Format your response as JSON with fields: title, excerpt, content, category, readTime.`
+        }
+      ],
+      max_tokens: 1500,
+      temperature: 0.7
+    })
+  });
+
+  const data = await response.json();
+  if (!data.choices || !data.choices.length) return null;
+
+  const aiText = data.choices[0].message.content;
+  let articleData;
+  try {
+    articleData = JSON.parse(aiText);
+  } catch (e) {
+    const jsonMatch = aiText.match(/```json\s*([\s\S]*?)\s*```/);
+    if (jsonMatch) {
+      articleData = JSON.parse(jsonMatch[1]);
+    } else {
+      articleData = {
+        title: topic,
+        excerpt: aiText.substring(0, 200) + '...',
+        content: aiText,
+        category: 'Medical Education',
+        readTime: 5
+      };
+    }
+  }
+
+  return {
+    title: articleData.title || topic,
+    excerpt: articleData.excerpt || '',
+    content: articleData.content || articleData.excerpt || '',
+    category: articleData.category || 'Medical Education',
+    readTime: articleData.readTime || 5
+  };
+};
+
+const runArticleGeneration = async () => {
+  if (!adminDb || !GROQ_API_KEY) {
+    console.error('[ARTICLES] Admin DB or GROQ API key not configured');
+    return { success: false, generated: 0, deleted: 0 };
+  }
+
+  // Delete articles older than 7 days
+  const sevenDaysAgo = new Date();
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+
+  const oldSnapshot = await adminDb.collection('articles')
+    .where('createdAt', '<', sevenDaysAgo)
+    .get();
+
+  const deletePromises = oldSnapshot.docs.map(doc =>
+    adminDb.collection('articles').doc(doc.id).delete()
+  );
+  await Promise.all(deletePromises);
+  const deletedCount = oldSnapshot.docs.length;
+
+  // Generate new articles
+  const selectedTopics = ARTICLE_TOPICS
+    .sort(() => 0.5 - Math.random())
+    .slice(0, 5);
+
+  const generatedArticles = [];
+  for (const topic of selectedTopics) {
+    try {
+      const articleData = await generateArticleWithAI(topic);
+      if (!articleData) continue;
+
+      const articleDoc = {
+        title: articleData.title,
+        excerpt: articleData.excerpt,
+        content: articleData.content,
+        category: articleData.category,
+        readTime: articleData.readTime,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        source: 'ai-generated',
+        aiGenerated: true
+      };
+
+      const docRef = await adminDb.collection('articles').add(articleDoc);
+      generatedArticles.push({ id: docRef.id, ...articleDoc });
+    } catch (err) {
+      console.error('[ARTICLES] Failed to generate article:', topic, err);
+    }
+  }
+
+  console.log(`[ARTICLES] Auto-generation complete: ${generatedArticles.length} generated, ${deletedCount} deleted`);
+  return { success: true, generated: generatedArticles.length, deleted: deletedCount, articles: generatedArticles };
+};
+
+// Weekly auto-generation timer (runs every 7 days)
+const WEEKLY_MS = 7 * 24 * 60 * 60 * 1000;
+setInterval(runArticleGeneration, WEEKLY_MS);
+console.log('[ARTICLES] Weekly article generation timer started');
+
+app.post('/api/admin/generate-articles', generalLimiter, async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb) {
+      return res.status(503).json({ success: false, error: 'Admin SDK not configured' });
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      return res.status(401).json({ success: false, error: 'Missing authorization token' });
+    }
+
+    let decodedToken;
+    try {
+      decodedToken = await adminAuth.verifyIdToken(token);
+    } catch (error) {
+      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    }
+
+    const email = (decodedToken.email || '').trim().toLowerCase();
+    if (email !== ADMIN_EMAIL.toLowerCase()) {
+      return res.status(403).json({ success: false, error: 'Admin access required' });
+    }
+
+    if (!GROQ_API_KEY) {
+      return res.status(503).json({ success: false, error: 'AI service is not configured' });
+    }
+
+    const result = await runArticleGeneration();
+    res.json(result);
+  } catch (error) {
+    console.error('[ARTICLES-GEN] Error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 const sitemapCache = { xml: null, generatedAt: 0 };
 const SITEMAP_CACHE_MS = 15 * 60 * 1000;
 
