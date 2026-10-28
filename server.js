@@ -497,8 +497,7 @@ app.get('/api/icedrive/preview', async (req, res) => {
   }
 });
 
-// Receives sanitized browser-side Cloudinary failures so they are visible in Render logs.
-// Never send secrets, tokens, the upload preset, or full Cloudinary URLs here.
+// Receives sanitized browser-side Cloudinary failures so they are visible in Render logs.// Never send secrets, tokens, the upload preset, or full Cloudinary URLs here.
 // ============================================================
 // FULL DOCUMENT CLOUD PROXY
 // ============================================================
@@ -997,8 +996,7 @@ app.get('/api/document/content', async (req, res) => {
     return await streamWebResponseToExpress(response, res, {
       filename: filenameHint,
       download,
-      fallbackMime: mimeTypeFromFilename(filenameHint)
-    });
+      fallbackMime: mimeTypeFromFilename(filenameHint)    });
   } catch (error) {
     console.error('[DOCUMENT] Full cloud document request failed:', {
       provider,
@@ -1497,8 +1495,7 @@ app.post('/api/config/paystack', generalLimiter, async (req, res) => {
     catch (error) { return res.status(401).json({ success: false, error: 'Invalid token' }); }
     if (!isConfiguredAdmin(decodedToken.email)) return res.status(403).json({ success: false, error: 'Forbidden' });
     const { publicKey, secretKey } = req.body;
-    if (!publicKey && !secretKey) return res.status(400).json({ success: false, error: 'At least one key is required' });
-    const updateData = { updatedAt: new Date().toISOString() };
+    if (!publicKey && !secretKey) return res.status(400).json({ success: false, error: 'At least one key is required' });    const updateData = { updatedAt: new Date().toISOString() };
     if (publicKey) updateData.publicKey = publicKey;
     if (secretKey) updateData.secretKey = secretKey;
     await adminDb.collection('config').doc('paystack').set(updateData, { merge: true });
@@ -1997,8 +1994,7 @@ const runArticleGeneration = async () => {
 
       const docRef = await adminDb.collection('articles').add(articleDoc);
       generatedArticles.push({ id: docRef.id, ...articleDoc });
-    } catch (err) {
-      console.error('[ARTICLES] Failed to generate article:', topic, err);
+    } catch (err) {      console.error('[ARTICLES] Failed to generate article:', topic, err);
     }
   }
 
@@ -2007,8 +2003,8 @@ const runArticleGeneration = async () => {
 };
 
 // Weekly auto-generation timer (runs every 7 days)
-const WEEKLY_MS = 7 * 24 * 60 * 60 * 1000;
-setInterval(runArticleGeneration, WEEKLY_MS);
+const ARTICLE_GENERATION_WEEKLY_MS = 7 * 24 * 60 * 60 * 1000;
+setInterval(runArticleGeneration, ARTICLE_GENERATION_WEEKLY_MS);
 console.log('[ARTICLES] Weekly article generation timer started');
 
 app.post('/api/admin/generate-articles', generalLimiter, async (req, res) => {
