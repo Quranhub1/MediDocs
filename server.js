@@ -1258,7 +1258,14 @@ app.get('/api/resources/count', async (req, res) => {
 
 // Persist generated thumbnails through Firebase Admin. Client Firestore rules intentionally
 // restrict resource writes to admins, so first-open thumbnail generation must not use updateDoc.
-app.post('/api/resources/thumbnail', async (req, res) => {
+const thumbnailPersistLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
+app.post('/api/resources/thumbnail', thumbnailPersistLimiter, async (req, res) => {
   try {
     if (!adminDb) {
       return res.status(503).json({ success: false, error: 'Firebase Admin is not configured on the server' });
@@ -1279,13 +1286,17 @@ app.post('/api/resources/thumbnail', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Invalid thumbnail URL' });
     }
 
+    const expectedCloudName = String(process.env.REACT_APP_CLOUDINARY_CLOUD_NAME || '').trim();
+    const expectedCloudinaryPath = expectedCloudName ? `/${expectedCloudName}/image/upload/` : null;
     if (
       parsedUrl.protocol !== 'https:' ||
       parsedUrl.hostname !== 'res.cloudinary.com' ||
       parsedUrl.username ||
-      parsedUrl.password
+      parsedUrl.password ||
+      !expectedCloudinaryPath ||
+      !parsedUrl.pathname.startsWith(expectedCloudinaryPath)
     ) {
-      return res.status(400).json({ success: false, error: 'Thumbnail URL must be a secure Cloudinary image URL' });
+      return res.status(400).json({ success: false, error: 'Thumbnail URL must belong to the configured Cloudinary account' });
     }
 
     const resourceRef = adminDb.doc(documentPath);
