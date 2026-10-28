@@ -1776,7 +1776,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
                                   <option value="" disabled>Approve</option>
                                   <option value="weekly">Weekly</option>
                                   <option value="monthly">Monthly</option>
-                                  <option value="yearly">Yearly</option>
+                                  <option value="quarterly">Quarterly (13 weeks)</option>
+                                  <option value="semester">Semester (6 months)</option>
+                                  <option value="yearly">Annual (12 months)</option>
                                 </select>
                               )}
                               <button
