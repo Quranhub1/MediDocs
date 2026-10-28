@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { collection, addDoc, getDocs, query, orderBy, serverTimestamp, limit } from 'firebase/firestore';
 import { db } from '../firebase';
 
@@ -10,7 +10,7 @@ const StudyGroups = ({ onClose, user }) => {
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const loadGroups = async () => {
+  const loadGroups = useCallback(async () => {
     if (!user || user.isAnonymous) return;
     setLoading(true);
     try {
@@ -18,7 +18,7 @@ const StudyGroups = ({ onClose, user }) => {
       setGroups(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(g => Array.isArray(g.memberIds) && g.memberIds.includes(user.uid)));
     } catch (e) { console.error('[GROUPS] load failed', e); }
     setLoading(false);
-  };
+  }, [user]);
 
   const loadMessages = async (group) => {
     try {
@@ -27,7 +27,7 @@ const StudyGroups = ({ onClose, user }) => {
     } catch (e) { console.error('[GROUPS] messages failed', e); }
   };
 
-  useEffect(() => { loadGroups(); }, [user]);
+  useEffect(() => { loadGroups(); }, [loadGroups]);
   useEffect(() => { if (selected) loadMessages(selected); }, [selected]);
 
   const createGroup = async (e) => {

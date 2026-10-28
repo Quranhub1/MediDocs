@@ -66,7 +66,7 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
       <div className="relative bg-white dark:bg-dark-card rounded-2xl shadow-2xl w-full max-w-lg mx-4 overflow-hidden max-h-[90vh] overflow-y-auto">
         <div className="bg-gradient-to-r from-emerald-500 to-teal-600 p-6">
           <div className="flex items-center justify-between">
-            <div><h3 id="payment-modal-title" className="text-2xl font-bold text-white">Choose Your Plan</h3><p className="text-emerald-100">Renew your MediDocs membership</p></div>
+            <div><h3 id="payment-modal-title" className="text-2xl font-bold text-white">Choose Your Plan</h3><p className="text-emerald-100">Choose access for 7 days, 30 days, or a full 12 months</p></div>
             <button onClick={onClose} className="text-white/80 hover:text-white transition-colors p-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-white" aria-label="Close payment dialog">✕</button>
           </div>
         </div>
@@ -86,15 +86,29 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
           )}
 
           <div className="space-y-4 mb-6">
+            <div className="bg-gray-100 dark:bg-gray-800/50 border border-gray-200 dark:border-dark-border rounded-xl p-4 mb-4 text-center">
+              <p className="text-xs text-gray-500 dark:text-gray-400 font-bold uppercase mb-1">Pay-per-document alternative</p>
+              <p className="text-gray-600 dark:text-gray-300 line-through">UGX 2,000 per document</p>
+              <p className="text-emerald-700 dark:text-emerald-500 font-black mt-1">Unlimited: UGX 10,000/month</p>
+            </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-dark-text mb-2">Select Plan</label>
               <div className="grid grid-cols-3 gap-2">
-                {Object.entries(SUBSCRIPTION_PLANS).map(([key, planData]) => (
-                  <button key={key} type="button" onClick={() => setSelectedPlanKey(key)} className={`p-3 rounded-xl border-2 text-center transition-all ${selectedPlanKey === key ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20' : 'border-gray-200 dark:border-dark-border hover:border-emerald-300'}`} aria-pressed={selectedPlanKey === key}>
-                    <div className="font-bold text-emerald-700 dark:text-emerald-300">{planData.label}</div>
-                    <div className="text-xs text-gray-500 dark:text-dark-muted">UGX {planData.amount.toLocaleString()}</div>
-                  </button>
-                ))}
+                {Object.entries(SUBSCRIPTION_PLANS).map(([key, planData]) => {
+                  const isPopular = Boolean(planData.popular);
+                  let durationLabel = `${planData.duration} days`;
+                  if (planData.duration === 91) durationLabel = '13 weeks';
+                  if (planData.duration === 180) durationLabel = '6 months';
+                  if (planData.duration === 365) durationLabel = '12 months';
+                  return (
+                    <button key={key} type="button" onClick={() => setSelectedPlanKey(key)} className={`p-3 rounded-xl border-2 text-center transition-all ${isPopular ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20 ring-2 ring-emerald-500/20' : 'border-gray-200 dark:border-dark-border hover:border-emerald-300'}`} aria-pressed={selectedPlanKey === key}>
+                      {isPopular && <span className="inline-block mb-1 px-2 py-0.5 rounded-full bg-emerald-600 text-[10px] font-black text-white uppercase">Most popular</span>}
+                      <div className="font-bold text-emerald-700 dark:text-emerald-300">{planData.label}</div>
+                      <div className="text-xs text-gray-500 dark:text-dark-muted">UGX {planData.amount.toLocaleString()}</div>
+                      <div className="text-xs text-gray-500 dark:text-dark-muted">{durationLabel}</div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
             <div>

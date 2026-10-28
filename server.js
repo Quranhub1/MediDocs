@@ -497,8 +497,7 @@ app.get('/api/icedrive/preview', async (req, res) => {
   }
 });
 
-// Receives sanitized browser-side Cloudinary failures so they are visible in Render logs.
-// Never send secrets, tokens, the upload preset, or full Cloudinary URLs here.
+// Receives sanitized browser-side Cloudinary failures so they are visible in Render logs.// Never send secrets, tokens, the upload preset, or full Cloudinary URLs here.
 // ============================================================
 // FULL DOCUMENT CLOUD PROXY
 // ============================================================
@@ -997,8 +996,7 @@ app.get('/api/document/content', async (req, res) => {
     return await streamWebResponseToExpress(response, res, {
       filename: filenameHint,
       download,
-      fallbackMime: mimeTypeFromFilename(filenameHint)
-    });
+      fallbackMime: mimeTypeFromFilename(filenameHint)    });
   } catch (error) {
     console.error('[DOCUMENT] Full cloud document request failed:', {
       provider,
@@ -1122,7 +1120,7 @@ async function buildResourceIndex() {
 
     const courseId = parts[1] || data.courseId || '';
     const semesterId = parts[3] || data.semesterId || '';
-    const unitId = parts[5] === 'courseunits' ? parts[6] : (data.unitId || null);
+    const unitId = parts[4] === 'courseunits' ? parts[5] : (data.unitId || null);
 
     const courseName =
       data.courseName ||
@@ -1190,6 +1188,9 @@ async function buildResourceIndex() {
     data,
     courseCounts,
     totalDocuments: data.length,
+    totalCourses: coursesSnapshot.size,
+    totalSemesters: semestersSnapshot.size,
+    totalUnits: unitsSnapshot.size,
     generatedAt: new Date().toISOString()
   };
 }
@@ -1200,12 +1201,19 @@ async function buildResourceIndex() {
 async function buildHomepageResourceIndex(limit = 10) {
   if (!adminDb) throw new Error('Firebase Admin SDK is not initialized');
   const requested = Math.max(1, Math.min(50, Number(limit) || 10));
-  const [latestSnapshot, recentSnapshot] = await Promise.all([
+  // A failure in either bounded query should not hide documents returned by the other.
+  const queryResults = await Promise.allSettled([
     adminDb.collectionGroup('documents').where('time', '==', 'latest').limit(Math.max(requested, 20)).get(),
     adminDb.collectionGroup('documents').orderBy('createdAt', 'desc').limit(Math.max(requested, 50)).get()
   ]);
+  const successfulSnapshots = queryResults
+    .filter((result) => result.status === 'fulfilled')
+    .map((result) => result.value);
+  if (successfulSnapshots.length === 0) {
+    throw queryResults.find((result) => result.status === 'rejected')?.reason || new Error('Homepage document queries failed');
+  }
   const unique = new Map();
-  [...latestSnapshot.docs, ...recentSnapshot.docs].forEach((document) => {
+  successfulSnapshots.flatMap((snapshot) => snapshot.docs).forEach((document) => {
     if (document.data()?.status === 'deleted') return;
     const data = document.data() || {};
     const parts = document.ref.path.split('/');
@@ -1325,9 +1333,10 @@ app.post('/api/resources/thumbnail', thumbnailPersistLimiter, async (req, res) =
 
 app.get('/api/resources/index', async (req, res) => {
   const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
+  const forceHomepageRefresh = req.query.refresh === '1' && limit <= 50;
   if (limit <= 50) {
     try {
-      if (homepageResourceIndexCache.data && Date.now() - homepageResourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
+      if (!forceHomepageRefresh && homepageResourceIndexCache.data && Date.now() - homepageResourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
         return res.json({ ...homepageResourceIndexCache.data, data: homepageResourceIndexCache.data.data.slice(0, limit) });
       }
       if (resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
@@ -1489,8 +1498,7 @@ app.post('/api/config/paystack', generalLimiter, async (req, res) => {
     catch (error) { return res.status(401).json({ success: false, error: 'Invalid token' }); }
     if (!isConfiguredAdmin(decodedToken.email)) return res.status(403).json({ success: false, error: 'Forbidden' });
     const { publicKey, secretKey } = req.body;
-    if (!publicKey && !secretKey) return res.status(400).json({ success: false, error: 'At least one key is required' });
-    const updateData = { updatedAt: new Date().toISOString() };
+    if (!publicKey && !secretKey) return res.status(400).json({ success: false, error: 'At least one key is required' });    const updateData = { updatedAt: new Date().toISOString() };
     if (publicKey) updateData.publicKey = publicKey;
     if (secretKey) updateData.secretKey = secretKey;
     await adminDb.collection('config').doc('paystack').set(updateData, { merge: true });
@@ -1538,6 +1546,309 @@ app.post('/api/notify/email', generalLimiter, async (req, res) => {
   } catch (error) {
     console.error('Email send error:', error);
     res.status(502).json({ success: false, error: 'Unable to reach Google email service' });
+  }
+});
+
+/* ============================================================
+   AUTO-FLASHCARD GENERATION SYSTEM
+   Generates AI-powered flashcards and saves them to Firestore.
+   Old flashcards (older than 7 days) are auto-deleted.
+   Call POST /api/admin/generate-flashcards with admin auth.
+   ============================================================ */
+const FLASHCARD_TOPICS = [
+  'Medical terminology prefixes and suffixes',
+  'Cardiac cycle phases and heart sounds',
+  'Cranial nerves and their functions',
+  'Acid-base balance and ABG interpretation',
+  'Drug classifications and mechanisms',
+  'Embryology stages and germ layers',
+  'Immune system cells and antibodies',
+  'Renal physiology and nephron function',
+  'Respiratory volumes and capacities',
+  'Skeletal muscle anatomy and contraction'
+];
+
+const generateFlashcardsWithAI = async (topic) => {
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${GROQ_API_KEY}`
+    },
+    body: JSON.stringify({
+      model: GROQ_MODEL,
+      messages: [
+        {
+          role: 'system',
+          content: 'You are a medical education expert creating flashcards for Ugandan medical and nursing students. Write clear Q&A pairs.'
+        },
+        {
+          role: 'user',
+          content: `Create 8 flashcards about "${topic}" for Ugandan medical and nursing students. Each flashcard needs a question/front and answer/back. Format as JSON with fields: cards (array of {front, back}).`
+        }
+      ],
+      max_tokens: 1500,
+      temperature: 0.7
+    })
+  });
+
+  const data = await response.json();
+  if (!data.choices || !data.choices.length) return null;
+
+  const aiText = data.choices[0].message.content;
+  let cardsData;
+  try {
+    cardsData = JSON.parse(aiText);
+  } catch (e) {
+    const jsonMatch = aiText.match(/```json\s*([\s\S]*?)\s*```/);
+    if (jsonMatch) {
+      cardsData = JSON.parse(jsonMatch[1]);
+    } else {
+      cardsData = { cards: aiText.split('\n').filter(l => l.trim()).map(l => ({ front: l.trim(), back: 'See notes' })) };
+    }
+  }
+
+  return cardsData.cards || cardsData;
+};
+
+const runFlashcardGeneration = async () => {
+  if (!adminDb || !GROQ_API_KEY) {
+    console.error('[FLASHCARDS] Admin DB or GROQ API key not configured');
+    return { success: false, generated: 0, deleted: 0 };
+  }
+
+  // Delete flashcards older than 7 days
+  const sevenDaysAgo = new Date();
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+
+  const oldSnapshot = await adminDb.collection('flashcards')
+    .where('createdAt', '<', sevenDaysAgo)
+    .get();
+
+  const deletePromises = oldSnapshot.docs.map(doc =>
+    adminDb.collection('flashcards').doc(doc.id).delete()
+  );
+  await Promise.all(deletePromises);
+  const deletedCount = oldSnapshot.docs.length;
+
+  // Generate new flashcards
+  const selectedTopics = FLASHCARD_TOPICS.sort(() => 0.5 - Math.random()).slice(0, 5);
+  const generatedCards = [];
+
+  for (const topic of selectedTopics) {
+    try {
+      const cards = await generateFlashcardsWithAI(topic);
+      if (!cards) continue;
+
+      for (const card of cards) {
+        const docRef = await adminDb.collection('flashcards').add({
+          front: card.front || '',
+          back: card.back || '',
+          topic: topic,
+          category: 'Medical Education',
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          source: 'ai-generated',
+          aiGenerated: true
+        });
+        generatedCards.push({ id: docRef.id, ...card });
+      }
+    } catch (err) {
+      console.error('[FLASHCARDS] Failed to generate:', topic, err);
+    }
+  }
+
+  console.log(`[FLASHCARDS] Auto-generation complete: ${generatedCards.length} generated, ${deletedCount} deleted`);
+  return { success: true, generated: generatedCards.length, deleted: deletedCount };
+};
+
+/* ============================================================
+   AUTO-QUIZ GENERATION SYSTEM
+   Generates AI-powered quiz questions and saves them to Firestore.
+   Old quizzes (older than 7 days) are auto-deleted.
+   Call POST /api/admin/generate-quizzes with admin auth.
+   ============================================================ */
+const QUIZ_TOPICS = [
+  'Cardiovascular system anatomy and physiology',
+  'Respiratory system diseases and management',
+  'Pharmacology: antibiotics and antivirals',
+  'Pediatrics: growth and development milestones',
+  'Obstetrics and gynecology basics',
+  'Surgery: wound healing and suturing',
+  'Pathology: inflammation and neoplasia',
+  'Pharmacology: cardiovascular drugs',
+  'Neurology: stroke and seizure management',
+  'Endocrinology: thyroid and adrenal disorders'
+];
+
+const generateQuizWithAI = async (topic) => {
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${GROQ_API_KEY}`
+    },
+    body: JSON.stringify({
+      model: GROQ_MODEL,
+      messages: [
+        {
+          role: 'system',
+          content: 'You are a medical education expert creating quiz questions for Ugandan medical and nursing students.'
+        },
+        {
+          role: 'user',
+          content: `Create 10 multiple-choice quiz questions about "${topic}" for Ugandan medical and nursing students. Each question needs: question text, 4 options (A-D), correct answer letter (0-3), and category. Format as JSON with fields: title, questions (array of {question, options: [4 strings], answerIndex: 0-3, category}).`
+        }
+      ],
+      max_tokens: 2000,
+      temperature: 0.7
+    })
+  });
+
+  const data = await response.json();
+  if (!data.choices || !data.choices.length) return null;
+
+  const aiText = data.choices[0].message.content;
+  let quizData;
+  try {
+    quizData = JSON.parse(aiText);
+  } catch (e) {
+    const jsonMatch = aiText.match(/```json\s*([\s\S]*?)\s*```/);
+    if (jsonMatch) {
+      quizData = JSON.parse(jsonMatch[1]);
+    } else {
+      quizData = { title: topic, questions: [] };
+    }
+  }
+
+  return quizData;
+};
+
+const runQuizGeneration = async () => {
+  if (!adminDb || !GROQ_API_KEY) {
+    console.error('[QUIZZES] Admin DB or GROQ API key not configured');
+    return { success: false, generated: 0, deleted: 0 };
+  }
+
+  // Delete quizzes older than 7 days
+  const sevenDaysAgo = new Date();
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+
+  const oldSnapshot = await adminDb.collection('quizzes')
+    .where('createdAt', '<', sevenDaysAgo)
+    .get();
+
+  const deletePromises = oldSnapshot.docs.map(doc =>
+    adminDb.collection('quizzes').doc(doc.id).delete()
+  );
+  await Promise.all(deletePromises);
+  const deletedCount = oldSnapshot.docs.length;
+
+  // Generate new quizzes
+  const selectedTopics = QUIZ_TOPICS.sort(() => 0.5 - Math.random()).slice(0, 5);
+  const generatedQuizzes = [];
+
+  for (const topic of selectedTopics) {
+    try {
+      const quizData = await generateQuizWithAI(topic);
+      if (!quizData) continue;
+
+      const quizDoc = {
+        title: quizData.title || topic,
+        questions: quizData.questions || [],
+        category: 'Medical Education',
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        source: 'ai-generated',
+        aiGenerated: true
+      };
+
+      const docRef = await adminDb.collection('quizzes').add(quizDoc);
+      generatedQuizzes.push({ id: docRef.id, ...quizDoc });
+    } catch (err) {
+      console.error('[QUIZZES] Failed to generate:', topic, err);
+    }
+  }
+
+  console.log(`[QUIZZES] Auto-generation complete: ${generatedQuizzes.length} generated, ${deletedCount} deleted`);
+  return { success: true, generated: generatedQuizzes.length, deleted: deletedCount };
+};
+
+// Weekly timers for flashcards and quizzes (run every 7 days)
+const WEEKLY_MS = 7 * 24 * 60 * 60 * 1000;
+setInterval(runFlashcardGeneration, WEEKLY_MS);
+setInterval(runQuizGeneration, WEEKLY_MS);
+console.log('[FLASHCARDS/QUIZZES] Weekly generation timers started');
+
+app.post('/api/admin/generate-flashcards', generalLimiter, async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb) {
+      return res.status(503).json({ success: false, error: 'Admin SDK not configured' });
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      return res.status(401).json({ success: false, error: 'Missing authorization token' });
+    }
+
+    let decodedToken;
+    try {
+      decodedToken = await adminAuth.verifyIdToken(token);
+    } catch (error) {
+      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    }
+
+    const email = (decodedToken.email || '').trim().toLowerCase();
+    if (email !== ADMIN_EMAIL.toLowerCase()) {
+      return res.status(403).json({ success: false, error: 'Admin access required' });
+    }
+
+    if (!GROQ_API_KEY) {
+      return res.status(503).json({ success: false, error: 'AI service is not configured' });
+    }
+
+    const result = await runFlashcardGeneration();
+    res.json(result);
+  } catch (error) {
+    console.error('[FLASHCARDS-GEN] Error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post('/api/admin/generate-quizzes', generalLimiter, async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb) {
+      return res.status(503).json({ success: false, error: 'Admin SDK not configured' });
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      return res.status(401).json({ success: false, error: 'Missing authorization token' });
+    }
+
+    let decodedToken;
+    try {
+      decodedToken = await adminAuth.verifyIdToken(token);
+    } catch (error) {
+      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    }
+
+    const email = (decodedToken.email || '').trim().toLowerCase();
+    if (email !== ADMIN_EMAIL.toLowerCase()) {
+      return res.status(403).json({ success: false, error: 'Admin access required' });
+    }
+
+    if (!GROQ_API_KEY) {
+      return res.status(503).json({ success: false, error: 'AI service is not configured' });
+    }
+
+    const result = await runQuizGeneration();
+    res.json(result);
+  } catch (error) {
+    console.error('[QUIZZES-GEN] Error:', error);
+    res.status(500).json({ success: false, error: error.message });
   }
 });
 
@@ -1686,8 +1997,7 @@ const runArticleGeneration = async () => {
 
       const docRef = await adminDb.collection('articles').add(articleDoc);
       generatedArticles.push({ id: docRef.id, ...articleDoc });
-    } catch (err) {
-      console.error('[ARTICLES] Failed to generate article:', topic, err);
+    } catch (err) {      console.error('[ARTICLES] Failed to generate article:', topic, err);
     }
   }
 
@@ -1696,8 +2006,8 @@ const runArticleGeneration = async () => {
 };
 
 // Weekly auto-generation timer (runs every 7 days)
-const WEEKLY_MS = 7 * 24 * 60 * 60 * 1000;
-setInterval(runArticleGeneration, WEEKLY_MS);
+const ARTICLE_GENERATION_WEEKLY_MS = 7 * 24 * 60 * 60 * 1000;
+setInterval(runArticleGeneration, ARTICLE_GENERATION_WEEKLY_MS);
 console.log('[ARTICLES] Weekly article generation timer started');
 
 app.post('/api/admin/generate-articles', generalLimiter, async (req, res) => {
@@ -1746,6 +2056,97 @@ const escapeXml = (value) => String(value || '')
   .replace(/"/g, '&quot;')
   .replace(/'/g, '&apos;');
 
+/* ============================================================
+   AUTO THUMBNAIL SEEDING
+   Generates SVG thumbnails for documents missing one and saves
+   them to Firestore as data URIs (no external upload needed).
+   Call POST /api/admin/generate-thumbnails with admin auth.
+   ============================================================ */
+const makeSvgThumbnail = (title, courseId) => {
+  const safeTitle = (title || 'Document').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const courseLabel = (courseId || 'Study Material').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const colors = ['#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#ec4899', '#6366f1'];
+  const color = colors[courseId ? courseId.charCodeAt(0) % colors.length : 0];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
+    <rect width="400" height="300" fill="${color}"/>
+    <rect x="20" y="20" width="360" height="260" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="2" rx="12" ry="12"/>
+    <text x="200" y="140" font-family="Arial, sans-serif" font-size="24" font-weight="bold" fill="white" text-anchor="middle">${safeTitle}</text>
+    <text x="200" y="180" font-family="Arial, sans-serif" font-size="14" fill="rgba(255,255,255,0.8)" text-anchor="middle">${courseLabel}</text>
+    <text x="200" y="210" font-family="Arial, sans-serif" font-size="12" fill="rgba(255,255,255,0.6)" text-anchor="middle">MediDocs Uganda</text>
+  </svg>`;
+};
+
+app.post('/api/admin/generate-thumbnails', generalLimiter, async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb) {
+      return res.status(503).json({ success: false, error: 'Admin SDK not configured' });
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      return res.status(401).json({ success: false, error: 'Missing authorization token' });
+    }
+
+    let decodedToken;
+    try {
+      decodedToken = await adminAuth.verifyIdToken(token);
+    } catch (error) {
+      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    }
+
+    const email = (decodedToken.email || '').trim().toLowerCase();
+    if (email !== ADMIN_EMAIL.toLowerCase()) {
+      return res.status(403).json({ success: false, error: 'Admin access required' });
+    }
+
+    // Find documents without a thumbnailUrl
+    const docsSnapshot = await adminDb.collectionGroup('documents').get();
+    const docsWithoutThumbnail = docsSnapshot.docs.filter(doc => {
+      const data = doc.data();
+      return !data.thumbnailUrl && data.fileUrl;
+    });
+
+    let processed = 0;
+    let failed = 0;
+    const errors = [];
+
+    for (const doc of docsWithoutThumbnail) {
+      try {
+        const data = doc.data();
+        const svg = makeSvgThumbnail(data.title, data.courseId);
+        const dataUri = 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
+
+        const docRef = adminDb.collection('RESOURCES_STUDYPEDIA')
+          .doc(data.courseId)
+          .collection('semesters')
+          .doc(data.semesterId)
+          .collection('courseunits')
+          .doc(data.unitId)
+          .collection('documents')
+          .doc(doc.id);
+
+        await docRef.update({ thumbnailUrl: dataUri });
+        processed++;
+      } catch (err) {
+        failed++;
+        errors.push({ docId: doc.id, error: err?.message || String(err) });
+      }
+    }
+
+    res.json({
+      success: true,
+      processed,
+      failed,
+      total: docsWithoutThumbnail.length,
+      errors: errors.slice(0, 10)
+    });
+  } catch (error) {
+    console.error('[THUMBNAIL SEED] Error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 const generateSitemapXml = async () => {
   const now = new Date().toISOString();
   const base = 'https://medidocs.onrender.com';
@@ -1789,38 +2190,51 @@ const generateSitemapXml = async () => {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"\n        xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9\n        http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">\n${lines.join('\n')}\n</urlset>\n`;
 };
 
-app.post('/api/admin/seed-thumbnails', async (req, res) => {
-  // Admin authorization
+const thumbnailSeedConfigRef = () => adminDb.collection('config').doc('thumbnail_seed');
+let thumbnailSeedRunning = false;
+
+const verifyThumbnailSeedAdmin = async (req, res) => {
   if (!adminAuth || !adminDb) {
-    return res.status(503).json({ success: false, error: 'Firebase Admin not configured' });
+    res.status(503).json({ success: false, error: 'Firebase Admin not configured' });
+    return false;
   }
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!token) return res.status(401).json({ success: false, error: 'Missing authorization token' });
-  let decodedToken;
-  try { decodedToken = await adminAuth.verifyIdToken(token); }
-  catch (error) { return res.status(401).json({ success: false, error: 'Invalid authentication token' }); }
-  const email = (decodedToken.email || '').trim().toLowerCase();
-  if (!isConfiguredAdmin(email)) return res.status(403).json({ success: false, error: 'Admin access required' });
-
-  // Check if seeding already completed (self-deactivates after one run)
-  const seedConfigRef = adminDb.collection('config').doc('thumbnail_seed');
-  const seedConfigSnap = await seedConfigRef.get();
-  if (seedConfigSnap.exists && seedConfigSnap.data().completed) {
-    return res.json({
-      success: true,
-      skipped: true,
-      reason: 'Thumbnail seeding already completed',
-      ...seedConfigSnap.data(),
-    });
+  if (!token) {
+    res.status(401).json({ success: false, error: 'Missing authorization token' });
+    return false;
   }
+  let decodedToken;
+  try {
+    decodedToken = await adminAuth.verifyIdToken(token);
+  } catch (error) {
+    res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    return false;
+  }
+  const email = (decodedToken.email || '').trim().toLowerCase();
+  if (!isConfiguredAdmin(email)) {
+    res.status(403).json({ success: false, error: 'Admin access required' });
+    return false;
+  }
+  return true;
+};
 
+const getThumbnailSeedStatus = async () => {
+  const snapshot = await thumbnailSeedConfigRef().get();
+  return snapshot.exists ? snapshot.data() : { status: 'idle', completed: false };
+};
+
+const runThumbnailSeedJob = async () => {
+  if (thumbnailSeedRunning || !adminDb) return;
+  thumbnailSeedRunning = true;
+  const seedConfigRef = thumbnailSeedConfigRef();
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME || process.env.REACT_APP_CLOUDINARY_CLOUD_NAME || 'nasvtpxr';
   const uploadPreset = process.env.CLOUDINARY_UPLOAD_PRESET || process.env.REACT_APP_CLOUDINARY_UPLOAD_PRESET || 'medidocs_profile_photos';
-
-  if (!cloudName || !uploadPreset) {
-    return res.status(503).json({ success: false, error: 'Cloudinary not configured' });
-  }
+  let processed = 0;
+  let skipped = 0;
+  let failed = 0;
+  let total = 0;
+  const errors = [];
 
   const COURSE_COLORS = {
     medicine: ['#10b981', '#0d9488'],
@@ -1829,62 +2243,46 @@ app.post('/api/admin/seed-thumbnails', async (req, res) => {
     'medical-lab': ['#8b5cf6', '#a855f7'],
     pharmacy: ['#f59e0b', '#fb923c'],
   };
-
-  const TAILWIND_COLORS = {
-    emerald: '#10b981', teal: '#0d9488', blue: '#3b82f6', indigo: '#4f46e5',
-    purple: '#a855f7', pink: '#ec4899', violet: '#8b5cf6', amber: '#f59e0b',
-    orange: '#fb923c', rose: '#f43f5e', slate: '#64748b',
-  };
-
-  const getCourseColors = (courseId) => {
-    const key = (courseId || '').toLowerCase();
-    const colors = COURSE_COLORS[key] || ['#64748b', '#475569'];
-    return colors;
-  };
+  const getCourseColors = (courseId) => COURSE_COLORS[(courseId || '').toLowerCase()] || ['#64748b', '#475569'];
 
   const generateSvgThumbnail = (title, courseId, fileType) => {
-    const [c1, c2] = getCourseColors(courseId);
-    const typeLetter = fileType === 'pdf' ? 'PDF' : fileType === 'doc' || fileType === 'docx' ? 'DOC' : 'IMG';
-    const safeTitle = (title || 'Document').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const words = safeTitle.split(' ');
-    let line = '';
+    const colors = getCourseColors(courseId);
+    const typeLetter = fileType === 'pdf' ? 'PDF' : (fileType === 'doc' || fileType === 'docx' ? 'DOC' : 'IMG');
+    const safeTitle = (title || 'Document').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
     const lines = [];
-    const maxWidth = 160;
-    for (const word of words) {
+    let line = '';
+    for (const word of safeTitle.split(/\s+/)) {
       const testLine = line ? line + ' ' + word : word;
-      if (testLine.length > 22 && line !== '') {
-        lines.push(line);
-        line = word;
-      } else {
-        line = testLine;
-      }
+      if (testLine.length > 22 && line) { lines.push(line); line = word; } else { line = testLine; }
     }
-    lines.push(line);
-    const lineHeight = 16;
-    const startY = 130 - ((lines.length - 1) * lineHeight / 2);
+    if (line) lines.push(line);
+    const startY = 130 - ((lines.length - 1) * 16 / 2);
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">' +
+      '<defs><linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" style="stop-color:' + colors[0] + ';stop-opacity:1"/><stop offset="100%" style="stop-color:' + colors[1] + ';stop-opacity:1"/></linearGradient></defs>' +
+      '<rect width="400" height="400" fill="url(#grad)"/><rect x="8" y="8" width="384" height="384" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="2" rx="24" ry="24"/>' +
+      '<text x="200" y="150" font-family="Arial,sans-serif" font-size="56" font-weight="bold" fill="white" text-anchor="middle" opacity="0.9">' + typeLetter + '</text>' +
+      lines.map((lineText, i) => '<text x="200" y="' + (startY + i * 16) + '" font-family="Arial,sans-serif" font-size="16" fill="white" text-anchor="middle" opacity="0.95">' + lineText + '</text>').join('') +
+      '<text x="200" y="380" font-family="Arial,sans-serif" font-size="12" fill="rgba(255,255,255,0.6)" text-anchor="middle">MediDocs Uganda</text></svg>';
+  };
 
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">
-      <defs>
-        <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" style="stop-color:${c1};stop-opacity:1" />
-          <stop offset="100%" style="stop-color:${c2};stop-opacity:1" />
-        </linearGradient>
-      </defs>
-      <rect width="400" height="400" fill="url(#grad)" />
-      <rect x="8" y="8" width="384" height="384" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="2" rx="24" ry="24" />
-      <text x="200" y="150" font-family="Arial, sans-serif" font-size="56" font-weight="bold" fill="white" text-anchor="middle" opacity="0.9">${typeLetter}</text>
-      ${lines.map((l, i) => `<text x="200" y="${startY + i * lineHeight}" font-family="Arial, sans-serif" font-size="16" fill="white" text-anchor="middle" opacity="0.95">${l}</text>`).join('')}
-      <text x="200" y="380" font-family="Arial, sans-serif" font-size="12" fill="rgba(255,255,255,0.6)" text-anchor="middle">MediDocs Uganda</text>
-    </svg>`;
-    return svg;
+  const persistProgress = async (status, extra = {}) => {
+    await seedConfigRef.set({
+      status, completed: status === 'completed', processed, skipped, failed, total,
+      errors: errors.slice(-20),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      ...extra,
+    }, { merge: true });
   };
 
   try {
+    if (!cloudName || !uploadPreset) throw new Error('Cloudinary not configured');
+    await persistProgress('running', { startedAt: admin.firestore.FieldValue.serverTimestamp(), lastError: null });
+
+    // Work happens after the HTTP response; existing thumbnailUrl values make
+    // retries resumable by skipping documents already successfully processed.
     const documentsSnapshot = await adminDb.collectionGroup('documents').get();
-    let processed = 0;
-    let skipped = 0;
-    let failed = 0;
-    const errors = [];
+    total = documentsSnapshot.size;
+    await persistProgress('running');
 
     // Limit batch size to avoid Render request timeouts (502) from long-running sequential uploads
     const BATCH_LIMIT = 30;
@@ -1893,64 +2291,34 @@ app.post('/api/admin/seed-thumbnails', async (req, res) => {
 
     for (const doc of docsToProcess) {
       const data = doc.data();
-      if (data.thumbnailUrl) {
-        skipped++;
-        continue;
-      }
-
+      if (data.thumbnailUrl) { skipped++; continue; }
       try {
         const fileType = (data.fileType || data.filePath?.split('.').pop() || 'DOC').toLowerCase();
-        const svg = generateSvgThumbnail(data.title, data.courseId, fileType);
-        const svgBuffer = Buffer.from(svg, 'utf8');
-        const base64Svg = svgBuffer.toString('base64');
-        const dataUri = `data:image/svg+xml;base64,${base64Svg}`;
-
+        const dataUri = 'data:image/svg+xml;base64,' + Buffer.from(generateSvgThumbnail(data.title, data.courseId, fileType), 'utf8').toString('base64');
         const formData = new FormData();
         formData.append('file', dataUri);
         formData.append('upload_preset', uploadPreset);
         formData.append('folder', 'thumbnails');
-
-        // 30s timeout so a slow/unreachable Cloudinary doesn't hang the request and cause a 502
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 30000);
-
-        const uploadResponse = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-          method: 'POST',
-          body: formData,
-          signal: controller.signal,
+        // 20s timeout so a slow/unreachable Cloudinary doesn't hang the request and cause a 502
+        const uploadResponse = await fetch('https://api.cloudinary.com/v1_1/' + cloudName + '/image/upload', {
+          method: 'POST', body: formData, signal: AbortSignal.timeout(20000),
         });
-
-        clearTimeout(timeoutId);
-
         const uploadResult = await uploadResponse.json();
-
         if (!uploadResponse.ok || !uploadResult.secure_url) {
-          throw new Error(uploadResult.error?.message || `Cloudinary upload failed (HTTP ${uploadResponse.status})`);
+          throw new Error(uploadResult.error?.message || 'Cloudinary upload failed (HTTP ' + uploadResponse.status + ')');
         }
-
-        const docRefPath = `RESOURCES_STUDYPEDIA/${data.courseId}/semesters/${data.semesterId}/courseunits/${data.unitId}/documents/${doc.id}`;
-        await adminDb.doc(docRefPath).update({ thumbnailUrl: uploadResult.secure_url });
-
+        await doc.ref.update({ thumbnailUrl: uploadResult.secure_url });
         processed++;
-        console.log(`[SEED] Thumbnail created for ${doc.id}: ${uploadResult.secure_url}`);
+        console.log('[SEED] Thumbnail created for ' + doc.id);
       } catch (err) {
         failed++;
         errors.push({ docId: doc.id, error: err?.message || String(err) });
-        console.error(`[SEED] Failed for ${doc.id}:`, err?.message || err);
+        console.error('[SEED] Failed for ' + doc.id + ':', err?.message || err);
       }
+      if ((processed + skipped + failed) % 5 === 0) await persistProgress('running');
     }
-
-    // Mark seeding as completed only when all documents have been processed
-    if (!hasMore) {
-      await seedConfigRef.set({
-        completed: true,
-        completedAt: FieldValue.serverTimestamp(),
-        processed,
-        skipped,
-        failed,
-        total: documentsSnapshot.docs.length,
-      });
-    }
+    await persistProgress('completed', { completedAt: admin.firestore.FieldValue.serverTimestamp(), lastError: null });
+    console.log('[SEED] Thumbnail seeding complete: ' + processed + ' created, ' + skipped + ' skipped, ' + failed + ' failed');
 
     return res.json({
       success: true,
@@ -1962,8 +2330,46 @@ app.post('/api/admin/seed-thumbnails', async (req, res) => {
       errors: errors.slice(0, 10),
     });
   } catch (error) {
-    console.error('[SEED] Fatal error:', error);
-    return res.status(500).json({ success: false, error: error?.message || String(error) });
+    console.error('[SEED] Fatal error:', error?.message || error);
+    try { await persistProgress('failed', { lastError: error?.message || String(error) }); }
+    catch (persistError) { console.error('[SEED] Could not persist failure state:', persistError?.message || persistError); }
+  } finally {
+    thumbnailSeedRunning = false;
+  }
+};
+
+app.post('/api/admin/seed-thumbnails', async (req, res) => {
+  try {
+    if (!await verifyThumbnailSeedAdmin(req, res)) return;
+    const status = await getThumbnailSeedStatus();
+    if (status.completed || status.status === 'completed') {
+      return res.json({ success: true, skipped: true, reason: 'Thumbnail seeding already completed', ...status });
+    }
+    if (thumbnailSeedRunning) {
+      return res.status(202).json({ success: true, started: true, alreadyRunning: true, status: 'running', ...status });
+    }
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME || process.env.REACT_APP_CLOUDINARY_CLOUD_NAME || 'nasvtpxr';
+    const uploadPreset = process.env.CLOUDINARY_UPLOAD_PRESET || process.env.REACT_APP_CLOUDINARY_UPLOAD_PRESET || 'medidocs_profile_photos';
+    if (!cloudName || !uploadPreset) return res.status(503).json({ success: false, error: 'Cloudinary not configured' });
+
+    // Reply immediately to avoid keeping a Render request open during uploads.
+    res.status(202).json({ success: true, started: true, status: 'running', message: 'Thumbnail seeding started in the background.' });
+    setImmediate(() => runThumbnailSeedJob().catch((error) => console.error('[SEED] Background job rejected:', error?.message || error)));
+  } catch (error) {
+    console.error('[SEED] Could not start thumbnail seeding:', error?.message || error);
+    if (!res.headersSent) res.status(500).json({ success: false, error: error?.message || String(error) });
+  }
+});
+
+app.get('/api/admin/seed-thumbnails/status', async (req, res) => {
+  try {
+    if (!await verifyThumbnailSeedAdmin(req, res)) return;
+    const status = await getThumbnailSeedStatus();
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ success: true, running: thumbnailSeedRunning, ...status });
+  } catch (error) {
+    console.error('[SEED] Status check failed:', error?.message || error);
+    return res.status(500).json({ success: false, error: 'Unable to retrieve thumbnail seeding status' });
   }
 });
 

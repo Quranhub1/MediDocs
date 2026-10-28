@@ -118,12 +118,22 @@ const UserSubscriptionPanel = ({ user, userProfile, onRenew }) => {
         )}
 
         <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {Object.entries(SUBSCRIPTION_PLANS).map(([key, item]) => (
-            <button key={key} onClick={() => onRenew?.(key)} className="text-left rounded-2xl border border-gray-200 dark:border-dark-border p-4 hover:border-emerald-400 hover:-translate-y-0.5 transition-all bg-gray-50/70 dark:bg-gray-800/40">
-              <p className="font-black text-gray-900 dark:text-dark-text">{item.label}</p>
-              <p className="text-sm text-gray-500 dark:text-dark-muted mt-1">UGX {item.amount.toLocaleString()} · {item.duration} days</p>
-            </button>
-          ))}
+          {Object.entries(SUBSCRIPTION_PLANS).map(([key, item]) => {
+            const isPopular = Boolean(item.popular);
+            let durationLabel = `${item.duration} days`;
+            if (item.duration === 91) durationLabel = '13 weeks';
+            if (item.duration === 180) durationLabel = '6 months';
+            if (item.duration === 365) durationLabel = '12 months';
+            return (
+              <button key={key} onClick={() => onRenew?.(key)} className={`text-left rounded-2xl p-4 hover:-translate-y-0.5 transition-all bg-gray-50/70 dark:bg-gray-800/40 ${isPopular ? 'border-2 border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20' : 'border border-gray-200 dark:border-dark-border'}`}>
+                <div className="flex items-center justify-between mb-1">
+                  <p className="font-black text-gray-900 dark:text-dark-text">{item.label}</p>
+                  {isPopular && <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-[10px] font-black text-white uppercase">Most popular</span>}
+                </div>
+                <p className="text-sm text-gray-500 dark:text-dark-muted mt-1">UGX {item.amount.toLocaleString()} · {durationLabel}</p>
+              </button>
+            );
+          })}
         </div>
 
         <div className="mt-6 border-t border-gray-200 dark:border-dark-border pt-5">
