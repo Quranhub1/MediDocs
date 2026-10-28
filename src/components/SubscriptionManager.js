@@ -286,8 +286,8 @@ const SubscriptionManager = () => {
                     </div>
                     <div className="flex flex-wrap gap-2 xl:justify-end">
                       <button disabled={!!busy[item.id]} onClick={() => renew(item, 'weekly')} className="px-3 py-2 rounded-xl bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25 text-xs font-bold disabled:opacity-50">Renew 7d</button>
-                      <button disabled={!!busy[item.id]} onClick={() => renew(item, 'monthly')} className="px-3 py-2 rounded-xl bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25 text-xs font-bold disabled:opacity-50">Renew 30d</button>
-                      <button disabled={!!busy[item.id]} onClick={() => renew(item, 'yearly')} className="px-3 py-2 rounded-xl bg-violet-500/15 text-violet-200 hover:bg-violet-500/25 text-xs font-bold disabled:opacity-50">Renew 1y</button>
+                      <button disabled={!!busy[item.id]} onClick={() => renew(item, 'monthly')} className="px-3 py-2 rounded-xl bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25 text-xs font-bold disabled:opacity-50">Renew 30 days</button>
+                      <button disabled={!!busy[item.id]} onClick={() => renew(item, 'yearly')} className="px-3 py-2 rounded-xl bg-violet-500/15 text-violet-200 hover:bg-violet-500/25 text-xs font-bold disabled:opacity-50">Renew 12 months</button>
                       <button disabled={!!busy[item.id]} onClick={() => { setEditUser(item); const date = toDate(item.subscriptionExpiry); setEditDate(date ? date.toISOString().slice(0,10) : ''); }} className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold disabled:opacity-50">Update</button>
                       <button disabled={!!busy[item.id]} onClick={() => toggleBan(item)} className={`px-3 py-2 rounded-xl text-xs font-bold disabled:opacity-50 ${item.banned ? 'bg-emerald-500/15 text-emerald-200' : 'bg-rose-500/15 text-rose-200'}`}>{item.banned ? 'Unban' : 'Ban'}</button>
                     </div>
