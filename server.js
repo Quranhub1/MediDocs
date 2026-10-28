@@ -2056,6 +2056,97 @@ const escapeXml = (value) => String(value || '')
   .replace(/"/g, '&quot;')
   .replace(/'/g, '&apos;');
 
+/* ============================================================
+   AUTO THUMBNAIL SEEDING
+   Generates SVG thumbnails for documents missing one and saves
+   them to Firestore as data URIs (no external upload needed).
+   Call POST /api/admin/generate-thumbnails with admin auth.
+   ============================================================ */
+const makeSvgThumbnail = (title, courseId) => {
+  const safeTitle = (title || 'Document').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const courseLabel = (courseId || 'Study Material').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const colors = ['#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#ec4899', '#6366f1'];
+  const color = colors[courseId ? courseId.charCodeAt(0) % colors.length : 0];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
+    <rect width="400" height="300" fill="${color}"/>
+    <rect x="20" y="20" width="360" height="260" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="2" rx="12" ry="12"/>
+    <text x="200" y="140" font-family="Arial, sans-serif" font-size="24" font-weight="bold" fill="white" text-anchor="middle">${safeTitle}</text>
+    <text x="200" y="180" font-family="Arial, sans-serif" font-size="14" fill="rgba(255,255,255,0.8)" text-anchor="middle">${courseLabel}</text>
+    <text x="200" y="210" font-family="Arial, sans-serif" font-size="12" fill="rgba(255,255,255,0.6)" text-anchor="middle">MediDocs Uganda</text>
+  </svg>`;
+};
+
+app.post('/api/admin/generate-thumbnails', generalLimiter, async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb) {
+      return res.status(503).json({ success: false, error: 'Admin SDK not configured' });
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      return res.status(401).json({ success: false, error: 'Missing authorization token' });
+    }
+
+    let decodedToken;
+    try {
+      decodedToken = await adminAuth.verifyIdToken(token);
+    } catch (error) {
+      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    }
+
+    const email = (decodedToken.email || '').trim().toLowerCase();
+    if (email !== ADMIN_EMAIL.toLowerCase()) {
+      return res.status(403).json({ success: false, error: 'Admin access required' });
+    }
+
+    // Find documents without a thumbnailUrl
+    const docsSnapshot = await adminDb.collectionGroup('documents').get();
+    const docsWithoutThumbnail = docsSnapshot.docs.filter(doc => {
+      const data = doc.data();
+      return !data.thumbnailUrl && data.fileUrl;
+    });
+
+    let processed = 0;
+    let failed = 0;
+    const errors = [];
+
+    for (const doc of docsWithoutThumbnail) {
+      try {
+        const data = doc.data();
+        const svg = makeSvgThumbnail(data.title, data.courseId);
+        const dataUri = 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
+
+        const docRef = adminDb.collection('RESOURCES_STUDYPEDIA')
+          .doc(data.courseId)
+          .collection('semesters')
+          .doc(data.semesterId)
+          .collection('courseunits')
+          .doc(data.unitId)
+          .collection('documents')
+          .doc(doc.id);
+
+        await docRef.update({ thumbnailUrl: dataUri });
+        processed++;
+      } catch (err) {
+        failed++;
+        errors.push({ docId: doc.id, error: err?.message || String(err) });
+      }
+    }
+
+    res.json({
+      success: true,
+      processed,
+      failed,
+      total: docsWithoutThumbnail.length,
+      errors: errors.slice(0, 10)
+    });
+  } catch (error) {
+    console.error('[THUMBNAIL SEED] Error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 const generateSitemapXml = async () => {
   const now = new Date().toISOString();
   const base = 'https://medidocs.onrender.com';
