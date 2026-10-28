@@ -77,13 +77,12 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
     setLoading(true);
     setLoadError(null);
 
-    // Reload the public resource index when the user retries the featured carousel.
-    // Homepage document metadata is public so visitors can discover resources
-    // and see the public student/resource counters before logging in.
-    void fetchLatestDocuments(10).then((result) => {
+    // Explicit retries bypass browser/server homepage caches where safe.
+    void fetchLatestDocuments(10, resourceRefreshKey > 0).then((result) => {
       if (!mounted) return;
       if (!result?.success) {
-        setLatestDocuments([]);
+        console.error('[RESOURCES] Latest documents could not be loaded:', result?.error || 'Unknown resource index error');
+        setLoadError(result?.error || 'Latest documents are temporarily unavailable');
         setLoading(false);
         return;
       }
@@ -94,26 +93,22 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
     }).catch((error) => {
       if (!mounted) return;
       console.error('[RESOURCES] Lightweight index failed:', error);
-      setLatestDocuments([]);
+      setLoadError(error?.message || 'Latest documents are temporarily unavailable');
       setLoading(false);
-      // A failed public preview index should not prevent the rest of the
-      // homepage and public statistics from rendering.
-      setLoadError(null);
     });
-
-    // Course hierarchy listeners are available to all visitors so public
-    // browsing works without logging in. Only opening/downloading is gated.
-    let unsubscribeCourses = () => {};
-    unsubscribeCourses = subscribeToCourses((nextCourses) => {
-      if (!mounted) return;
-      setCourses(nextCourses || []);
-    }, (error) => console.error('[REALTIME] MainContent courses:', error));
 
     return () => {
       mounted = false;
-      unsubscribeCourses();
     };
   }, [resourceRefreshKey]);
+
+  useEffect(() => {
+    // Keep the course listener stable; retrying latest documents should not
+    // create extra Firestore listeners or reads.
+    return subscribeToCourses((nextCourses) => {
+      setCourses(nextCourses || []);
+    }, (error) => console.error('[REALTIME] MainContent courses:', error));
+  }, []);
 
   useEffect(() => {
     // Preserve the selected hierarchy across browser reloads. The previous
