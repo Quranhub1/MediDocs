@@ -131,6 +131,15 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [storageMessage, setStorageMessage] = useState('');
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState(false);
+  const [articleLoading, setArticleLoading] = useState(false);
+  const [articleResult, setArticleResult] = useState(null);
+  const [articleError, setArticleError] = useState(null);
+  const [flashcardLoading, setFlashcardLoading] = useState(false);
+  const [flashcardResult, setFlashcardResult] = useState(null);
+  const [flashcardError, setFlashcardError] = useState(null);
+  const [quizLoading, setQuizLoading] = useState(false);
+  const [quizResult, setQuizResult] = useState(null);
+  const [quizError, setQuizError] = useState(null);
 
   const ADMIN_EMAIL = 'kaigwaakram123@gmail.com';
   const ADMIN_PHONE = '256749846848';
@@ -352,6 +361,124 @@ const AdminDashboard = ({ user, onViewChange }) => {
       setConfigMessage('Error saving configuration');
     }
     setSavingConfig(false);
+  };
+
+  const seedArticles = async () => {
+    if (!user) {
+      setArticleError('You must be signed in to generate articles.');
+      return;
+    }
+    try {
+      setArticleLoading(true);
+      setArticleResult(null);
+      setArticleError(null);
+
+      const token = await user.getIdToken();
+      const response = await fetch('/api/admin/generate-articles', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setArticleError(data.error || `Request failed with status ${response.status}`);
+        return;
+      }
+
+      setArticleResult({
+        message: data.success ? `Articles generated! ${data.generated} created, ${data.deleted} old articles removed.` : data.error || 'Article generation failed.',
+        generated: data.generated || 0,
+        deleted: data.deleted || 0,
+        total: data.total || 0,
+        articles: data.articles,
+      });
+    } catch (error) {
+      setArticleError(error?.message || 'Article generation failed.');
+    } finally {
+      setArticleLoading(false);
+    }
+  };
+
+  const seedFlashcards = async () => {
+    if (!user) {
+      setFlashcardError('You must be signed in to generate flashcards.');
+      return;
+    }
+    try {
+      setFlashcardLoading(true);
+      setFlashcardResult(null);
+      setFlashcardError(null);
+
+      const token = await user.getIdToken();
+      const response = await fetch('/api/admin/generate-flashcards', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setFlashcardError(data.error || `Request failed with status ${response.status}`);
+        return;
+      }
+
+      setFlashcardResult({
+        message: data.success ? `Flashcards generated! ${data.generated} created, ${data.deleted} old cards removed.` : data.error || 'Flashcard generation failed.',
+        generated: data.generated || 0,
+        deleted: data.deleted || 0,
+        total: data.total || 0,
+      });
+    } catch (error) {
+      setFlashcardError(error?.message || 'Flashcard generation failed.');
+    } finally {
+      setFlashcardLoading(false);
+    }
+  };
+
+  const seedQuizzes = async () => {
+    if (!user) {
+      setQuizError('You must be signed in to generate quizzes.');
+      return;
+    }
+    try {
+      setQuizLoading(true);
+      setQuizResult(null);
+      setQuizError(null);
+
+      const token = await user.getIdToken();
+      const response = await fetch('/api/admin/generate-quizzes', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setQuizError(data.error || `Request failed with status ${response.status}`);
+        return;
+      }
+
+      setQuizResult({
+        message: data.success ? `Quizzes generated! ${data.generated} created, ${data.deleted} old quizzes removed.` : data.error || 'Quiz generation failed.',
+        generated: data.generated || 0,
+        deleted: data.deleted || 0,
+        total: data.total || 0,
+      });
+    } catch (error) {
+      setQuizError(error?.message || 'Quiz generation failed.');
+    } finally {
+      setQuizLoading(false);
+    }
   };
 
   const handleAddCourse = async (e) => {
@@ -1108,10 +1235,140 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           <p className="text-sm text-gray-500">Approve subscription payments</p>
                         </div>
                       </button>
+                      <button
+                        onClick={seedArticles}
+                        disabled={articleLoading}
+                        className={`w-full flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-100 hover:border-emerald-300 hover:shadow-sm transition-all text-left ${articleLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      >
+                        <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
+                          <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                          </svg>
+                        </div>
+                        <div>
+                          <p className="font-medium text-gray-900">
+                            {articleLoading ? 'Generating Articles...' : 'Generate Articles'}
+                          </p>
+                          <p className="text-sm text-gray-500">
+                            {articleLoading ? 'AI is writing new medical articles...' : 'AI-generated articles for students'}
+                          </p>
+                        </div>
+                      </button>
+                      <button
+                        onClick={seedFlashcards}
+                        disabled={flashcardLoading}
+                        className={`w-full flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-100 hover:border-emerald-300 hover:shadow-sm transition-all text-left ${flashcardLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      >
+                        <div className="w-10 h-10 bg-purple-100 rounded-lg flex items-center justify-center">
+                          <svg className="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 10v6m0 0v-3m0-3h6m-3 0h-3m-7-3a4 4 0 11-8 0 4 4 0 018 0zM9 12a3 3 0 11-6 0 3 3 0 016 0zM8 14a3 3 0 11-6 0 3 3 0 016 0zM7 11v-4a4 4 0 014-4h2a4 4 0 014 4v4m-5.837 0a4 4 0 11-7.828 0A4 4 0 0117.828 7A4 4 0 0117 11zM5.837 11a4 4 0 11-7.828 0A4 4 0 015.837 11zM10 11a3 3 0 10-6 0 3 3 0 006 0zM13 11a3 3 0 11-6 0 3 3 0 016 0zM15 11a3 3 0 10-6 0 3 3 0 006 0zM15 7h2v2h-2zM10 13a3 3 0 10-6 0 3 3 0 006 0z"></path>
+                          </svg>
+                        </div>
+                        <div>
+                          <p className="font-medium text-gray-900">
+                            {flashcardLoading ? 'Generating Flashcards...' : 'Generate Flashcards'}
+                          </p>
+                          <p className="text-sm text-gray-500">
+                            {flashcardLoading ? 'AI is writing flashcards...' : 'AI-generated flashcards for students'}
+                          </p>
+                        </div>
+                      </button>
+                      <button
+                        onClick={seedQuizzes}
+                        disabled={quizLoading}
+                        className={`w-full flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-100 hover:border-emerald-300 hover:shadow-sm transition-all text-left ${quizLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      >
+                        <div className="w-10 h-10 bg-orange-100 rounded-lg flex items-center justify-center">
+                          <svg className="w-5 h-5 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v1m0 0a2 2 0 104 0v-1a2 2 0 012-2h2a2 2 0 012 2v6a2 2 0 01-2 2h-2a2 2 0 01-2-2v-5a2 2 0 00-2-2H5a2 2 0 00-2 2v2a2 2 0 01-2 2z"></path>
+                          </svg>
+                        </div>
+                        <div>
+                          <p className="font-medium text-gray-900">
+                            {quizLoading ? 'Generating Quizzes...' : 'Generate Quizzes'}
+                          </p>
+                          <p className="text-sm text-gray-500">
+                            {quizLoading ? 'AI is writing quiz questions...' : 'AI-generated quizzes for students'}
+                          </p>
+                        </div>
+                      </button>
                     </div>
                   </div>
                 </div>
 
+                {articleResult || articleError && (
+                  <div className="bg-white rounded-xl shadow-md p-6 mb-6 border">
+                    {articleResult && articleResult.message && (
+                      <div className="bg-blue-50 border border-blue-100 rounded-lg p-4">
+                        <h4 className="font-semibold text-blue-900 mb-2">AI Article Generation Complete</h4>
+                        <p className="text-blue-800 text-sm mb-3">{articleResult.message}</p>
+                        <div className="flex gap-4 text-xs text-blue-700">
+                          <span>Generated: <span className="font-bold">{articleResult.generated}</span></span>
+                          <span>Deleted: <span className="font-bold">{articleResult.deleted}</span></span>
+                          <span>Total: <span className="font-bold">{articleResult.total}</span></span>
+                        </div>
+                        {articleResult.articles && articleResult.articles.length > 0 && (
+                          <div className="mt-3">
+                            <p className="text-xs font-medium text-blue-900 mb-1">New Articles:</p>
+                            <ul className="text-xs text-blue-600 list-disc list-inside space-y-1">
+                              {articleResult.articles.map((article, i) => (
+                                <li key={i || article.id}>{article.title}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {articleError && (
+                      <div className="bg-red-50 border border-red-100 rounded-lg p-4">
+                        <h4 className="font-semibold text-red-900 mb-2">Article Generation Error</h4>
+                        <p className="text-red-800 text-sm">{articleError}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {flashcardResult || flashcardError && (
+                  <div className="bg-white rounded-xl shadow-md p-6 mb-6 border">
+                    {flashcardResult && flashcardResult.message && (
+                      <div className="bg-purple-50 border border-purple-100 rounded-lg p-4">
+                        <h4 className="font-semibold text-purple-900 mb-2">AI Flashcard Generation Complete</h4>
+                        <p className="text-purple-800 text-sm mb-3">{flashcardResult.message}</p>
+                        <div className="flex gap-4 text-xs text-purple-700">
+                          <span>Generated: <span className="font-bold">{flashcardResult.generated}</span></span>
+                          <span>Deleted: <span className="font-bold">{flashcardResult.deleted}</span></span>
+                          <span>Total: <span className="font-bold">{flashcardResult.total}</span></span>
+                        </div>
+                      </div>
+                    )}
+                    {flashcardError && (
+                      <div className="bg-red-50 border border-red-100 rounded-lg p-4">
+                        <h4 className="font-semibold text-red-900 mb-2">Flashcard Generation Error</h4>
+                        <p className="text-red-800 text-sm">{flashcardError}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {quizResult || quizError && (
+                  <div className="bg-white rounded-xl shadow-md p-6 mb-6 border">
+                    {quizResult && quizResult.message && (
+                      <div className="bg-orange-50 border border-orange-100 rounded-lg p-4">
+                        <h4 className="font-semibold text-orange-900 mb-2">AI Quiz Generation Complete</h4>
+                        <p className="text-orange-800 text-sm mb-3">{quizResult.message}</p>
+                        <div className="flex gap-4 text-xs text-orange-700">
+                          <span>Generated: <span className="font-bold">{quizResult.generated}</span></span>
+                          <span>Deleted: <span className="font-bold">{quizResult.deleted}</span></span>
+                          <span>Total: <span className="font-bold">{quizResult.total}</span></span>
+                        </div>
+                      </div>
+                    )}
+                    {quizError && (
+                      <div className="bg-red-50 border border-red-100 rounded-lg p-4">
+                        <h4 className="font-semibold text-red-900 mb-2">Quiz Generation Error</h4>
+                        <p className="text-red-800 text-sm">{quizError}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="bg-gradient-to-r from-emerald-500 to-teal-600 rounded-2xl p-6 text-white">
                   <h3 className="text-lg font-semibold mb-2">Platform Health</h3>
                   <p className="text-emerald-100 mb-4">Your platform is running smoothly with {stats.totalDocuments} documents across {stats.totalCourses} courses.</p>
