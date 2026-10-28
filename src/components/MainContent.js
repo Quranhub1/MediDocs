@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import Loader from './Loader';
 import { BookOpen, Download, ArrowUpRight } from 'lucide-react';
 import LatestDocuments from './LatestDocuments';
@@ -19,9 +19,7 @@ import AdvancedSearch from './AdvancedSearch';
 import Articles from './Articles';
 import LearningHub from './LearningHub';
 import StudyGroups from './StudyGroups';
-import { useTheme } from '../context/ThemeContext';
 import { useStudy } from '../context/StudyContext';
-import { useBookmarks } from '../context/BookmarkContext';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { useViewLimit } from '../hooks/useViewLimit';
@@ -42,11 +40,10 @@ const getAnalyticsDocumentId = (doc) => {
 };
 
 const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, onContactClick, onAIChatClick, setView }) => {
-  const { theme } = useTheme();
   const { recordDocumentView, recordDocumentDownload, recordDocumentProgress } = useStudy();
   const { addToast } = useToast();
   const { isAuthenticated, isAdmin, isBanned, refreshUserProfile } = useAuth();
-  const { viewedCount, limitReached, hasViewed, recordView, isSubscriber, FREE_VIEW_LIMIT } = useViewLimit(userProfile);
+  const { limitReached, hasViewed, recordView, isSubscriber, FREE_VIEW_LIMIT } = useViewLimit(userProfile);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [selectedPaymentPlan, setSelectedPaymentPlan] = useState('monthly');
   const [courses, setCourses] = useState([]);
@@ -72,7 +69,6 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   const [showLearningHub, setShowLearningHub] = useState(false);
   const [showStudyGroups, setShowStudyGroups] = useState(false);
   const [loadError, setLoadError] = useState(null);
-  const hasLoadedResourcesRef = useRef(false);
 
   useEffect(() => {
     let mounted = true;
@@ -403,7 +399,8 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
     return (
       <div>
         <HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} onViewChange={setView} />
-        <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} />
+        <>{loadError && <div role="status" className="mx-auto my-4 max-w-5xl rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"><p>{loadError}</p><button type="button" className="mt-2 font-semibold underline" onClick={() => setResourceRefreshKey((key) => key + 1)}>Retry loading documents</button></div>}
+        <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} /></>
         <StatsSection />
         {!isAuthenticated && (
           <div className="max-w-2xl mx-auto px-4 py-8 text-center">
@@ -497,7 +494,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       content = <PrivacySection />;
       break;
     default:
-      content = <div className="space-y-0"><HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} /><StatsSection /><DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /></div>;
+      content = <div className="space-y-0"><HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} /><StatsSection />{loadError && <div role="status" className="mx-auto my-4 max-w-5xl rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"><p>{loadError}</p><button type="button" className="mt-2 font-semibold underline" onClick={() => setResourceRefreshKey((key) => key + 1)}>Retry loading documents</button></div>}<DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /></div>;
       break;
   }
 
