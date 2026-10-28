@@ -66,7 +66,7 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
       <div className="relative bg-white dark:bg-dark-card rounded-2xl shadow-2xl w-full max-w-lg mx-4 overflow-hidden max-h-[90vh] overflow-y-auto">
         <div className="bg-gradient-to-r from-emerald-500 to-teal-600 p-6">
           <div className="flex items-center justify-between">
-            <div><h3 id="payment-modal-title" className="text-2xl font-bold text-white">Choose Your Plan</h3><p className="text-emerald-100">Renew your MediDocs membership</p></div>
+            <div><h3 id="payment-modal-title" className="text-2xl font-bold text-white">Choose Your Plan</h3><p className="text-emerald-100">Choose access for 7 days, 30 days, or a full 12 months</p></div>
             <button onClick={onClose} className="text-white/80 hover:text-white transition-colors p-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-white" aria-label="Close payment dialog">✕</button>
           </div>
         </div>
@@ -93,6 +93,7 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
                   <button key={key} type="button" onClick={() => setSelectedPlanKey(key)} className={`p-3 rounded-xl border-2 text-center transition-all ${selectedPlanKey === key ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20' : 'border-gray-200 dark:border-dark-border hover:border-emerald-300'}`} aria-pressed={selectedPlanKey === key}>
                     <div className="font-bold text-emerald-700 dark:text-emerald-300">{planData.label}</div>
                     <div className="text-xs text-gray-500 dark:text-dark-muted">UGX {planData.amount.toLocaleString()}</div>
+                    <div className="text-xs text-gray-500 dark:text-dark-muted">{planData.duration === 365 ? '12 months' : `${planData.duration} days`}</div>
                   </button>
                 ))}
               </div>
