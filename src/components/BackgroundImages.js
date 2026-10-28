@@ -6,7 +6,7 @@ const BackgroundImages = () => {
   const images = [
     'https://images.unsplash.com/photo-1551434678-e076c223a692?q=80&w=1600&auto=format&fit=crop',
     'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?q=80&w=1600&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?q=80&w=1600&auto=format&fit=crop',
+    'https://images.pexels.com/photos/30902100/pexels-photo-30902100.jpeg?auto=compress&cs=tinysrgb&w=1600',
     'https://images.unsplash.com/photo-1559757175-57f0dea29e27?q=80&w=1600&auto=format&fit=crop',
     'https://images.unsplash.com/photo-1579684347692-39c2ca121871?q=80&w=1600&auto=format&fit=crop',
     'https://images.unsplash.com/photo-1576091160550-21e3d19a9a75?q=80&w=1600&auto=format&fit=crop',
