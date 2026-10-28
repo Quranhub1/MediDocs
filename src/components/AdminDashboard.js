@@ -7,8 +7,6 @@ import {
   deleteStorageFile,
   createStorageFolder,
   declinePayment,
-  updateSubscriptionExpiry,
-  getExpiringSubscriptions,
   lockExpiredSubscriptions,
   getSubscriptionCountdown,
   SUBSCRIPTION_PLANS,
@@ -128,7 +126,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
     totalSemesters: 0,
     totalUnits: 0
   });
-  const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [paystackPublicKey, setPaystackPublicKey] = useState('');
@@ -210,8 +207,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const isAdmin = user?.phone === ADMIN_PHONE ||
     (user?.email && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase());
 
-  // Admin data is live. Each listener performs one initial Firestore read and then
-  // receives only changes. No localStorage/API cache is used for dashboard data.
+  // Resource totals are cached locally so a temporary Firestore quota outage
+  // never turns known course structure into misleading zero counts.
+  const RESOURCE_COUNTS_CACHE_KEY = 'medidocs_admin_resource_counts_v1';
+
   const loadData = useCallback(async () => {
     console.info('[REALTIME] Admin dashboard refresh is listener-driven; no manual reload required.');
   }, []);
@@ -221,6 +220,17 @@ const AdminDashboard = ({ user, onViewChange }) => {
 
     setLoading(true);
     let mounted = true;
+
+    try {
+      const cachedCounts = JSON.parse(localStorage.getItem(RESOURCE_COUNTS_CACHE_KEY) || 'null');
+      if (cachedCounts && ['totalCourses', 'totalSemesters', 'totalUnits'].every((key) =>
+        Number.isFinite(cachedCounts[key]) && cachedCounts[key] >= 0
+      )) {
+        setStructureCounts(cachedCounts);
+      }
+    } catch (cacheError) {
+      console.info('[CACHE] Admin resource counts unavailable:', cacheError?.message || cacheError);
+    }
 
     // Admin resource data is served through the server-side Firebase Admin SDK.
     // This avoids client-side collection-group permission failures and removes a
@@ -240,11 +250,19 @@ const AdminDashboard = ({ user, onViewChange }) => {
           fullPath: item.fullPath || ''
         })) : [];
         setDocuments(allDocs);
-        setStructureCounts({
+        const nextStructureCounts = {
           totalCourses: Number.isFinite(Number(result.totalCourses)) ? Number(result.totalCourses) : null,
           totalSemesters: Number.isFinite(Number(result.totalSemesters)) ? Number(result.totalSemesters) : null,
           totalUnits: Number.isFinite(Number(result.totalUnits)) ? Number(result.totalUnits) : null
-        });
+        };
+        setStructureCounts(nextStructureCounts);
+        if (Object.values(nextStructureCounts).every((count) => Number.isFinite(count) && count >= 0)) {
+          try {
+            localStorage.setItem(RESOURCE_COUNTS_CACHE_KEY, JSON.stringify(nextStructureCounts));
+          } catch (cacheError) {
+            console.info('[CACHE] Could not persist admin resource counts:', cacheError?.message || cacheError);
+          }
+        }
 
         const courseMap = new Map();
         const semesterMap = new Map();
@@ -283,11 +301,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
       } catch (error) {
         if (mounted) {
           console.warn('[REALTIME] Admin resource index unavailable:', error?.message || error);
-          setDocuments([]);
-          setStructureCounts({ totalCourses: null, totalSemesters: null, totalUnits: null });
-          setCourses([]);
-          setSemesters([]);
-          setUnits([]);
+          // Keep the last successful snapshot on screen. Empty arrays here
+          // incorrectly reported 0 courses/semesters/units during quota outages.
         }
       }
     };
@@ -388,7 +403,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     setCreatingFolder(false);
   };
 
-  const loadConfig = async () => {
+  const loadConfig = useCallback(async () => {
     try {
       const token = await user.getIdToken();
       const response = await fetch('/api/config/paystack', {
@@ -401,7 +416,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
     } catch (error) {
       console.error('Error loading config:', error);
     }
-  };
+  }, [user]);
+
+  useEffect(() => {
+    if (activeTab === 'settings' && isAdmin) void loadConfig();
+  }, [activeTab, isAdmin, loadConfig]);
 
   const saveConfig = async (e) => {
     e.preventDefault();
@@ -1125,7 +1144,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                             <p className="text-sm text-gray-500">Main categories</p>
                           </div>
                         </div>
-                        <span className="text-2xl font-bold text-gray-900">{stats.totalCourses}</span>
+                        <span className="text-2xl font-bold text-gray-900">{structureCounts.totalCourses ?? (courses.length || "—")}</span>
                       </div>
                       <div className="flex items-center justify-between p-4 bg-white rounded-xl border border-gray-100">
                         <div className="flex items-center gap-3">
@@ -1139,7 +1158,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                             <p className="text-sm text-gray-500">Academic periods</p>
                           </div>
                         </div>
-                        <span className="text-2xl font-bold text-gray-900">{stats.totalSemesters}</span>
+                        <span className="text-2xl font-bold text-gray-900">{structureCounts.totalSemesters ?? (semesters.length || "—")}</span>
                       </div>
                       <div className="flex items-center justify-between p-4 bg-white rounded-xl border border-gray-100">
                         <div className="flex items-center gap-3">
@@ -1153,7 +1172,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                             <p className="text-sm text-gray-500">Subject modules</p>
                           </div>
                         </div>
-                        <span className="text-2xl font-bold text-gray-900">{stats.totalUnits}</span>
+                        <span className="text-2xl font-bold text-gray-900">{structureCounts.totalUnits ?? (units.length || "—")}</span>
                       </div>
                     </div>
                   </div>
@@ -1226,7 +1245,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                   </div>
                 </div>
 
-                {seedResult || seedError && (
+                {(seedResult || seedError) && (
                   <div className="bg-white rounded-xl shadow-md p-6 mb-6 border">
                     {seedResult && seedResult.message && (
                       <div className="bg-emerald-50 border border-emerald-100 rounded-lg p-4">
@@ -1531,6 +1550,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Or upload document</label>
                         <input ref={fileInputRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" onChange={(e) => setNewDoc({ ...newDoc, documentFile: e.target.files?.[0] || null })} className="w-full text-sm" />
+                        <label className="block mt-3 text-sm font-medium text-gray-700">Optional thumbnail image</label>
+                        <input type="file" accept="image/*" onChange={handleThumbnailChange} className="w-full text-sm mt-1" />
+                        {thumbnailPreview && <img src={thumbnailPreview} alt="Thumbnail preview" className="mt-2 h-24 w-36 rounded-lg object-cover border" />}
                         <p className="text-xs text-gray-500 mt-1">If a file is selected, it will be uploaded and its Storage URL will be saved automatically.</p>
                       </div>
                       <div>

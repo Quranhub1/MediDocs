@@ -1173,6 +1173,9 @@ async function buildResourceIndex() {
     return counts;
   }, {})).sort((a, b) => b.count - a.count);
 
+  const semesterIds = new Set(allDocuments.map(d => d.semesterId).filter(Boolean));
+  const unitIds = new Set(allDocuments.map(d => d.unitId).filter(Boolean));
+
   const data = allDocuments.map((item) => {
     const createdAtMillis = toMillis(item.createdAt);
     return {
@@ -1188,9 +1191,9 @@ async function buildResourceIndex() {
     data,
     courseCounts,
     totalDocuments: data.length,
-    totalCourses: coursesSnapshot.size,
-    totalSemesters: semestersSnapshot.size,
-    totalUnits: unitsSnapshot.size,
+    totalCourses: courseCounts.length,
+    totalSemesters: semesterIds.size,
+    totalUnits: unitIds.size,
     generatedAt: new Date().toISOString()
   };
 }
@@ -1250,17 +1253,70 @@ async function buildHomepageResourceIndex(limit = 10) {
   return { success: true, data, courseCounts, totalDocuments: null, partial: true, generatedAt: new Date().toISOString() };
 }
 
+// Aggregate counts are cached in-process to prevent every dashboard/homepage
+// request from issuing another Firestore aggregation query. Keep the last known
+// count available during quota incidents rather than returning a misleading zero.
+const RESOURCE_COUNT_CACHE_MS = 30 * 60 * 1000;
+let resourceCountCache = { value: null, cachedAt: 0 };
+
 app.get('/api/resources/count', async (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=1800');
+
+  const cachedCountIsFresh = resourceCountCache.value !== null &&
+    Date.now() - resourceCountCache.cachedAt < RESOURCE_COUNT_CACHE_MS;
+  if (cachedCountIsFresh) {
+    return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true });
+  }
+
+  // The full resource index may already have been built for the admin panel.
+  // Reuse its authoritative total when available, without an extra Firestore read.
+  if (resourceIndexCache.data &&
+      Number.isFinite(Number(resourceIndexCache.data.totalDocuments)) &&
+      Number(resourceIndexCache.data.totalDocuments) >= 0 &&
+      Date.now() - resourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
+    const totalDocuments = Number(resourceIndexCache.data.totalDocuments);
+    resourceCountCache = { value: totalDocuments, cachedAt: Date.now() };
+    return res.json({ success: true, totalDocuments, cached: true, source: 'resource-index' });
+  }
+
   try {
-    if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available', totalDocuments: 0 });
+    if (!adminDb) throw new Error('Firebase Admin is not configured');
     const snapshot = await adminDb.collectionGroup('documents').count().get();
     const totalDocuments = Number(snapshot.data().count) || 0;
-    console.info('[RESOURCES] Aggregate resource count:', totalDocuments);
+    resourceCountCache = { value: totalDocuments, cachedAt: Date.now() };
+    console.info('[RESOURCES] Aggregate resource count refreshed:', totalDocuments);
     return res.json({ success: true, totalDocuments });
   } catch (error) {
-    const quotaExceeded = error?.code === 8 || String(error?.message || '').includes('RESOURCE_EXHAUSTED') || String(error?.message || '').includes('Quota exceeded');
+    const quotaExceeded = error?.code === 8 ||
+      String(error?.message || '').includes('RESOURCE_EXHAUSTED') ||
+      String(error?.message || '').includes('Quota exceeded');
     console.error('[RESOURCES] Aggregate resource count failed:', { code: error?.code, message: error?.message });
-    return res.status(quotaExceeded ? 503 : 500).json({ success: false, quotaExceeded, totalDocuments: 0, error: quotaExceeded ? 'Firestore quota temporarily exceeded' : 'Resource count unavailable' });
+
+    // Serve stale data on quota/network outages if a previous count exists.
+    if (resourceCountCache.value !== null) {
+      return res.json({
+        success: true,
+        totalDocuments: resourceCountCache.value,
+        cached: true,
+        stale: true,
+        quotaExceeded
+      });
+    }
+
+    // If no count has been cached yet, an already loaded resource index is still
+    // preferable to reporting 0 when the database is temporarily unavailable.
+    const indexedCount = Number(resourceIndexCache.data?.totalDocuments);
+    if (resourceIndexCache.data?.success && Number.isFinite(indexedCount) && indexedCount >= 0) {
+      resourceCountCache = { value: indexedCount, cachedAt: Date.now() };
+      return res.json({ success: true, totalDocuments: indexedCount, cached: true, stale: true, source: 'resource-index' });
+    }
+
+    return res.status(quotaExceeded ? 503 : 503).json({
+      success: false,
+      quotaExceeded,
+      totalDocuments: null,
+      error: quotaExceeded ? 'Firestore quota temporarily exceeded; no cached count is available yet' : 'Resource count temporarily unavailable'
+    });
   }
 });
 

@@ -108,14 +108,14 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
       if (documentCount !== '0') animateStat('documents', documentCount);
       if (courseCount !== '0') animateStat('courses', courseCount);
       if (studentCount !== '0') animateStat('students', studentCount);
-      if (stats.ai.number !== '24/7') animateStat('ai', 0);
     };
 
     void loadStats();
 
     return () => {
       mounted = false;
-      Object.values(animationRefs.current).forEach((ref) => {
+      const activeAnimationRefs = animationRefs.current;
+      Object.values(activeAnimationRefs).forEach((ref) => {
         if (ref) cancelAnimationFrame(ref);
       });
     };
