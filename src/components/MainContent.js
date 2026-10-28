@@ -404,7 +404,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       <div>
         <HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} onViewChange={setView} />
         <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} />
-        <><StatsSection /><div className="space-y-0"><CourseGrid courses={courses} onBrowseClick={handleCourseClick} /></div></>
+        <StatsSection />
         {!isAuthenticated && (
           <div className="max-w-2xl mx-auto px-4 py-8 text-center">
             <p className="text-gray-600 mb-4">Browse study materials freely. Log in or create a free account to open or download documents. Premium materials require an active subscription.</p>
