@@ -15,8 +15,10 @@ import { escapeHtml } from '../utils/documentActions';
 // Subscription plans configuration
 export const SUBSCRIPTION_PLANS = {
   weekly: { amount: 5000, label: 'Weekly · 7 days', duration: 7 },
-  monthly: { amount: 10000, label: 'Monthly · 30 days', duration: 30 },
-  yearly: { amount: 50000, label: 'Annual · 12 months', duration: 365 }
+  monthly: { amount: 10000, label: 'Monthly · 30 days', duration: 30, popular: true },
+  quarterly: { amount: 25000, label: 'Quarterly · 13 weeks', duration: 91 },
+  semester: { amount: 30000, label: 'Semester · 6 months', duration: 180 },
+  yearly: { amount: 100000, label: 'Annual · 12 months', duration: 365 }
 };
 
 // Helper to convert Firestore Timestamp to Date
