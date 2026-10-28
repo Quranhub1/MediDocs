@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, getDocs, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 
 const Articles = () => {
@@ -21,46 +21,77 @@ const Articles = () => {
     // Read the collection without orderBy so legacy articles missing createdAt
     // are not silently omitted by Firestore's ordered-query semantics.
     const articlesRef = collection(db, 'articles');
-    const unsubscribe = onSnapshot(
-      articlesRef,
-      (snapshot) => {
-        const data = snapshot.docs.map((articleDoc) => ({
-          id: articleDoc.id,
-          ...articleDoc.data(),
-        }));
+    let active = true;
+    const normalizeArticles = (snapshot) => {
+      const data = snapshot.docs.map((articleDoc) => ({
+        ...articleDoc.data(),
+        id: articleDoc.id,
+      }));
 
-        const toMillis = (value) => {
-          if (!value) return 0;
-          if (typeof value.toDate === 'function') return value.toDate().getTime();
-          const date = new Date(value);
-          return Number.isNaN(date.getTime()) ? 0 : date.getTime();
-        };
+      const toMillis = (value) => {
+        if (!value) return 0;
+        if (typeof value.toDate === 'function') return value.toDate().getTime();
+        if (typeof value === 'number') return value;
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+      };
 
-        data.sort((a, b) =>
-          toMillis(b.createdAt || b.publishedAt || b.updatedAt) -
-          toMillis(a.createdAt || a.publishedAt || a.updatedAt)
-        );
+      return data.sort((a, b) =>
+        toMillis(b.createdAt || b.publishedAt || b.updatedAt) -
+        toMillis(a.createdAt || a.publishedAt || a.updatedAt)
+      );
+    };
 
-        setArticles(data);
-        setLoading(false);
-        setError(null);
-      },
-      (err) => {
-        console.error('[ARTICLES] Listener failed:', {
-          code: err?.code,
-          message: err?.message,
-          error: err,
-        });
-        setLoading(false);
-        setError(
-          err?.code === 'permission-denied'
-            ? 'The database denied access to articles. Check the deployed Firestore rules and project configuration.'
-            : 'Unable to connect to the articles collection. Please try again.'
-        );
-      }
-    );
+    const handleLoadError = (err) => {
+      console.error('[ARTICLES] Firestore read failed:', {
+        code: err?.code,
+        message: err?.message,
+        error: err,
+      });
+      if (!active) return;
+      setLoading(false);
+      setError(
+        err?.code === 'permission-denied'
+          ? 'Firestore denied access to the articles collection. Confirm that the deployed rules allow public reads and that the app uses the intended Firebase project.'
+          : err?.code === 'unavailable'
+            ? 'The articles service is temporarily unavailable. Check your connection and try again.'
+            : 'We could not retrieve articles from the database. Please try again.'
+      );
+    };
 
-    return unsubscribe;
+    let unsubscribe = () => {};
+    try {
+      unsubscribe = onSnapshot(
+        articlesRef,
+        (snapshot) => {
+          if (!active) return;
+          setArticles(normalizeArticles(snapshot));
+          setLoading(false);
+          setError(null);
+        },
+        async (listenerError) => {
+          // If the realtime listener fails, attempt a one-time read. This lets
+          // the tab still display articles when only snapshot listening fails.
+          console.warn('[ARTICLES] Realtime listener failed; trying one-time read.', listenerError);
+          try {
+            const snapshot = await getDocs(articlesRef);
+            if (!active) return;
+            setArticles(normalizeArticles(snapshot));
+            setLoading(false);
+            setError(null);
+          } catch (readError) {
+            handleLoadError(readError || listenerError);
+          }
+        }
+      );
+    } catch (err) {
+      handleLoadError(err);
+    }
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [retryCount]);
 
   if (loading) {
