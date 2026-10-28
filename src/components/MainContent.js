@@ -54,6 +54,8 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   const [resourceRefreshKey, setResourceRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [subLoading, setSubLoading] = useState(false);
+  const [subLoadError, setSubLoadError] = useState('');
+  const [semestersRetryKey, setSemestersRetryKey] = useState(0);
   const [selectedCourse, setSelectedCourse] = useState(null);
   const [selectedSemester, setSelectedSemester] = useState(null);
   const [selectedUnit, setSelectedUnit] = useState(null);
@@ -154,27 +156,50 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
     setSemesters([]);
     setCourseUnits([]);
     setDocuments([]);
+    setSubLoadError('');
     setSubLoading(true);
     setView('semesters');
   };
 
   useEffect(() => {
     if (!selectedCourse?.id) return undefined;
+    let active = true;
     setSemesters([]);
+    setSubLoadError('');
     setSubLoading(true);
+
+    // Never leave the semester screen spinning forever if Firestore does not
+    // deliver an initial snapshot (for example, due to configuration/network issues).
+    const timeoutId = window.setTimeout(() => {
+      if (!active) return;
+      setSubLoading(false);
+      setSubLoadError('Semesters are taking too long to load. Check your connection and try again.');
+    }, 12000);
+
     const unsubscribe = subscribeToSemesters(
       selectedCourse.id,
       (items) => {
+        if (!active) return;
+        window.clearTimeout(timeoutId);
         setSemesters(items);
         setSubLoading(false);
+        setSubLoadError('');
       },
       (error) => {
+        if (!active) return;
+        window.clearTimeout(timeoutId);
         console.error('[REALTIME] Semesters:', error);
         setSubLoading(false);
+        setSubLoadError('Could not load semesters. Please retry. If the problem continues, the course data service may be unavailable.');
       }
     );
-    return unsubscribe;
-  }, [selectedCourse?.id]);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, [selectedCourse?.id, semestersRetryKey]);
 
   const handleSemesterClick = (semester) => {
     setSelectedSemester(semester);
@@ -451,7 +476,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       );
       break;
     case 'semesters':
-      content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-gray-900 dark:to-gray-800 min-h-screen py-8"><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={() => { setSelectedCourse(null); setView && setView('courses'); }} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Courses</button><h2 className="text-3xl font-bold text-gray-800 dark:text-dark-text mb-6">{selectedCourse?.name || 'Select a Course'}</h2>{subLoading ? <div className="flex justify-center py-8"><Loader className="text-emerald-500" label="Loading course content" /></div> : <div className="grid grid-cols-1 gap-6">{semesters.map((semester) => <div key={semester.id} onClick={() => handleSemesterClick(semester)} className="bg-gradient-to-br from-emerald-400 to-teal-500 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl hover:scale-105 cursor-pointer transition-all duration-300 border border-emerald-300"><h3 className="text-2xl font-bold text-white">{semester.name || semester.id}</h3><p className="text-emerald-100 text-base mt-2">Click to view course units</p></div>)}{semesters.length === 0 && <p className="text-gray-500">No semesters found for this course.</p>}</div>}</div></div></div>;
+      content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-gray-900 dark:to-gray-800 min-h-screen py-8"><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={() => { setSelectedCourse(null); setView && setView('courses'); }} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Courses</button><h2 className="text-3xl font-bold text-gray-800 dark:text-dark-text mb-6">{selectedCourse?.name || 'Select a Course'}</h2>{subLoading ? <div className="flex justify-center py-8"><Loader className="text-emerald-500" label="Loading course content" /></div> : subLoadError ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-center dark:border-amber-900 dark:bg-amber-950/30"><p className="text-amber-800 dark:text-amber-200">{subLoadError}</p><button type="button" onClick={() => setSemestersRetryKey((key) => key + 1)} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700">Retry loading semesters</button></div> : <div className="grid grid-cols-1 gap-6">{semesters.map((semester) => <div key={semester.id} onClick={() => handleSemesterClick(semester)} className="bg-gradient-to-br from-emerald-400 to-teal-500 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl hover:scale-105 cursor-pointer transition-all duration-300 border border-emerald-300"><h3 className="text-2xl font-bold text-white">{semester.name || semester.id}</h3><p className="text-emerald-100 text-base mt-2">Click to view course units</p></div>)}{semesters.length === 0 && <p className="text-gray-500">No semesters found for this course.</p>}</div>}</div></div></div>;
       break;
     case 'courseunits':
       content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-gray-900 dark:to-gray-800 min-h-screen py-8"><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={goBack} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Semesters</button><h2 className="text-3xl font-bold text-gray-800 dark:text-dark-text mb-6">{selectedSemester?.name || 'Select a Semester'}</h2>{subLoading ? <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500"></div></div> : <div className="grid grid-cols-1 gap-6">{courseUnits.map((unit) => <div key={unit.id} onClick={() => handleUnitClick(unit)} className="bg-gradient-to-br from-emerald-400 to-teal-500 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl hover:scale-105 cursor-pointer transition-all duration-300 border border-emerald-300"><h3 className="text-2xl font-bold text-white">{unit.name || unit.id}</h3><p className="text-emerald-100 text-base mt-2">Click to view documents</p></div>)}{courseUnits.length === 0 && <p className="text-gray-500">No course units found for this semester.</p>}</div>}</div></div></div>;
