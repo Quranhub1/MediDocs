@@ -4,17 +4,18 @@ import DynamicImage from './DynamicImage';
 const BackgroundImages = () => {
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
-  // Keep all nine background slides; replace broken image URLs with alternatives.
+  // Keep all nine background slides. Replacements use image assets linked from
+  // live Unsplash photo pages instead of the broken photo IDs.
   const images = [
     'https://images.unsplash.com/photo-1551434678-e076c223a692?q=80&w=1600&auto=format&fit=crop',
     'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?q=80&w=1600&auto=format&fit=crop',
     'https://images.pexels.com/photos/30902100/pexels-photo-30902100.jpeg?auto=compress&cs=tinysrgb&w=1600',
-    'https://images.unsplash.com/photo-1584982751601-97dcc096659c?q=80&w=1600&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1579684385127-1ef15d508118?q=80&w=1600&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1532938911079-1b06ac7ceec7?q=80&w=1600&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1758691461973-553db5285280?auto=format&fit=crop&w=1600&q=80',
+    'https://images.unsplash.com/photo-1758691463569-66de91d76452?auto=format&fit=crop&w=1600&q=80',
+    'https://images.unsplash.com/photo-1666886573440-16ac24f89e31?auto=format&fit=crop&w=1600&q=80',
     'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?q=80&w=1600&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1584515933487-779824d29309?q=80&w=1600&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1551601651-2a8555f1a136?q=80&w=1600&auto=format&fit=crop'
+    'https://images.unsplash.com/photo-1758691462620-9018c602ed3e?auto=format&fit=crop&w=1600&q=80',
+    'https://images.unsplash.com/photo-1758691462667-f2fb90a067ff?auto=format&fit=crop&w=1600&q=80'
   ];
 
   useEffect(() => {
