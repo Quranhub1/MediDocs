@@ -116,6 +116,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [courses, setCourses] = useState([]);
   const [semesters, setSemesters] = useState([]);
   const [units, setUnits] = useState([]);
+  const [structureCounts, setStructureCounts] = useState({ totalCourses: null, totalSemesters: null, totalUnits: null });
   const [stats, setStats] = useState({
     totalDocuments: 0,
     totalUsers: 0,
@@ -238,6 +239,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
           fullPath: item.fullPath || ''
         })) : [];
         setDocuments(allDocs);
+        setStructureCounts({
+          totalCourses: Number.isFinite(Number(result.totalCourses)) ? Number(result.totalCourses) : null,
+          totalSemesters: Number.isFinite(Number(result.totalSemesters)) ? Number(result.totalSemesters) : null,
+          totalUnits: Number.isFinite(Number(result.totalUnits)) ? Number(result.totalUnits) : null
+        });
 
         const courseMap = new Map();
         const semesterMap = new Map();
@@ -277,6 +283,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         if (mounted) {
           console.warn('[REALTIME] Admin resource index unavailable:', error?.message || error);
           setDocuments([]);
+          setStructureCounts({ totalCourses: null, totalSemesters: null, totalUnits: null });
           setCourses([]);
           setSemesters([]);
           setUnits([]);
@@ -899,11 +906,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
       totalPayments: payments.length,
       latestDocuments: latestDocs,
       premiumDocuments: premiumDocs,
-      totalCourses: courses.length,
-      totalSemesters: semesters.length,
-      totalUnits: units.length
+      totalCourses: structureCounts.totalCourses ?? courses.length,
+      totalSemesters: structureCounts.totalSemesters ?? semesters.length,
+      totalUnits: structureCounts.totalUnits ?? units.length
     });
-  }, [documents, users, payments, courses, semesters, units]);
+  }, [documents, users, payments, courses, semesters, units, structureCounts]);
 
   const filteredDocuments = documents.filter(doc =>
     doc.title?.toLowerCase().includes(searchTerm.toLowerCase()) ||
