@@ -353,10 +353,9 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
     return <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-dark-bg"><div className="flex flex-col items-center gap-3"><Loader className="text-emerald-500" label="Loading MediDocs" /><p className="text-gray-500">Loading...</p></div></div>;
   }
 
-  if (loadError) {
-    return <div className="min-h-[60vh] flex items-center justify-center"><div className="text-center max-w-md mx-auto p-8"><div className="text-red-500 text-5xl mb-4">⚠️</div><h2 className="text-2xl font-bold text-gray-800 mb-4">Connection Issue</h2><p className="text-gray-600 mb-6">We couldn't load your content. This might be due to a temporary network issue.</p><button onClick={() => window.location.reload()} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600 transition-colors">Try Again</button></div></div>;
-  }
-
+  // Resource-index failures must not take the entire homepage offline. The
+  // document carousel renders from the last-known-good browser cache when quota
+  // is exhausted, while the rest of the site remains usable.
   if (view === 'home') {
     return (
       <div>
