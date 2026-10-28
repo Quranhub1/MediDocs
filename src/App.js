@@ -457,87 +457,83 @@ function AppContent() {
             userProfile={userProfile}
           />
 
-          <footer className="md-footer relative mt-8 overflow-hidden px-4 pb-24 pt-10 text-white sm:px-6 lg:pb-8">
+          <footer className="relative overflow-hidden px-4 sm:px-6 pt-12 pb-10 text-white">
             <div className="md-footer-orb md-footer-orb-one" aria-hidden="true" />
             <div className="md-footer-orb md-footer-orb-two" aria-hidden="true" />
             <div className="relative mx-auto max-w-7xl">
-              <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-[1.15fr_0.8fr_1.05fr] lg:gap-12">
-                <div className="md-footer-enter">
-                  <div className="flex items-center gap-3">
-                    <span className="md-footer-logo flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-xl font-black text-white" aria-hidden="true">M</span>
+              <div className="grid gap-6 md:grid-cols-[1fr_0.75fr_1fr] md:gap-8">
+                <div className="md-footer-col">
+                  <div className="flex items-center gap-2.5 mb-4">
+                    <span className="md-footer-logo flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xl font-black text-white" aria-hidden="true">M</span>
                     <div>
-                      <p className="text-xl font-extrabold tracking-tight text-white">MediDocs <span className="text-emerald-300">Uganda</span></p>
-                      <p className="mt-1 text-sm text-emerald-50/75">Medical learning, made easier.</p>
+                      <p className="text-lg font-extrabold tracking-tight text-white">MediDocs <span className="text-emerald-300">Uganda</span></p>
+                      <p className="mt-0.5 text-xs text-emerald-400/70 uppercase tracking-wider">Medical learning, made easier.</p>
                     </div>
                   </div>
-                  <p className="mt-5 max-w-sm text-sm leading-6 text-slate-300">A better place to learn, revise, and grow in your medical journey.</p>
-                  <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-emerald-300/20 bg-white/5 px-3 py-1.5 text-xs font-semibold text-emerald-100">
-                    <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-300" aria-hidden="true" />
-                    Built for health-science learners
-                  </div>
+                  <p className="mt-4 max-w-sm text-sm leading-6 text-slate-300">A better place to learn, revise, and grow.</p>
                 </div>
 
-                <div className="md-footer-enter md-footer-delay-one">
-                  <h2 className="mb-4 text-xs font-bold uppercase tracking-[0.2em] text-emerald-300">Explore</h2>
-                  <nav aria-label="Footer navigation" className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-                    <button onClick={() => handleViewChange('home')} className="md-footer-link text-left">Home</button>
-                    <button onClick={() => handleViewChange('courses')} className="md-footer-link text-left">Courses</button>
-                    <button onClick={() => handleViewChange('about')} className="md-footer-link text-left">About us</button>
-                    <button onClick={() => handleViewChange('contact')} className="md-footer-link text-left">Contact</button>
-                    <button onClick={() => handleViewChange('privacy')} className="md-footer-link text-left">Privacy</button>
+                <div className="md-footer-col md-footer-delay-one">
+                  <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-emerald-300">Explore</h2>
+                  <nav aria-label="Footer navigation" className="grid grid-cols-1 gap-y-2.5 text-sm">
+                    <button onClick={() => handleViewChange('home')} className="md-footer-link text-left group">Home</button>
+                    <button onClick={() => handleViewChange('courses')} className="md-footer-link text-left group">Courses</button>
+                    <button onClick={() => handleViewChange('about')} className="md-footer-link text-left group">About us</button>
+                    <button onClick={() => handleViewChange('contact')} className="md-footer-link text-left group">Contact</button>
+                    <button onClick={() => handleViewChange('privacy')} className="md-footer-link text-left group">Privacy</button>
                   </nav>
                 </div>
 
-                <div className="md-footer-enter md-footer-delay-two">
-                  <h2 className="mb-4 text-xs font-bold uppercase tracking-[0.2em] text-emerald-300">Get in touch</h2>
-                  <div className="space-y-3">
-                    <a href="mailto:kaigwaakram123@gmail.com" className="md-footer-contact group flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.045] p-3.5 transition-all duration-300 hover:border-emerald-300/50 hover:bg-emerald-400/10">
-                      <span className="md-footer-contact-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-400/15 text-emerald-300" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>
+                <div className="md-footer-col md-footer-delay-two">
+                  <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-emerald-300">Get in touch</h2>
+                  <div className="space-y-2.5">
+                    <a href="mailto:kaigwaakram123@gmail.com" className="md-footer-contact group flex items-start gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-2.5 transition-all duration-300 hover:border-emerald-400/60 hover:bg-emerald-400/10 hover:-translate-y-0.5">
+                      <span className="md-footer-contact-icon flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-400/20 text-emerald-400" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>
                       </span>
                       <span className="min-w-0">
                         <span className="block text-xs font-medium text-slate-400">Email support</span>
-                        <span className="mt-1 block break-all text-sm font-semibold text-white group-hover:text-emerald-200">kaigwaakram123@gmail.com</span>
+                        <span className="mt-0.5 block break-all text-sm font-semibold text-white group-hover:text-emerald-200">kaigwaakram123@gmail.com</span>
                       </span>
-                      <svg viewBox="0 0 24 24" className="ml-auto mt-1 h-4 w-4 shrink-0 text-slate-500 transition-transform group-hover:translate-x-1 group-hover:text-emerald-300" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                      <svg viewBox="0 0 24 24" className="ml-auto mt-0.5 h-3 w-3 shrink-0 text-slate-500 transition-transform group-hover:translate-x-1 group-hover:text-emerald-300" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
                     </a>
-                    <a href="https://wa.me/256749846848" target="_self" rel="noopener noreferrer" aria-label="Chat with MediDocs on WhatsApp" className="md-footer-contact group flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.045] p-3.5 transition-all duration-300 hover:border-green-300/50 hover:bg-green-400/10">
-                      <span className="md-footer-contact-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-green-400/15 text-green-300" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M20.5 11.8a8.4 8.4 0 0 1-12.4 7.4L3 20l.9-4.8A8.4 8.4 0 1 1 20.5 11.8Z"/><path d="M8.8 8.1c.2-.5.5-.5.8-.5h.4c.2 0 .3.1.4.4l.7 1.6c.1.2.1.4-.1.6l-.5.6c-.2.2-.2.4 0 .6.4.7 1 1.3 1.7 1.7.2.1.4.1.6-.1l.6-.7c.2-.2.4-.2.6-.1l1.5.7c.3.1.4.3.4.5 0 .4-.2 1.1-.7 1.5-.5.5-1.2.7-1.8.6-1-.2-2.2-.8-3.3-1.8-1.2-1.1-2-2.5-2.2-3.4-.2-.7 0-1.4.5-1.9.2-.2.4-.3.4-.3Z"/></svg>
+                    <a href="https://wa.me/256749846848" target="_self" rel="noopener noreferrer" aria-label="Chat with MediDocs on WhatsApp" className="md-footer-contact group flex items-start gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-2.5 transition-all duration-300 hover:border-green-400/60 hover:bg-green-400/10 hover:-translate-y-0.5">
+                      <span className="md-footer-contact-icon flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-green-400/20 text-green-400" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M20.5 11.8a8.4 8.4 0 0 1-12.4 7.4L3 20l.9-4.8A8.4 8.4 0 1 1 20.5 11.8Z"/><path d="M8.8 8.1c.2-.5.5-.5.8-.5h.4c.2 0 .3.1.4.4l.7 1.6c.1.2.1.4-.1.6l-.5.6c-.2.2-.2.4 0 .6.4.7 1 1.3 1.7 1.7.2.1.4.1.6-.1l.6-.7c.2-.2.4-.2.6-.1l1.5.7c.3.1.4.3.4.5 0 .4-.2 1.1-.7 1.5-.5.5-1.2.7-1.8.6-1-.2-2.2-.8-3.3-1.8-1.2-1.1-2-2.5-2.2-3.4-.2-.7 0-1.4.5-1.9.2-.2.4-.3.4-.3Z"/></svg>
                       </span>
                       <span className="min-w-0">
-                        <span className="block text-xs font-medium text-slate-400">WhatsApp support</span>
-                        <span className="mt-1 block text-sm font-semibold text-white group-hover:text-green-200">Chat with us · +256 749 846 848</span>
+                        <span className="block text-xs font-medium text-slate-400">WhatsApp</span>
+                        <span className="mt-0.5 block text-sm font-semibold text-white group-hover:text-green-200">Chat with us</span>
                       </span>
-                      <svg viewBox="0 0 24 24" className="ml-auto mt-1 h-4 w-4 shrink-0 text-slate-500 transition-transform group-hover:translate-x-1 group-hover:text-green-300" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                      <svg viewBox="0 0 24 24" className="ml-auto mt-0.5 h-3 w-3 shrink-0 text-slate-500 transition-transform group-hover:translate-x-1 group-hover:text-green-300" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
                     </a>
-                    <a href="tel:+256749846848" className="md-footer-contact group flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.045] p-3.5 transition-all duration-300 hover:border-amber-300/50 hover:bg-amber-400/10" aria-label="Call MediDocs support at +256 749 846 848">
-                      <span className="md-footer-contact-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 11.2 19a19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.5 3a2 2 0 0 1-.6 1.9L7.1 10.5a16 16 0 0 0 6.4 6.4l1.9-1.9a2 2 0 0 1 1.9-.6l3 .5a2 2 0 0 1 1.7 2Z"/></svg>
+                    <a href="tel:+256749846848" className="md-footer-contact group flex items-start gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-2.5 transition-all duration-300 hover:border-amber-400/60 hover:bg-amber-400/10 hover:-translate-y-0.5" aria-label="Call MediDocs support">
+                      <span className="md-footer-contact-icon flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-400/20 text-amber-400" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 11.2 19a19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.5 3a2 2 0 0 1-.6 1.9L7.1 10.5a16 16 0 0 0 6.4 6.4l1.9-1.9a2 2 0 0 1 1.9-.6l3 .5a2 2 0 0 1 1.7 2Z"/></svg>
                       </span>
                       <span className="min-w-0">
                         <span className="block text-xs font-medium text-slate-400">Direct call</span>
-                        <span className="mt-1 block text-sm font-semibold text-white group-hover:text-amber-200">+256 749 846 848</span>
+                        <span className="mt-0.5 block text-sm font-semibold text-white group-hover:text-amber-200">+256 749 846 848</span>
                       </span>
-                      <svg viewBox="0 0 24 24" className="ml-auto mt-1 h-4 w-4 shrink-0 text-slate-500 transition-transform group-hover:translate-x-1 group-hover:text-amber-300" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                      <svg viewBox="0 0 24 24" className="ml-auto mt-0.5 h-3 w-3 shrink-0 text-slate-500 transition-transform group-hover:translate-x-1 group-hover:text-amber-300" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
                     </a>
-                    <button type="button" onClick={() => setShowContactModal(true)} className="md-footer-contact group flex w-full items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.045] p-3.5 text-left transition-all duration-300 hover:border-cyan-300/50 hover:bg-cyan-400/10">
-                      <span className="md-footer-contact-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400/15 text-cyan-300" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 3.9a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg>
+                    <button type="button" onClick={() => setShowContactModal(true)} className="md-footer-contact group flex items-start gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-2.5 text-left transition-all duration-300 hover:border-cyan-400/60 hover:bg-cyan-400/10 hover:-translate-y-0.5">
+                      <span className="md-footer-contact-icon flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-cyan-400/20 text-cyan-400" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 3.9a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg>
                       </span>
                       <span>
                         <span className="block text-xs font-medium text-slate-400">Contact form</span>
-                        <span className="mt-1 block text-sm font-semibold text-white group-hover:text-cyan-200">Send us a message</span>
+                        <span className="mt-0.5 block text-sm font-semibold text-white group-hover:text-cyan-200">Send us a message</span>
                       </span>
-                      <svg viewBox="0 0 24 24" className="ml-auto mt-1 h-4 w-4 shrink-0 text-slate-500 transition-transform group-hover:translate-x-1 group-hover:text-cyan-300" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                      <svg viewBox="0 0 24 24" className="ml-auto mt-0.5 h-3 w-3 shrink-0 text-slate-500 transition-transform group-hover:translate-x-1 group-hover:text-cyan-300" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
                     </button>
                   </div>
                 </div>
               </div>
 
-              <div className="mt-9 flex flex-col gap-3 border-t border-white/10 pt-5 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
+              <div className="mt-8 flex flex-col gap-2 border-t border-white/10 pt-5 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
                 <p>© {new Date().getFullYear()} MediDocs Uganda. All rights reserved.</p>
-                <p className="flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" /> Made to support your learning journey.</p>
+                <p className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" /> Made for your learning journey.</p>
               </div>
             </div>
           </footer>
