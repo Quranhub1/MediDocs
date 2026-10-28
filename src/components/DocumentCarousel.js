@@ -54,7 +54,6 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
   };
 
   const getThumbnailUrl = (doc) => doc?.thumbnail || doc?.thumbnailUrl || null;
-
   const isShowingLatest = displayDocs.length > 0 && documents?.some(doc => doc?.time?.toLowerCase() === 'latest');
 
   useEffect(() => {
@@ -88,12 +87,15 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
   const goToPrevious = () => goTo(currentIndex - 1);
   const goToNext = () => goTo(currentIndex + 1);
 
+  const isInteractiveTarget = (target) => Boolean(target?.closest?.('button, a, input, select, textarea'));
+
   const handleTouchStart = (event) => {
+    if (isInteractiveTarget(event.target)) return;
     touchStartX.current = event.touches[0]?.clientX ?? null;
   };
 
   const handleTouchEnd = (event) => {
-    if (touchStartX.current === null) return;
+    if (isInteractiveTarget(event.target) || touchStartX.current === null) return;
     const endX = event.changedTouches[0]?.clientX ?? touchStartX.current;
     const delta = touchStartX.current - endX;
     touchStartX.current = null;
@@ -101,17 +103,39 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
   };
 
   const handlePointerDown = (event) => {
-    if (event.pointerType === 'mouse') return;
+    if (event.pointerType === 'mouse' || isInteractiveTarget(event.target)) return;
     pointerStartX.current = event.clientX;
     setIsDragging(true);
   };
 
   const handlePointerUp = (event) => {
-    if (pointerStartX.current === null) return;
+    if (isInteractiveTarget(event.target) || pointerStartX.current === null) return;
     const delta = pointerStartX.current - event.clientX;
     pointerStartX.current = null;
     setIsDragging(false);
     if (Math.abs(delta) > 45) delta > 0 ? goToNext() : goToPrevious();
+  };
+
+  const handleRead = (doc) => {
+    if (!getDocumentUrl(doc)) {
+      window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
+        detail: { action: 'read', message: 'This document does not have a valid file link yet.' }
+      }));
+      return;
+    }
+    if (onReadDocument) onReadDocument(doc);
+    else readOnline(doc);
+  };
+
+  const handleDownload = (doc) => {
+    if (!getDocumentUrl(doc)) {
+      window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
+        detail: { action: 'download', message: 'This document does not have a valid file link yet.' }
+      }));
+      return;
+    }
+    if (onDownloadDocument) onDownloadDocument(doc);
+    else void downloadDocument(doc);
   };
 
   const renderSlide = (doc, index) => (
@@ -136,8 +160,11 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
           <div className="md-featured-actions">
             <button
               type="button"
-              onClick={() => (onReadDocument ? onReadDocument(doc) : readOnline(doc))}
+              onPointerDown={(event) => event.stopPropagation()}
+              onTouchStart={(event) => event.stopPropagation()}
+              onClick={() => handleRead(doc)}
               disabled={!getDocumentUrl(doc)}
+              title={!getDocumentUrl(doc) ? 'No file link is stored for this document' : 'Read this document'}
               className="md-featured-primary"
             >
               <FileText aria-hidden="true" size={19} />
@@ -146,8 +173,11 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
             </button>
             <button
               type="button"
-              onClick={() => (onDownloadDocument ? onDownloadDocument(doc) : downloadDocument(doc))}
+              onPointerDown={(event) => event.stopPropagation()}
+              onTouchStart={(event) => event.stopPropagation()}
+              onClick={() => handleDownload(doc)}
               disabled={!getDocumentUrl(doc)}
+              title={!getDocumentUrl(doc) ? 'No file link is stored for this document' : 'Download this document'}
               className="md-featured-secondary"
             >
               <Download aria-hidden="true" size={18} />
@@ -227,10 +257,7 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
           onPointerCancel={() => { pointerStartX.current = null; setIsDragging(false); }}
           style={{ touchAction: 'pan-y' }}
         >
-          <div
-            className="md-featured-track"
-            style={{ transform: `translate3d(-${currentIndex * 100}%, 0, 0)` }}
-          >
+          <div className="md-featured-track" style={{ transform: `translate3d(-${currentIndex * 100}%, 0, 0)` }}>
             {displayDocs.map(renderSlide)}
           </div>
         </div>
