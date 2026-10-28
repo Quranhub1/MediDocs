@@ -26,7 +26,7 @@ import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { useViewLimit } from '../hooks/useViewLimit';
 import PaymentModal from './PaymentModal';
-import { fetchLatestDocuments, subscribeToCourses, subscribeToSemesters, subscribeToCourseUnits, subscribeToDocuments, generateAndSaveDocumentThumbnail } from '../services/FirestoreService';
+import { fetchLatestDocuments, subscribeToCourses, subscribeToSemesters, subscribeToCourseUnits, subscribeToDocuments, generateAndSaveDocumentThumbnail, fetchSemesters, fetchCourseUnits } from '../services/FirestoreService';
 import { getDocumentUrl, downloadDocument } from '../utils/documentActions';
 
 const getAnalyticsDocumentId = (doc) => {
@@ -61,6 +61,10 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   const [selectedUnit, setSelectedUnit] = useState(null);
   const [semesters, setSemesters] = useState([]);
   const [courseUnits, setCourseUnits] = useState([]);
+const [totalCourses, setTotalCourses] = useState(0);
+const [totalSemesters, setTotalSemesters] = useState(0);
+const [totalCourseUnits, setTotalCourseUnits] = useState(0);
+const [statsLoading, setStatsLoading] = useState(true);
   const [documents, setDocuments] = useState([]);
   const [selectedDocument, setSelectedDocument] = useState(null);
   const [showReader, setShowReader] = useState(false);
@@ -111,6 +115,49 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       setCourses(nextCourses || []);
     }, (error) => console.error('[REALTIME] MainContent courses:', error));
   }, []);
+
+  useEffect(() => {
+    setTotalCourses(courses.length);
+  }, [courses]);
+
+  // Count total semesters and course units across all courses for homepage stat cards.
+  // Mirrors the navigation hierarchy: course → semester → course unit.
+  useEffect(() => {
+    let active = true;
+    let totalSems = 0;
+    let totalUnits = 0;
+
+    const loadCounts = async () => {
+      setStatsLoading(true);
+      try {
+        for (const course of courses) {
+          if (!active) break;
+          const semResult = await fetchSemesters(course.id);
+          if (semResult?.success) {
+            totalSems += semResult.data.length;
+            for (const sem of semResult.data) {
+              if (!active) break;
+              const unitResult = await fetchCourseUnits(course.id, sem.id);
+              if (unitResult?.success) {
+                totalUnits += unitResult.data.length;
+              }
+            }
+          }
+        }
+        if (active) {
+          setTotalSemesters(totalSems);
+          setTotalCourseUnits(totalUnits);
+          setStatsLoading(false);
+        }
+      } catch (error) {
+        console.error('[STATS] Failed to load course hierarchy counts:', error);
+        if (active) setStatsLoading(false);
+      }
+    };
+
+    void loadCounts();
+    return () => { active = false; };
+  }, [courses]);
 
   useEffect(() => {
     // Preserve the selected hierarchy across browser reloads. The previous
@@ -404,7 +451,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       <div>
         <HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} onViewChange={setView} />
         <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} />
-        <StatsSection />
+        <StatsSection totalCourses={totalCourses} totalSemesters={totalSemesters} totalCourseUnits={totalCourseUnits} statsLoading={statsLoading} />
         {!isAuthenticated && (
           <div className="max-w-2xl mx-auto px-4 py-8 text-center">
             <p className="text-gray-600 mb-4">Browse study materials freely. Log in or create a free account to open or download documents. Premium materials require an active subscription.</p>
@@ -497,7 +544,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       content = <PrivacySection />;
       break;
     default:
-      content = <div className="space-y-0"><HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} /><StatsSection /><DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /></div>;
+      content = <div className="space-y-0"><HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} /><StatsSection totalCourses={totalCourses} totalSemesters={totalSemesters} totalCourseUnits={totalCourseUnits} statsLoading={statsLoading} /><DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /></div>;
       break;
   }
 
