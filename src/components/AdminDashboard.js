@@ -62,7 +62,20 @@ const AdminDashboard = ({ user, onViewChange }) => {
         },
       });
 
-      const data = await response.json();
+      const responseText = await response.text();
+      let data;
+
+      try {
+        data = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        const contentType = response.headers.get('content-type') || '';
+        if (contentType.includes('text/html') || /^\s*<!doctype html|^\s*<html/i.test(responseText)) {
+          throw new Error(
+            `Thumbnail API returned an HTML page instead of JSON (HTTP ${response.status}). The server route may be missing or the app may be pointing at the wrong backend. Please retry after the latest server deployment is live.`
+          );
+        }
+        throw new Error(`Thumbnail API returned an invalid response (HTTP ${response.status}).`);
+      }
 
       if (!response.ok) {
         setSeedError(data.error || `Request failed with status ${response.status}`);
