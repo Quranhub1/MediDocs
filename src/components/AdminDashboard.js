@@ -62,7 +62,13 @@ const AdminDashboard = ({ user, onViewChange }) => {
         },
       });
 
-      const data = await response.json();
+      let data;
+      try {
+        data = await response.json();
+      } catch (parseError) {
+        setSeedError(`Server returned an unexpected response (HTTP ${response.status}). The thumbnail seeding endpoint may not be available on this deployment.`);
+        return;
+      }
 
       if (!response.ok) {
         setSeedError(data.error || `Request failed with status ${response.status}`);
@@ -84,6 +90,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
           skipped: data.skipped,
           failed: data.failed,
           total: data.total,
+          remaining: data.remaining,
           errors: data.errors,
         });
       }
@@ -1275,6 +1282,20 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           <span>Failed: <span className="font-bold">{seedResult.failed}</span></span>
                           <span>Total: <span className="font-bold">{seedResult.total}</span></span>
                         </div>
+                        {seedResult.remaining && seedResult.remaining > 0 && (
+                          <div className="mt-2 p-3 bg-amber-50 border border-amber-100 rounded-lg">
+                            <p className="text-xs font-medium text-amber-800 mb-2">
+                              {seedResult.remaining} documents still need thumbnails. Click "Generate Thumbnails" again to process the next batch.
+                            </p>
+                            <button
+                              onClick={seedThumbnails}
+                              disabled={seedLoading}
+                              className="w-full px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
+                            >
+                              Continue Seeding
+                            </button>
+                          </div>
+                        )}
                         {seedResult.errors && seedResult.errors.length > 0 && (
                           <div className="mt-3">
                             <p className="text-xs font-medium text-emerald-900 mb-1">Errors:</p>

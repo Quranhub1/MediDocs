@@ -1886,7 +1886,12 @@ app.post('/api/admin/seed-thumbnails', async (req, res) => {
     let failed = 0;
     const errors = [];
 
-    for (const doc of documentsSnapshot.docs) {
+    // Limit batch size to avoid Render request timeouts (502) from long-running sequential uploads
+    const BATCH_LIMIT = 30;
+    const docsToProcess = documentsSnapshot.docs.slice(0, BATCH_LIMIT);
+    const hasMore = docsToProcess.length < documentsSnapshot.docs.length;
+
+    for (const doc of docsToProcess) {
       const data = doc.data();
       if (data.thumbnailUrl) {
         skipped++;
@@ -1905,10 +1910,17 @@ app.post('/api/admin/seed-thumbnails', async (req, res) => {
         formData.append('upload_preset', uploadPreset);
         formData.append('folder', 'thumbnails');
 
+        // 30s timeout so a slow/unreachable Cloudinary doesn't hang the request and cause a 502
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 30000);
+
         const uploadResponse = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
           method: 'POST',
           body: formData,
+          signal: controller.signal,
         });
+
+        clearTimeout(timeoutId);
 
         const uploadResult = await uploadResponse.json();
 
@@ -1928,7 +1940,8 @@ app.post('/api/admin/seed-thumbnails', async (req, res) => {
       }
     }
 
-    // Mark seeding as completed so subsequent calls self-deactivate
+    // Mark seeding as completed only when all documents have been processed
+    if (!hasMore) {
       await seedConfigRef.set({
         completed: true,
         completedAt: FieldValue.serverTimestamp(),
@@ -1937,6 +1950,7 @@ app.post('/api/admin/seed-thumbnails', async (req, res) => {
         failed,
         total: documentsSnapshot.docs.length,
       });
+    }
 
     return res.json({
       success: true,
@@ -1944,6 +1958,7 @@ app.post('/api/admin/seed-thumbnails', async (req, res) => {
       skipped,
       failed,
       total: documentsSnapshot.docs.length,
+      remaining: hasMore ? documentsSnapshot.docs.length - docsToProcess.length : 0,
       errors: errors.slice(0, 10),
     });
   } catch (error) {
