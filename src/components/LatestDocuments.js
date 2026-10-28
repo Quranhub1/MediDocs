@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import DynamicImage from './DynamicImage';
 import { readOnline, downloadDocument, getDocumentUrl } from '../utils/documentActions';
 import { BookOpen, Download, ArrowUpRight } from 'lucide-react';
 import { useViewLimit } from '../hooks/useViewLimit';
@@ -164,7 +165,7 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
                     <div className="bg-white rounded-2xl shadow-lg hover:shadow-2xl transition-all duration-500 border border-gray-100 overflow-hidden mx-auto max-w-3xl">
                       <div className="relative h-48 bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50 overflow-hidden">
                         {getThumbnailUrl(doc) ? (
-                          <img src={getThumbnailUrl(doc)} alt={doc.title} className="w-full h-full object-cover" loading="lazy" />
+                          <DynamicImage src={getThumbnailUrl(doc)} alt={doc.title || 'Study document thumbnail'} className="w-full h-full" imageStyle={{ objectFit: 'cover' }} />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-emerald-100 to-teal-100">
                             <span className="text-6xl">{getFileTypeIcon(doc.filePath)}</span>
