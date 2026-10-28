@@ -788,7 +788,7 @@ export const generateAndSaveDocumentThumbnail = async (doc) => {
 
     const docRefPath = doc.fullPath ||
       `RESOURCES_STUDYPEDIA/${doc.courseId}/semesters/${doc.semesterId}/courseunits/${doc.unitId}/documents/${doc.id}`;
-    if (!docRefPath || !doc.id || !doc.courseId || !doc.semesterId || !doc.unitId) {
+    if (!docRefPath) {
       return { success: false, error: 'Document is missing its Firestore path metadata' };
     }
 
