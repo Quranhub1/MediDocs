@@ -744,9 +744,10 @@ export const uploadThumbnail = async (file, path = 'thumbnails') => {
 };
 
 // Generate and save a thumbnail for a document on first view.
-// Non-blocking: creates a canvas-based thumbnail (image resize for images,
-// text-based for PDFs/docs), uploads to Firebase Storage, and updates Firestore.
+// Thumbnail bytes are uploaded to Cloudinary; the server persists the URL with
+// Firebase Admin because client Firestore rules correctly reserve resource writes for admins.
 export const generateAndSaveDocumentThumbnail = async (doc) => {
+  let temporaryObjectUrl = null;
   try {
     if (!doc || doc.thumbnailUrl) return { success: false, skipped: true, reason: 'already has thumbnail' };
     if (!doc.fileUrl) return { success: false, error: 'no file URL' };
@@ -760,9 +761,14 @@ export const generateAndSaveDocumentThumbnail = async (doc) => {
         courseId: doc.courseId,
       });
     } else {
-      // For already-uploaded docs without a File object, generate a text-based thumbnail directly
-      const ext = (doc.fileUrl || '').split('.').pop().toLowerCase();
-      const fileTypeLabel = ext === 'pdf' ? 'pdf' : ext === 'doc' || ext === 'docx' ? 'doc' : ext.toUpperCase() || 'DOC';
+      // Existing remote files have no browser File object, so create a branded document card.
+      let ext = '';
+      try {
+        ext = new URL(doc.fileUrl, window.location.origin).pathname.split('.').pop().toLowerCase();
+      } catch {
+        ext = String(doc.fileType || '').toLowerCase();
+      }
+      const fileTypeLabel = ext === 'pdf' ? 'pdf' : ext === 'doc' || ext === 'docx' ? 'doc' : ext || 'doc';
       thumbResult = await generateTextThumbnail({
         title: doc.title || 'Document',
         courseId: doc.courseId,
@@ -770,22 +776,40 @@ export const generateAndSaveDocumentThumbnail = async (doc) => {
       });
     }
 
-    if (!thumbResult.success || !thumbResult.file) {
-      return { success: false, error: thumbResult.error || 'thumbnail generation failed' };
+    if (!thumbResult?.success || !thumbResult.file) {
+      return { success: false, error: thumbResult?.error || 'thumbnail generation failed' };
     }
+    temporaryObjectUrl = thumbResult.url || null;
 
     const uploadResult = await uploadThumbnail(thumbResult.file);
     if (!uploadResult.success || !uploadResult.url) {
       return { success: false, error: uploadResult.error || 'thumbnail upload failed' };
     }
 
-    const docRefPath = `RESOURCES_STUDYPEDIA/${doc.courseId}/semesters/${doc.semesterId}/courseunits/${doc.unitId}/documents/${doc.id}`;
-    await updateDoc(docRef(db, docRefPath), { thumbnailUrl: uploadResult.url });
+    const docRefPath = doc.fullPath ||
+      `RESOURCES_STUDYPEDIA/${doc.courseId}/semesters/${doc.semesterId}/courseunits/${doc.unitId}/documents/${doc.id}`;
+    if (!docRefPath || !doc.id || !doc.courseId || !doc.semesterId || !doc.unitId) {
+      return { success: false, error: 'Document is missing its Firestore path metadata' };
+    }
 
-    return { success: true, thumbnailUrl: uploadResult.url };
+    const response = await fetch('/api/resources/thumbnail', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ documentPath: docRefPath, thumbnailUrl: uploadResult.url }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success || !result.thumbnailUrl) {
+      return { success: false, error: result.error || `Failed to save thumbnail metadata (HTTP ${response.status})` };
+    }
+
+    return { success: true, thumbnailUrl: result.thumbnailUrl, skipped: Boolean(result.skipped) };
   } catch (error) {
     console.error('[THUMBNAIL] generateAndSaveDocumentThumbnail failed:', error?.message || error);
     return { success: false, error: error?.message || 'unknown error' };
+  } finally {
+    if (temporaryObjectUrl && temporaryObjectUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(temporaryObjectUrl);
+    }
   }
 };
 
