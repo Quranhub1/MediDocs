@@ -1256,6 +1256,62 @@ app.get('/api/resources/count', async (req, res) => {
   }
 });
 
+// Persist generated thumbnails through Firebase Admin. Client Firestore rules intentionally
+// restrict resource writes to admins, so first-open thumbnail generation must not use updateDoc.
+app.post('/api/resources/thumbnail', async (req, res) => {
+  try {
+    if (!adminDb) {
+      return res.status(503).json({ success: false, error: 'Firebase Admin is not configured on the server' });
+    }
+
+    const documentPath = String(req.body?.documentPath || '').trim();
+    const thumbnailUrl = String(req.body?.thumbnailUrl || '').trim();
+    const allowedPath = /^RESOURCES_STUDYPEDIA\/[^/]+\/semesters\/[^/]+\/courseunits\/[^/]+\/documents\/[^/]+$/;
+
+    if (!allowedPath.test(documentPath)) {
+      return res.status(400).json({ success: false, error: 'Invalid resource document path' });
+    }
+
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(thumbnailUrl);
+    } catch {
+      return res.status(400).json({ success: false, error: 'Invalid thumbnail URL' });
+    }
+
+    if (
+      parsedUrl.protocol !== 'https:' ||
+      parsedUrl.hostname !== 'res.cloudinary.com' ||
+      parsedUrl.username ||
+      parsedUrl.password
+    ) {
+      return res.status(400).json({ success: false, error: 'Thumbnail URL must be a secure Cloudinary image URL' });
+    }
+
+    const resourceRef = adminDb.doc(documentPath);
+    const resourceSnapshot = await resourceRef.get();
+    if (!resourceSnapshot.exists) {
+      return res.status(404).json({ success: false, error: 'Resource document not found' });
+    }
+
+    const existingThumbnail = resourceSnapshot.get('thumbnailUrl');
+    if (existingThumbnail) {
+      return res.json({ success: true, thumbnailUrl: existingThumbnail, skipped: true });
+    }
+
+    await resourceRef.update({ thumbnailUrl, thumbnailUpdatedAt: new Date().toISOString() });
+
+    // Force the next resource-index request to include the newly saved thumbnail.
+    resourceIndexCache.cachedAt = 0;
+    homepageResourceIndexCache.cachedAt = 0;
+
+    return res.json({ success: true, thumbnailUrl });
+  } catch (error) {
+    console.error('[THUMBNAIL] Failed to persist generated thumbnail:', error?.message || error);
+    return res.status(500).json({ success: false, error: 'Unable to save thumbnail metadata' });
+  }
+});
+
 app.get('/api/resources/index', async (req, res) => {
   const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
   if (limit <= 50) {
