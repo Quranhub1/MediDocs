@@ -1120,7 +1120,7 @@ async function buildResourceIndex() {
 
     const courseId = parts[1] || data.courseId || '';
     const semesterId = parts[3] || data.semesterId || '';
-    const unitId = parts[5] === 'courseunits' ? parts[6] : (data.unitId || null);
+    const unitId = parts[4] === 'courseunits' ? parts[5] : (data.unitId || null);
 
     const courseName =
       data.courseName ||
@@ -1188,6 +1188,9 @@ async function buildResourceIndex() {
     data,
     courseCounts,
     totalDocuments: data.length,
+    totalCourses: coursesSnapshot.size,
+    totalSemesters: semestersSnapshot.size,
+    totalUnits: unitsSnapshot.size,
     generatedAt: new Date().toISOString()
   };
 }
