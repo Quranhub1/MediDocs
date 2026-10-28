@@ -316,6 +316,17 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
     return () => window.removeEventListener('medidocs:read-document', handleInAppReadRequest);
   }, [handleReadOnline]);
 
+  useEffect(() => {
+    const handleDocumentActionError = (event) => {
+      if (event?.detail && typeof event.detail === 'object') {
+        const { action, message } = event.detail || {};
+        addToast(message || `Unable to ${action} this document.`, 'error');
+      }
+    };
+    window.addEventListener('medidocs:document-action-error', handleDocumentActionError);
+    return () => window.removeEventListener('medidocs:document-action-error', handleDocumentActionError);
+  }, [addToast]);
+
   const handleDownload = async (doc) => {
     if (!canAccessDocument(doc)) return;
     const url = getDocumentUrl(doc);

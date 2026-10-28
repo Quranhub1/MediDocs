@@ -163,7 +163,8 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
               onPointerDown={(event) => event.stopPropagation()}
               onTouchStart={(event) => event.stopPropagation()}
               onClick={() => handleRead(doc)}
-              disabled={!getDocumentUrl(doc)}
+              data-disabled={!getDocumentUrl(doc)}
+              aria-disabled={!getDocumentUrl(doc)}
               title={!getDocumentUrl(doc) ? 'No file link is stored for this document' : 'Read this document'}
               className="md-featured-primary"
             >
@@ -176,7 +177,8 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
               onPointerDown={(event) => event.stopPropagation()}
               onTouchStart={(event) => event.stopPropagation()}
               onClick={() => handleDownload(doc)}
-              disabled={!getDocumentUrl(doc)}
+              data-disabled={!getDocumentUrl(doc)}
+              aria-disabled={!getDocumentUrl(doc)}
               title={!getDocumentUrl(doc) ? 'No file link is stored for this document' : 'Download this document'}
               className="md-featured-secondary"
             >
