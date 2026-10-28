@@ -463,8 +463,11 @@ const [statsLoading, setStatsLoading] = useState(true);
     );
   }
 
-  if (!user) {
-    return <div className="min-h-[60vh] flex items-center justify-center bg-gray-50"><div className="text-center max-w-md mx-auto p-8"><div className="w-20 h-20 mx-auto bg-emerald-100 rounded-full flex items-center justify-center mb-6"><svg className="w-10 h-10 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg></div><h2 className="text-2xl font-bold text-gray-800 mb-4">Login Required</h2><p className="text-gray-600 mb-6">Please login or create an account to access our medical education resources and documents.</p><div className="flex gap-4 justify-center"><button onClick={onLoginClick} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600 transition-colors">Login</button><button onClick={onRegisterClick} className="px-6 py-3 bg-white text-emerald-600 border-2 border-emerald-500 rounded-xl font-medium hover:bg-emerald-50 transition-colors">Register</button></div></div></div>;
+  // Keep informational and course-discovery pages available to visitors and
+  // crawlers. Authentication remains required for personal study workflows.
+  const publicViews = new Set(['courses', 'about', 'contact', 'privacy']);
+  if (!user && !publicViews.has(view)) {
+    return <div className="min-h-[60vh] flex items-center justify-center bg-gray-50 dark:bg-dark-bg"><div className="text-center max-w-md mx-auto p-8"><div className="w-20 h-20 mx-auto bg-emerald-100 dark:bg-emerald-900/30 rounded-full flex items-center justify-center mb-6"><svg className="w-10 h-10 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6H6v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg></div><h2 className="text-2xl font-bold text-gray-800 dark:text-dark-text mb-4">Login Required</h2><p className="text-gray-600 dark:text-dark-muted mb-6">Please log in or create an account to access this study feature. You can browse MediDocs, read about the platform, and review our privacy policy without an account.</p><div className="flex gap-4 justify-center"><button onClick={onLoginClick} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600 transition-colors">Login</button><button onClick={onRegisterClick} className="px-6 py-3 bg-white text-emerald-600 border-2 border-emerald-500 rounded-xl font-medium hover:bg-emerald-50 transition-colors">Register</button></div></div></div>;
   }
 
   let content;
