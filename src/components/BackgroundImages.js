@@ -4,16 +4,13 @@ import DynamicImage from './DynamicImage';
 const BackgroundImages = () => {
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
+  // Keep this rotation to a small set of known, previously used image sources.
+  // Broken Unsplash IDs were removed so the browser doesn't repeatedly request 404s.
   const images = [
     'https://images.unsplash.com/photo-1551434678-e076c223a692?q=80&w=1600&auto=format&fit=crop',
     'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?q=80&w=1600&auto=format&fit=crop',
     'https://images.pexels.com/photos/30902100/pexels-photo-30902100.jpeg?auto=compress&cs=tinysrgb&w=1600',
-    'https://images.unsplash.com/photo-1559757175-57f0dea29e27?q=80&w=1600&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1579684347692-39c2ca121871?q=80&w=1600&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1576091160550-21e3d19a9a75?q=80&w=1600&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?q=80&w=1600&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1553934489-b97a199e553d?q=80&w=1600&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1578892290540-d79aa5764fcf?q=80&w=1600&auto=format&fit=crop'
+    'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?q=80&w=1600&auto=format&fit=crop'
   ];
 
   useEffect(() => {
@@ -55,7 +52,7 @@ const BackgroundImages = () => {
 
       {images.map((image, index) => (
         <div
-          key={index}
+          key={image}
           className={`absolute inset-0 transition-all duration-[2000ms] ease-in-out ${
             index === currentImageIndex
               ? 'opacity-100 scale-100'
