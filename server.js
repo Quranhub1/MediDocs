@@ -1173,6 +1173,9 @@ async function buildResourceIndex() {
     return counts;
   }, {})).sort((a, b) => b.count - a.count);
 
+  const semesterIds = new Set(allDocuments.map(d => d.semesterId).filter(Boolean));
+  const unitIds = new Set(allDocuments.map(d => d.unitId).filter(Boolean));
+
   const data = allDocuments.map((item) => {
     const createdAtMillis = toMillis(item.createdAt);
     return {
@@ -1188,9 +1191,9 @@ async function buildResourceIndex() {
     data,
     courseCounts,
     totalDocuments: data.length,
-    totalCourses: coursesSnapshot.size,
-    totalSemesters: semestersSnapshot.size,
-    totalUnits: unitsSnapshot.size,
+    totalCourses: courseCounts.length,
+    totalSemesters: semesterIds.size,
+    totalUnits: unitIds.size,
     generatedAt: new Date().toISOString()
   };
 }
