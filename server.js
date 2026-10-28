@@ -1200,12 +1200,19 @@ async function buildResourceIndex() {
 async function buildHomepageResourceIndex(limit = 10) {
   if (!adminDb) throw new Error('Firebase Admin SDK is not initialized');
   const requested = Math.max(1, Math.min(50, Number(limit) || 10));
-  const [latestSnapshot, recentSnapshot] = await Promise.all([
+  // A failure in either bounded query should not hide documents returned by the other.
+  const queryResults = await Promise.allSettled([
     adminDb.collectionGroup('documents').where('time', '==', 'latest').limit(Math.max(requested, 20)).get(),
     adminDb.collectionGroup('documents').orderBy('createdAt', 'desc').limit(Math.max(requested, 50)).get()
   ]);
+  const successfulSnapshots = queryResults
+    .filter((result) => result.status === 'fulfilled')
+    .map((result) => result.value);
+  if (successfulSnapshots.length === 0) {
+    throw queryResults.find((result) => result.status === 'rejected')?.reason || new Error('Homepage document queries failed');
+  }
   const unique = new Map();
-  [...latestSnapshot.docs, ...recentSnapshot.docs].forEach((document) => {
+  successfulSnapshots.flatMap((snapshot) => snapshot.docs).forEach((document) => {
     if (document.data()?.status === 'deleted') return;
     const data = document.data() || {};
     const parts = document.ref.path.split('/');
@@ -1325,9 +1332,10 @@ app.post('/api/resources/thumbnail', thumbnailPersistLimiter, async (req, res) =
 
 app.get('/api/resources/index', async (req, res) => {
   const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
+  const forceHomepageRefresh = req.query.refresh === '1' && limit <= 50;
   if (limit <= 50) {
     try {
-      if (homepageResourceIndexCache.data && Date.now() - homepageResourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
+      if (!forceHomepageRefresh && homepageResourceIndexCache.data && Date.now() - homepageResourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
         return res.json({ ...homepageResourceIndexCache.data, data: homepageResourceIndexCache.data.data.slice(0, limit) });
       }
       if (resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
