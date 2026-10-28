@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Loader from './Loader';
 import { BookOpen, Download, ArrowUpRight } from 'lucide-react';
 import LatestDocuments from './LatestDocuments';
