@@ -5,36 +5,36 @@ export const getDocumentUrl = (doc) => {
 
   // Resource records have accumulated several URL field names over time.
   // Normalize them here so every card and carousel uses the same source URL.
+  const nestedFile = doc.file && typeof doc.file === 'object' ? doc.file : {};
   const candidates = [
-    doc.fileUrl,
-    doc.fileURL,
-    doc.file_url,
-    doc.filePath,
-    doc.filepath,
-    doc.downloadUrl,
-    doc.download_url,
-    doc.documentUrl,
-    doc.document_url,
-    doc.sourceUrl,
-    doc.source_url,
-    doc.url,
-    doc.link
+    doc.fileUrl, doc.fileURL, doc.file_url,
+    doc.downloadUrl, doc.downloadURL, doc.download_url, doc.downloadLink, doc.download_link,
+    doc.documentUrl, doc.documentURL, doc.document_url, doc.documentLink, doc.document_link,
+    doc.sourceUrl, doc.sourceURL, doc.source_url,
+    doc.storageUrl, doc.storageURL, doc.storage_url, doc.icedriveUrl, doc.cloudinaryUrl,
+    doc.url, doc.link,
+    nestedFile.url, nestedFile.downloadUrl, nestedFile.fileUrl,
+    typeof doc.file === 'string' ? doc.file : null,
+    doc.filePath, doc.filepath
   ];
 
-  const candidate = candidates.find((value) => typeof value === 'string' && value.trim());
-  if (!candidate) return null;
-
-  const url = candidate.trim();
-  try {
-    const parsed = new URL(url, window.location.origin);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    // Keep relative same-origin paths valid while preventing non-web schemes.
-    return parsed.origin === window.location.origin && url.startsWith('/')
-      ? parsed.href
-      : url;
-  } catch {
-    return null;
+  // Test each candidate independently. Older records can contain a stale or
+  // non-web value in one field while a later URL field is still usable.
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string' || !candidate.trim()) continue;
+    const url = candidate.trim();
+    try {
+      const parsed = new URL(url, window.location.origin);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+      // Relative same-origin paths are valid; reject other schemes.
+      return parsed.origin === window.location.origin && url.startsWith('/')
+        ? parsed.href
+        : url;
+    } catch {
+      // Try the next legacy field instead of failing the whole document.
+    }
   }
+  return null;
 };
 
 export const isValidDocumentUrl = (doc) => Boolean(getDocumentUrl(doc));

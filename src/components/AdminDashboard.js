@@ -62,12 +62,22 @@ const AdminDashboard = ({ user, onViewChange }) => {
         },
       });
 
+      const responseText = await response.text();
       let data;
+
       try {
-        data = await response.json();
-      } catch (parseError) {
-        setSeedError(`Server returned an unexpected response (HTTP ${response.status}). The thumbnail seeding endpoint may not be available on this deployment.`);
-        return;
+        data = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        const contentType = response.headers.get('content-type') || '';
+        if (contentType.includes('text/html') || /^\s*<!doctype html|^\s*<html/i.test(responseText)) {
+          throw new Error(
+            `Thumbnail API returned an HTML page instead of JSON (HTTP ${response.status}). The server route may be missing or the app may be pointing at the wrong backend. Please retry after the latest server deployment is live.`
+          );
+        }
+        throw new Error(`Thumbnail API returned an invalid response (HTTP ${response.status}).`);
+      }
+
+      if (!response.ok) {
       }
 
       if (!response.ok) {
@@ -100,51 +110,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
     }
   };
 
-  const seedArticles = async () => {
-    if (!currentUser) {
-      setArticleError('You must be signed in to generate articles.');
-      return;
-    }
-    try {
-      setArticleLoading(true);
-      setArticleResult(null);
-      setArticleError(null);
-
-      const token = await currentUser.getIdToken();
-      const response = await fetch('/api/admin/generate-articles', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-
-      let data;
-      try {
-        data = await response.json();
-      } catch (parseError) {
-        setArticleError(`Server returned an unexpected response (HTTP ${response.status}). The article generation endpoint may not be available on this deployment.`);
-        return;
-      }
-
-      if (!response.ok) {
-        setArticleError(data.error || `Request failed with status ${response.status}`);
-        return;
-      }
-
-      setArticleResult({
-        message: data.success ? `Articles generated! ${data.generated} created, ${data.deleted} old articles removed.` : data.error || 'Article generation failed.',
-        generated: data.generated || 0,
-        deleted: data.deleted || 0,
-        total: data.total || 0,
-        articles: data.articles,
-      });
-    } catch (error) {
-      setArticleError(error?.message || 'Article generation failed.');
-    } finally {
-      setArticleLoading(false);
-    }
-  };
   const [documents, setDocuments] = useState([]);
   const [users, setUsers] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -237,9 +202,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [seedLoading, setSeedLoading] = useState(false);
   const [seedResult, setSeedResult] = useState(null);
   const [seedError, setSeedError] = useState(null);
-  const [articleLoading, setArticleLoading] = useState(false);
-  const [articleResult, setArticleResult] = useState(null);
-  const [articleError, setArticleError] = useState(null);
 
   const ADMIN_EMAIL = 'kaigwaakram123@gmail.com';
   const ADMIN_PHONE = '256749846848';
@@ -1252,25 +1214,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           </p>
                         </div>
                       </button>
-                      <button
-                        onClick={seedArticles}
-                        disabled={articleLoading}
-                        className={`w-full flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-100 hover:border-emerald-300 hover:shadow-sm transition-all text-left ${articleLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
-                      >
-                        <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
-                          <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
-                          </svg>
-                        </div>
-                        <div>
-                          <p className="font-medium text-gray-900">
-                            {articleLoading ? 'Generating Articles...' : 'Generate Articles'}
-                          </p>
-                          <p className="text-sm text-gray-500">
-                            {articleLoading ? 'AI is writing new medical articles...' : 'AI-generated articles for students'}
-                          </p>
-                        </div>
-                      </button>
                     </div>
                   </div>
                 </div>
@@ -1303,38 +1246,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       <div className="bg-red-50 border border-red-100 rounded-lg p-4">
                         <h4 className="font-semibold text-red-900 mb-2">Thumbnail Seeding Error</h4>
                         <p className="text-red-800 text-sm">{seedError}</p>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {articleResult || articleError && (
-                  <div className="bg-white rounded-xl shadow-md p-6 mb-6 border">
-                    {articleResult && articleResult.message && (
-                      <div className="bg-blue-50 border border-blue-100 rounded-lg p-4">
-                        <h4 className="font-semibold text-blue-900 mb-2">AI Article Generation Complete</h4>
-                        <p className="text-blue-800 text-sm mb-3">{articleResult.message}</p>
-                        <div className="flex gap-4 text-xs text-blue-700">
-                          <span>Generated: <span className="font-bold">{articleResult.generated}</span></span>
-                          <span>Deleted (old): <span className="font-bold">{articleResult.deleted}</span></span>
-                          <span>Total: <span className="font-bold">{articleResult.total}</span></span>
-                        </div>
-                        {articleResult.articles && articleResult.articles.length > 0 && (
-                          <div className="mt-3">
-                            <p className="text-xs font-medium text-blue-900 mb-1">New Articles:</p>
-                            <ul className="text-xs text-blue-600 list-disc list-inside space-y-1">
-                              {articleResult.articles.map((article, i) => (
-                                <li key={i || article.id}>{article.title}</li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                    {articleError && (
-                      <div className="bg-red-50 border border-red-100 rounded-lg p-4">
-                        <h4 className="font-semibold text-red-900 mb-2">Article Generation Error</h4>
-                        <p className="text-red-800 text-sm">{articleError}</p>
                       </div>
                     )}
                   </div>
@@ -1788,7 +1699,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
                                   <option value="" disabled>Approve</option>
                                   <option value="weekly">Weekly</option>
                                   <option value="monthly">Monthly</option>
-                                  <option value="yearly">Yearly</option>
+                                  <option value="quarterly">Quarterly (13 weeks)</option>
+                                  <option value="semester">Semester (6 months)</option>
+                                  <option value="yearly">Annual (12 months)</option>
                                 </select>
                               )}
                               <button

@@ -26,7 +26,7 @@ import { AnomalyProvider, useAnomaly } from './context/AnomalyContext';
 const PWA_PROMPT_SHOWN_KEY = 'medidocs_pwa_install_prompt_shown_v1';
 const PWA_INSTALLED_KEY = 'medidocs_pwa_installed_v1';
 const VIEW_STORAGE_KEY = 'medidocs_current_view';
-const VALID_VIEWS = new Set(['home', 'courses', 'about', 'contact', 'privacy', 'profile', 'admin', 'semesters', 'courseunits', 'documents', 'articles']);
+const VALID_VIEWS = new Set(['home', 'courses', 'about', 'contact', 'privacy', 'profile', 'admin', 'semesters', 'courseunits', 'documents']);
 
 const SITE_URL = 'https://medidocs.onrender.com';
 
@@ -39,11 +39,6 @@ const VIEW_META = {
   courses: {
     title: 'Courses & Study Tools | MediDocs Uganda',
     description: 'Browse medical, nursing, laboratory, and clinical medicine courses with study tools, quizzes, flashcards, and notes for Ugandan students.',
-    type: 'website',
-  },
-  articles: {
-    title: 'Medical Articles | MediDocs Uganda',
-    description: 'Read medical education articles, clinical guides, and study resources written for Ugandan medical and nursing students.',
     type: 'website',
   },
   about: {
