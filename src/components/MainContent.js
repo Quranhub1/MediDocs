@@ -278,8 +278,31 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       courseName: doc?.courseName || selectedCourse?.name || null
     });
     setShowReader(true);
-    // Generate thumbnail on first view (non-blocking, fire-and-forget).
-    void generateAndSaveDocumentThumbnail(doc);
+    // Generate and persist the thumbnail on first view without delaying the reader.
+    // Update the visible document collections when the Cloudinary URL is saved.
+    void generateAndSaveDocumentThumbnail(doc).then((result) => {
+      if (!result?.success || !result.thumbnailUrl) return;
+
+      const matchesDocument = (item) => {
+        if (!item) return false;
+        if (doc.fullPath && item.fullPath) return doc.fullPath === item.fullPath;
+        return item.id === doc.id &&
+          item.courseId === doc.courseId &&
+          item.semesterId === doc.semesterId &&
+          item.unitId === doc.unitId;
+      };
+      const withThumbnail = (item) => matchesDocument(item)
+        ? { ...item, thumbnailUrl: result.thumbnailUrl }
+        : item;
+
+      setLatestDocuments((current) => current.map(withThumbnail));
+      setDocuments((current) => current.map(withThumbnail));
+      setSelectedDocument((current) => current && matchesDocument(current)
+        ? { ...current, thumbnailUrl: result.thumbnailUrl }
+        : current);
+    }).catch((error) => {
+      console.warn('[THUMBNAIL] First-open generation failed:', error?.message || error);
+    });
   };
 
   // Keep legacy document-action fallbacks inside the same MediDocs reader.
