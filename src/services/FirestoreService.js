@@ -88,6 +88,36 @@ export const subscribeToAllResources = (onData, onError) => {
   };
 };
 
+const semestersCacheKey = (courseId) => `medidocs_semesters_v1:${courseId}`;
+
+const normalizeSemesters = (docs) => docs.map((item) => {
+  const data = typeof item.data === 'function' ? item.data() : item;
+  return {
+    id: item.id,
+    ...data,
+    name: data.name || item.id,
+    createdAtDate: convertTimestamp(data.createdAt) || convertTimestamp(data.createdAtDate)
+  };
+});
+
+const readCachedSemesters = (courseId) => {
+  try {
+    const cached = JSON.parse(localStorage.getItem(semestersCacheKey(courseId)) || 'null');
+    return Array.isArray(cached) ? cached : [];
+  } catch (error) {
+    console.info('[CACHE] Semester cache unavailable:', error?.message || error);
+    return [];
+  }
+};
+
+const writeCachedSemesters = (courseId, semesters) => {
+  try {
+    localStorage.setItem(semestersCacheKey(courseId), JSON.stringify(semesters));
+  } catch (error) {
+    console.info('[CACHE] Could not persist semesters:', error?.message || error);
+  }
+};
+
 export const subscribeToSemesters = (courseId, onData, onError) => {
   if (!db || !courseId) {
     const error = new Error(!db ? 'Firestore is not configured' : 'A course ID is required to load semesters');
@@ -95,14 +125,19 @@ export const subscribeToSemesters = (courseId, onData, onError) => {
     if (onError) onError(error);
     return () => {};
   }
+
+  // Render the last-known semesters synchronously so returning users do not
+  // wait for a network round trip. The live listener refreshes this cache.
+  const cachedSemesters = readCachedSemesters(courseId);
+  if (cachedSemesters.length) onData(cachedSemesters);
+
   return onSnapshot(
     collection(db, `RESOURCES_STUDYPEDIA/${courseId}/semesters`),
-    (snapshot) => onData(snapshot.docs.map((item) => ({
-      id: item.id,
-      ...item.data(),
-      name: item.data().name || item.id,
-      createdAtDate: convertTimestamp(item.data().createdAt)
-    }))),
+    (snapshot) => {
+      const semesters = normalizeSemesters(snapshot.docs);
+      writeCachedSemesters(courseId, semesters);
+      onData(semesters);
+    },
     (error) => {
       console.error('[REALTIME] Semesters listener failed:', error);
       if (onError) onError(error);
