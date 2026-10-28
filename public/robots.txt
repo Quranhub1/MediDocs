@@ -1,8 +1,12 @@
 User-agent: *
 Allow: /
 
-Disallow: /admin/
-Disallow: /private/
+# Keep authenticated and utility-only views out of search results.
+Disallow: /admin
+Disallow: /profile
+Disallow: /semesters
+Disallow: /courseunits
+Disallow: /documents
 Disallow: /api/
 Disallow: /node_modules/
 Disallow: /src/
