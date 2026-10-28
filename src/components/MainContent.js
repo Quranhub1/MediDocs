@@ -343,7 +343,6 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       <div>
         <HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} onViewChange={setView} />
         <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} />
-        <LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onLoginClick={onLoginClick} />
         <><StatsSection /><div className="space-y-0"><CourseGrid courses={courses} onBrowseClick={handleCourseClick} /></div></>
         {!isAuthenticated && (
           <div className="max-w-2xl mx-auto px-4 py-8 text-center">
