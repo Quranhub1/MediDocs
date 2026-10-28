@@ -478,23 +478,27 @@ function AppContent() {
                   <button onClick={() => handleViewChange('privacy')} className="md-footer-link">Privacy</button>
                 </nav>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <a href="mailto:kaigwaakram123@gmail.com" aria-label="Email MediDocs support" title="Email support" className="md-footer-social md-footer-email">
-                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>
-                    <span>Email</span>
-                  </a>
-                  <a href="https://wa.me/256749846848" target="_self" rel="noopener noreferrer" aria-label="Chat with MediDocs on WhatsApp" title="WhatsApp" className="md-footer-social md-footer-whatsapp">
-                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M20.5 11.8a8.4 8.4 0 0 1-12.4 7.4L3 20l.9-4.8A8.4 8.4 0 1 1 20.5 11.8Z"/><path d="M8.8 8.1c.2-.5.5-.5.8-.5h.4c.2 0 .3.1.4.4l.7 1.6c.1.2.1.4-.1.6l-.5.6c-.2.2-.2.4 0 .6.4.7 1 1.3 1.7 1.7.2.1.4.1.6-.1l.6-.7c.2-.2.4-.2.6-.1l1.5.7c.3.1.4.3.4.5 0 .4-.2 1.1-.7 1.5-.5.5-1.2.7-1.8.6-1-.2-2.2-.8-3.3-1.8-1.2-1.1-2-2.5-2.2-3.4-.2-.7 0-1.4.5-1.9.2-.2.4-.3.4-.3Z"/></svg>
-                    <span>WhatsApp</span>
-                  </a>
-                  <a href="tel:+256749846848" aria-label="Call MediDocs support" title="Direct call" className="md-footer-social md-footer-call">
-                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 11.2 19a19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.5 3a2 2 0 0 1-.6 1.9L7.1 10.5a16 16 0 0 0 6.4 6.4l1.9-1.9a2 2 0 0 1 1.9-.6l3 .5a2 2 0 0 1 1.7 2Z"/></svg>
-                    <span>Call</span>
-                  </a>
-                  <button type="button" onClick={() => setShowContactModal(true)} className="md-footer-message">
-                    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 3.9a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg>
-                    Message us
-                  </button>
+                <div>
+                  <h4 className="font-bold text-lg mb-4">Contact</h4>
+                  <ul className="space-y-3 text-sm">
+                    <li className="flex items-center gap-3">
+                      <svg className="w-5 h-5 text-emerald-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>
+                      <span className="text-emerald-100">kaigwaakram123@gmail.com</span>
+                    </li>
+                    <li className="flex items-center gap-3">
+                      <svg className="w-5 h-5 text-green-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2"><path d="M22 12c0-4.4-3.2-8-7.2-8C10.4 4 7.2 7.2 7.2 11.6c0 1.1.2 2.1.5 3.1l-1.7 3c-.2.4-.2.9 0 1.3l2.1 3c.2.4.4.7.7.9l3 2.1c.3.2.6.3 1 .2l1.1-3.3c.1-.4.1-.7-.1-1L20.2 12c0-1.1-.3-2.1-.5-3.1-.2-.4-.4-.8-.4-1.2 0-1.1.9-2 2-2"/></svg>
+                      <span className="text-emerald-100">Chat on WhatsApp</span>
+                    </li>
+                    <li className="flex items-center gap-3">
+                      <svg className="w-5 h-5 text-amber-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2"><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 11.2 19a19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.5 3a2 2 0 0 1-.6 1.9L7.1 10.5a16 16 0 0 0 6.4 6.4l1.9-1.9a2 2 0 0 1 1.9-.6l3 .5a2 2 0 0 1 1.7 2Z"/></svg>
+                      <span className="text-emerald-100">+256 749 846 848</span>
+                    </li>
+                    <li className="flex items-center gap-3">
+                      <svg className="w-5 h-5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8"><path d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-2m-7-11V5m0 0L9 7m7 7v4m-4 4H5m11 0h2m-2 0h2m-7 11V5m0 0L9 7"/></svg>
+                      <span className="text-emerald-100">Kampala, Uganda</span>
+                    </li>
+                  </ul>
+                </div>
                 </div>
               </div>
 
