@@ -3,40 +3,50 @@
 export const getDocumentUrl = (doc) => {
   if (!doc || typeof doc !== 'object') return null;
 
-  // Documents created at different points in MediDocs may use different
-  // casing for the stored file URL field. Prefer the current field names,
-  // but keep compatibility with existing records instead of requiring a
-  // database migration.
+  // Resource records have accumulated several URL field names over time.
+  // Normalize them here so every card and carousel uses the same source URL.
   const candidates = [
     doc.fileUrl,
+    doc.fileURL,
+    doc.file_url,
     doc.filePath,
     doc.filepath,
-    doc.url
+    doc.downloadUrl,
+    doc.download_url,
+    doc.documentUrl,
+    doc.document_url,
+    doc.sourceUrl,
+    doc.source_url,
+    doc.url,
+    doc.link
   ];
 
-  const url = candidates.find((value) => typeof value === 'string' && value.trim());
-  return url ? url.trim() : null;
-};
+  const candidate = candidates.find((value) => typeof value === 'string' && value.trim());
+  if (!candidate) return null;
 
-export const isValidDocumentUrl = (doc) => {
-  const url = getDocumentUrl(doc);
-  if (!url) return false;
+  const url = candidate.trim();
   try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    const parsed = new URL(url, window.location.origin);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    // Keep relative same-origin paths valid while preventing non-web schemes.
+    return parsed.origin === window.location.origin && url.startsWith('/')
+      ? parsed.href
+      : url;
   } catch {
-    return false;
+    return null;
   }
 };
+
+export const isValidDocumentUrl = (doc) => Boolean(getDocumentUrl(doc));
 
 // Escape HTML special characters for existing document rendering helpers.
 export const escapeHtml = (text) => {
   if (typeof text !== 'string') return '';
   return text
-    .replace(/&/g, '&')
-    .replace(/</g, '<')
-    .replace(/>/g, '>')
-    .replace(/"/g, '"')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
 };
 
@@ -44,7 +54,7 @@ export const getDocumentHostName = (value) => {
   const url = typeof value === 'string' ? value : getDocumentUrl(value);
   if (!url) return '';
   try {
-    return new URL(url).hostname.replace(/^www\./, '').toLowerCase();
+    return new URL(url, window.location.origin).hostname.replace(/^www\./, '').toLowerCase();
   } catch {
     return '';
   }
@@ -73,18 +83,18 @@ export const isCloudDocumentUrl = (value) => {
 };
 
 export const getDocumentFileName = (doc) => {
-  const preferred = [doc?.fileName, doc?.name, doc?.title]
+  const preferred = [doc?.fileName, doc?.filename, doc?.name, doc?.title]
     .find((value) => typeof value === 'string' && value.trim());
 
   const url = getDocumentUrl(doc);
   if (url) {
     try {
-      const parsed = new URL(url);
+      const parsed = new URL(url, window.location.origin);
       const pathPart = parsed.pathname || '';
       const decoded = decodeURIComponent(pathPart.substring(pathPart.lastIndexOf('/') + 1));
       const looksLikeRealFileName = decoded && /\.[A-Za-z0-9]{1,10}$/.test(decoded);
       if (looksLikeRealFileName) return decoded;
-    } catch (error) {
+    } catch {
       // Fall through to the document metadata.
     }
   }
@@ -114,36 +124,38 @@ export const readOnline = (doc) => {
     id: doc?.id || null,
     title: doc?.title || null,
     url,
-    urlType: typeof url,
     provider: isCloudDocumentUrl(url) ? getDocumentHostName(url) : 'direct'
   });
-  if (!url || !isValidDocumentUrl(doc)) {
-    alert('No read online link available for this document');
+  if (!url) {
+    window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
+      detail: { action: 'read', message: 'No read online link available for this document.' }
+    }));
     return;
   }
-  window.dispatchEvent(new CustomEvent('medidocs:read-document', { detail: doc }));
+  window.dispatchEvent(new CustomEvent('medidocs:read-document', { detail: { ...doc, fileUrl: url } }));
 };
 
 // Download through the MediDocs server for public cloud-drive shares.
-// This avoids browser CORS restrictions and, importantly, streams the actual
-// source file instead of downloading a preview/thumbnail page.
+// Direct file URLs use fetch with a same-window iframe fallback for CORS-restricted hosts.
 export const downloadDocument = async (doc) => {
   const url = getDocumentUrl(doc);
   console.info('[DocumentActions] download', {
     id: doc?.id || null,
     title: doc?.title || null,
     url,
-    urlType: typeof url,
     provider: isCloudDocumentUrl(url) ? getDocumentHostName(url) : 'direct'
   });
 
-  if (!url || !isValidDocumentUrl(doc)) {
-    alert('No download link available for this document');
+  if (!url) {
+    window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
+      detail: { action: 'download', message: 'No download link available for this document.' }
+    }));
     return;
   }
 
-  const fileName = getDocumentFileName(doc);
-  const cloudDownloadUrl = getDocumentContentUrl(doc, { download: true });
+  const normalizedDoc = { ...doc, fileUrl: url };
+  const fileName = getDocumentFileName(normalizedDoc);
+  const cloudDownloadUrl = getDocumentContentUrl(normalizedDoc, { download: true });
 
   if (cloudDownloadUrl) {
     const link = document.createElement('a');
@@ -156,11 +168,9 @@ export const downloadDocument = async (doc) => {
     return;
   }
 
-  // Firebase Storage and other direct file URLs keep the existing browser
-  // download behavior.
   try {
     const response = await fetch(url);
-    if (!response.ok) throw new Error('Network response was not ok');
+    if (!response.ok) throw new Error(`Download request failed: ${response.status}`);
 
     const blob = await response.blob();
     const blobUrl = window.URL.createObjectURL(blob);
@@ -170,7 +180,7 @@ export const downloadDocument = async (doc) => {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    window.URL.revokeObjectURL(blobUrl);
+    window.setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
   } catch (error) {
     console.error('[DocumentActions] direct download fetch failed; using same-window fallback', {
       id: doc?.id || null,
