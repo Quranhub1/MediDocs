@@ -7,8 +7,6 @@ import {
   deleteStorageFile,
   createStorageFolder,
   declinePayment,
-  updateSubscriptionExpiry,
-  getExpiringSubscriptions,
   lockExpiredSubscriptions,
   getSubscriptionCountdown,
   SUBSCRIPTION_PLANS,
@@ -127,7 +125,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
     totalSemesters: 0,
     totalUnits: 0
   });
-  const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [paystackPublicKey, setPaystackPublicKey] = useState('');
@@ -405,7 +402,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     setCreatingFolder(false);
   };
 
-  const loadConfig = async () => {
+  const loadConfig = useCallback(async () => {
     try {
       const token = await user.getIdToken();
       const response = await fetch('/api/config/paystack', {
@@ -418,7 +415,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
     } catch (error) {
       console.error('Error loading config:', error);
     }
-  };
+  }, [user]);
+
+  useEffect(() => {
+    if (activeTab === 'settings' && isAdmin) void loadConfig();
+  }, [activeTab, isAdmin, loadConfig]);
 
   const saveConfig = async (e) => {
     e.preventDefault();
@@ -1243,7 +1244,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                   </div>
                 </div>
 
-                {seedResult || seedError && (
+                {(seedResult || seedError) && (
                   <div className="bg-white rounded-xl shadow-md p-6 mb-6 border">
                     {seedResult && seedResult.message && (
                       <div className="bg-emerald-50 border border-emerald-100 rounded-lg p-4">
@@ -1534,6 +1535,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Or upload document</label>
                         <input ref={fileInputRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" onChange={(e) => setNewDoc({ ...newDoc, documentFile: e.target.files?.[0] || null })} className="w-full text-sm" />
+                        <label className="block mt-3 text-sm font-medium text-gray-700">Optional thumbnail image</label>
+                        <input type="file" accept="image/*" onChange={handleThumbnailChange} className="w-full text-sm mt-1" />
+                        {thumbnailPreview && <img src={thumbnailPreview} alt="Thumbnail preview" className="mt-2 h-24 w-36 rounded-lg object-cover border" />}
                         <p className="text-xs text-gray-500 mt-1">If a file is selected, it will be uploaded and its Storage URL will be saved automatically.</p>
                       </div>
                       <div>
