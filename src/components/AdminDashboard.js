@@ -1124,7 +1124,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                             <p className="text-sm text-gray-500">Main categories</p>
                           </div>
                         </div>
-                        <span className="text-2xl font-bold text-gray-900">{stats.totalCourses}</span>
+                        <span className="text-2xl font-bold text-gray-900">{courses.length}</span>
                       </div>
                       <div className="flex items-center justify-between p-4 bg-white rounded-xl border border-gray-100">
                         <div className="flex items-center gap-3">
@@ -1138,7 +1138,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                             <p className="text-sm text-gray-500">Academic periods</p>
                           </div>
                         </div>
-                        <span className="text-2xl font-bold text-gray-900">{stats.totalSemesters}</span>
+                        <span className="text-2xl font-bold text-gray-900">{semesters.length}</span>
                       </div>
                       <div className="flex items-center justify-between p-4 bg-white rounded-xl border border-gray-100">
                         <div className="flex items-center gap-3">
@@ -1152,7 +1152,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                             <p className="text-sm text-gray-500">Subject modules</p>
                           </div>
                         </div>
-                        <span className="text-2xl font-bold text-gray-900">{stats.totalUnits}</span>
+                        <span className="text-2xl font-bold text-gray-900">{units.length}</span>
                       </div>
                     </div>
                   </div>
