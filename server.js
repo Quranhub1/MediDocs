@@ -2474,19 +2474,23 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
       return res.status(403).json({ success: false, error: 'Admin access required' });
     }
 
-    // UHPAB programs from https://uhpab.go.ug/programs
+    // Program names/codes are based on UHPAB's official programs listing.
+    // The listing exposes semester counts for certificate programmes, but not
+    // a verifiable semester-by-semester course-unit curriculum for every diploma.
+    // Only seed semester counts that are explicitly published; do not fabricate
+    // unit names or placeholder study documents.
     const UHPAB_COURSES = [
-      // Certificate Programs
-      { code: 'CLT', name: 'Certificate in Medical Laboratory Techniques' },
-      { code: 'CTA', name: 'Certificate Medical Theatre Techniques' },
-      { code: 'CEC', name: 'Certificate in Emergency Care' },
-      { code: 'CPH', name: 'Certificate in Pharmacy' },
-      { code: 'CEH', name: 'Certificate in Environmental Health Sciences' },
-      { code: 'CMR', name: 'Certificate Medical Records and Health Informatics' },
-      { code: 'CN', name: 'Certificate in Nursing' },
-      { code: 'CM', name: 'Certificate in Midwifery' },
-      { code: 'CMHN', name: 'Certificate in Mental Health Nursing' },
-      // Diploma Programs
+      { code: 'CLT', name: 'Certificate in Medical Laboratory Techniques', semesters: 4 },
+      { code: 'CTA', name: 'Certificate Medical Theatre Techniques', semesters: 4 },
+      { code: 'CEC', name: 'Certificate in Emergency Care', semesters: 4 },
+      // CPH (Certificate in Pharmacy) is intentionally excluded: already maintained.
+      { code: 'CEH', name: 'Certificate in Environmental Health Sciences', semesters: 4 },
+      { code: 'CMR', name: 'Certificate Medical Records and Health Informatics', semesters: 4 },
+      { code: 'CN', name: 'Certificate in Nursing', semesters: 5 },
+      { code: 'CM', name: 'Certificate in Midwifery', semesters: 5 },
+      { code: 'CMHN', name: 'Certificate in Mental Health Nursing', semesters: 5 },
+      // UHPAB's page lists these diploma programmes, but does not expose a
+      // confirmed semester count for each in the available programme details.
       { code: 'DCM', name: 'Diploma in Clinical Medicine and Community Health' },
       { code: 'DMHND', name: 'Diploma in Mental Health Direct' },
       { code: 'MLT', name: 'Diploma in Medical Laboratory Technology' },
@@ -2518,109 +2522,62 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
       { code: 'HCO', name: 'Diploma in Clinical Oncology' },
     ];
 
-    const SEMESTERS = [
-      { id: 'semester-1', name: 'Semester 1', unitId: 'unit-1', unitName: 'Unit 1 - Introduction' },
-      { id: 'semester-2', name: 'Semester 2', unitId: 'unit-2', unitName: 'Unit 2 - Clinical Practice' },
-    ];
-
-    const sampleDocument = {
-      title: 'Introduction to {{COURSE_NAME}}',
-      filePath: '',
-      fileUrl: '',
-      documentFile: null,
-      thumbnailUrl: '',
-      description: 'Sample study material for {{COURSE_NAME}} - {{SEMESTER_NAME}}. Review key concepts and prepare for assessments.',
-      time: 'normal',
-      status: 'free',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-
     let coursesCreated = 0;
-    let coursesSkipped = 0;
+    let coursesFound = 0;
     let semestersCreated = 0;
-    let semestersSkipped = 0;
-    let unitsCreated = 0;
-    let unitsSkipped = 0;
-    let documentsCreated = 0;
-    let documentsSkipped = 0;
+    let semestersUpdated = 0;
+    let coursesWithoutPublishedSemesterCount = 0;
     const errors = [];
 
     for (const course of UHPAB_COURSES) {
       try {
-        // Check if course already exists
         const existingCourses = await adminDb.collection('RESOURCES_STUDYPEDIA')
           .where('courseId', '==', course.code)
           .limit(1)
           .get();
 
+        let courseRef;
         if (!existingCourses.empty) {
-          coursesSkipped++;
+          courseRef = existingCourses.docs[0].ref;
+          coursesFound++;
+        } else {
+          courseRef = await adminDb.collection('RESOURCES_STUDYPEDIA').add({
+            name: course.name,
+            courseId: course.code,
+            description: `${course.name} - UHPAB programme`,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          });
+          coursesCreated++;
+        }
+
+        // Never guess a semester count when UHPAB has not published one in the
+        // referenced programme listing. Existing data for those courses is kept.
+        if (!Number.isInteger(course.semesters) || course.semesters < 1) {
+          coursesWithoutPublishedSemesterCount++;
           continue;
         }
 
-        // Create course document
-        const courseRef = await adminDb.collection('RESOURCES_STUDYPEDIA').add({
-          name: course.name,
-          courseId: course.code,
-          description: `${course.name} - UHPAB accredited program`,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        });
-        coursesCreated++;
+        for (let index = 1; index <= course.semesters; index++) {
+          const semesterId = `semester-${index}`;
+          const semesterRef = courseRef.collection('semesters').doc(semesterId);
+          const existingSemester = await semesterRef.get();
+          const semesterData = {
+            name: `Semester ${index}`,
+            semesterId,
+            courseId: course.code,
+            updatedAt: new Date(),
+          };
 
-        // Create semesters under course
-        for (const sem of SEMESTERS) {
-          const semRef = courseRef.collection('semesters').doc(sem.id);
-          const existingSem = await semRef.get();
-
-          if (!existingSem.exists) {
-            await semRef.set({
-              name: sem.name,
-              semesterId: sem.id,
-              courseId: course.code,
-              createdAt: new Date(),
-              updatedAt: new Date(),
-            });
+          if (!existingSemester.exists) {
+            semesterData.createdAt = new Date();
+            await semesterRef.set(semesterData);
             semestersCreated++;
           } else {
-            semestersSkipped++;
-          }
-
-          // Create course unit under semester
-          const unitRef = semRef.collection('courseunits').doc(sem.unitId);
-          const existingUnit = await unitRef.get();
-
-          if (!existingUnit.exists) {
-            await unitRef.set({
-              name: sem.unitName,
-              unitId: sem.unitId,
-              courseId: course.code,
-              semesterId: sem.id,
-              createdAt: new Date(),
-              updatedAt: new Date(),
-            });
-            unitsCreated++;
-          } else {
-            unitsSkipped++;
-          }
-
-          // Create sample document under course unit
-          const docRef = unitRef.collection('documents').doc(sem.unitId);
-          const existingDoc = await docRef.get();
-
-          if (!existingDoc.exists) {
-            await docRef.set({
-              ...sampleDocument,
-              title: `Introduction to ${course.name}`,
-              description: `Sample study material for ${course.name} - ${sem.name}. Review key concepts and prepare for assessments.`,
-              courseId: course.code,
-              semesterId: sem.id,
-              unitId: sem.unitId,
-            });
-            documentsCreated++;
-          } else {
-            documentsSkipped++;
+            // Update canonical metadata without deleting existing course units
+            // or documents beneath this semester.
+            await semesterRef.set(semesterData, { merge: true });
+            semestersUpdated++;
           }
         }
       } catch (err) {
@@ -2628,22 +2585,25 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
       }
     }
 
-    res.json({
-      success: true,
+    return res.json({
+      success: errors.length === 0,
       coursesCreated,
-      coursesSkipped,
+      coursesFound,
       semestersCreated,
-      semestersSkipped,
-      unitsCreated,
-      unitsSkipped,
-      documentsCreated,
-      documentsSkipped,
+      semestersUpdated,
+      coursesWithoutPublishedSemesterCount,
+      // No placeholder units/documents are generated: UHPAB's programme page
+      // does not provide actual unit-level curriculum data.
+      unitsCreated: 0,
+      documentsCreated: 0,
       totalCourses: UHPAB_COURSES.length,
+      excludedCourses: ['CPH'],
+      source: 'https://uhpab.go.ug/programs/',
       errors: errors.slice(0, 10),
     });
   } catch (error) {
     console.error('[SEED-UHPAB] Error:', error);
-    res.status(500).json({ success: false, error: error?.message || String(error) });
+    return res.status(500).json({ success: false, error: error?.message || String(error) });
   }
 });
 
