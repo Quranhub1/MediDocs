@@ -42,12 +42,17 @@ export const subscribeToCourses = (onData, onError) => {
   return onSnapshot(
     collection(db, 'RESOURCES_STUDYPEDIA'),
     (snapshot) => {
-      const courses = snapshot.docs.map((item) => ({
-        id: item.id,
-        ...item.data(),
-        name: item.data().name || item.id,
-        createdAtDate: convertTimestamp(item.data().createdAt)
-      }));
+      const courses = snapshot.docs.map((item) => {
+        const data = item.data();
+        return {
+          id: item.id,
+          ...data,
+          // Preserve the course's Firestore description explicitly for CourseGrid.
+          description: typeof data.description === 'string' ? data.description.trim() : '',
+          name: data.name || item.id,
+          createdAtDate: convertTimestamp(data.createdAt)
+        };
+      });
       onData(courses);
     },
     (error) => {
