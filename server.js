@@ -1765,6 +1765,62 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
       },
     };;
 
+    // Read the committed outline file as the source of truth for seeding.
+    // Unit IDs are normalized to the course heading's code because the source file
+    // contains a few legacy prefixes that would otherwise collide across courses.
+    const loadCourseOutlinesFromFile = () => {
+      try {
+        const fs = require('fs');
+        const outlinePath = path.join(__dirname, 'course_outlines.txt');
+        const text = fs.readFileSync(outlinePath, 'utf8');
+        const outlines = {};
+        let currentCourse = null;
+        let currentSemester = null;
+
+        for (const line of text.split(/\\r?\\n/)) {
+          const courseMatch = line.match(/^===\\s*([A-Z0-9]+)\\s+—\\s+(.+?)\\s+\\((\\d+)\\s+semesters?\\)\\s*===/);
+          if (courseMatch) {
+            currentCourse = {
+              code: courseMatch[1],
+              title: courseMatch[2].trim(),
+              semesterCount: Number(courseMatch[3]),
+            };
+            outlines[currentCourse.code] = {};
+            currentSemester = null;
+            continue;
+          }
+
+          const semesterMatch = line.match(/^\\s*Semester\\s+(\\d+):\\s*\\d+\\s+units?/);
+          if (semesterMatch && currentCourse) {
+            currentSemester = Number(semesterMatch[1]);
+            outlines[currentCourse.code][currentSemester] = [];
+            continue;
+          }
+
+          const unitMatch = line.match(/^\\s*•\\s*[A-Z0-9]+-S(\\d+)-U(\\d+)\\s+—\\s+(.+?)\\s*$/);
+          if (unitMatch && currentCourse && currentSemester) {
+            const semesterNumber = Number(unitMatch[1]);
+            const unitNumber = Number(unitMatch[2]);
+            if (semesterNumber !== currentSemester) continue;
+            outlines[currentCourse.code][currentSemester].push({
+              unitId: `${currentCourse.code}-S${currentSemester}-U${unitNumber}`,
+              name: unitMatch[3].trim(),
+            });
+          }
+        }
+
+        if (Object.keys(outlines).length === 0) {
+          throw new Error('course_outlines.txt contained no recognized course outlines');
+        }
+        return outlines;
+      } catch (error) {
+        console.error('[SEED-UHPAB] Could not load course_outlines.txt; using embedded fallback outlines:', error.message);
+        return COURSE_UNITS;
+      }
+    };
+
+    const SEED_COURSE_UNITS = loadCourseOutlinesFromFile();
+
     // Generate semester names
     const generateSemesters = (count) => {
       const semesters = [];
@@ -1779,7 +1835,7 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
 
     // Use only explicitly configured course outlines. Never invent generic curriculum units.
     const generateUnits = (semesterNum, courseCode) => {
-      const semesterUnits = COURSE_UNITS[courseCode]?.[semesterNum];
+      const semesterUnits = SEED_COURSE_UNITS[courseCode]?.[semesterNum];
       if (!Array.isArray(semesterUnits) || semesterUnits.length === 0) return [];
       return semesterUnits.map((unit, index) => ({
         id: unit.unitId || `${courseCode}-S${semesterNum}-U${index + 1}`,
@@ -1832,7 +1888,7 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
           coursesCreated++;
         }
 
-        const configuredSemesters = COURSE_UNITS[course.code] || {};
+        const configuredSemesters = SEED_COURSE_UNITS[course.code] || {};
         const semesters = generateSemesters(course.semesters);
 
         // Create semesters under course
@@ -1922,7 +1978,7 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
       documentsCreated,
       documentsSkipped,
       totalCourses: UHPAB_COURSES.length,
-      configuredCourseOutlines: Object.keys(COURSE_UNITS).length,
+      configuredCourseOutlines: Object.keys(SEED_COURSE_UNITS).length,
       sampleDocumentsPerUnit: SAMPLE_DOCUMENTS_PER_UNIT,
       excludedCourses: ['CPH'],
       missingOutlineCount: errors.filter(error => String(error.error || '').includes('No supplied course outline')).length,
