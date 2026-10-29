@@ -1412,6 +1412,9 @@ const generateSitemapXml = async () => {
 };
 
 app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
+  // Permanently retired after successful one-time seeding. Keep this guard
+  // ahead of all authentication and database logic to prevent any rerun.
+  return res.status(410).json({ success: false, retired: true, error: 'UHPAB seeding has been permanently retired.' });
   try {
     if (!adminAuth || !adminDb) {
       return res.status(503).json({ success: false, error: 'Admin SDK not configured' });
