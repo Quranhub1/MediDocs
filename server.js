@@ -2609,12 +2609,9 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
 
     let coursesCreated = 0;
     let coursesFound = 0;
-    let semestersCreated = 0;
-    let semestersUpdated = 0;
-    let unitsCreated = 0;
-    let unitsUpdated = 0;
-    let documentsCreated = 0;
-    let documentsUpdated = 0;
+    let semestersUpserted = 0;
+    let unitsUpserted = 0;
+    let sampleDocumentsUpserted = 0;
     let coursesWithoutPublishedSemesterCount = 0;
     const errors = [];
     let writeBatch = adminDb.batch();
@@ -2669,49 +2666,33 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
         for (let index = 1; index <= course.semesters; index++) {
           const semesterId = `semester-${index}`;
           const semesterRef = courseRef.collection('semesters').doc(semesterId);
-          const semesterSnap = await semesterRef.get();
           const semesterData = {
             name: `Semester ${index}`,
             semesterId,
             courseId: course.code,
             updatedAt: new Date(),
           };
-
-          if (!semesterSnap.exists) {
-            semesterData.createdAt = new Date();
-            await queueWrite(semesterRef, semesterData, { merge: false });
-            semestersCreated++;
-          } else {
-            await queueWrite(semesterRef, semesterData);
-            semestersUpdated++;
-          }
+          await queueWrite(semesterRef, semesterData);
+          semestersUpserted++;
 
           const units = generateUnits(index, course.code);
           for (const unit of units) {
             const unitRef = semesterRef.collection('courseunits').doc(unit.unitId);
-            const unitSnap = await unitRef.get();
             const unitData = {
               name: unit.name,
               unitId: unit.unitId,
               courseId: course.code,
               semesterId,
               updatedAt: new Date(),
+              createdAt: new Date(),
             };
-
-            if (!unitSnap.exists) {
-              unitData.createdAt = new Date();
-              await queueWrite(unitRef, unitData, { merge: false });
-              unitsCreated++;
-            } else {
-              await queueWrite(unitRef, unitData);
-              unitsUpdated++;
-            }
+            await queueWrite(unitRef, unitData);
+            unitsUpserted++;
 
             const documentsRef = unitRef.collection('documents');
             for (let sampleIndex = 1; sampleIndex <= SAMPLE_DOCUMENTS_PER_UNIT; sampleIndex++) {
               const sampleId = `sample-${unit.unitId.toLowerCase()}-${sampleIndex}`;
               const sampleRef = documentsRef.doc(sampleId);
-              const sampleSnap = await sampleRef.get();
               const documentData = {
                 title: `Sample Document ${sampleIndex} - ${unit.name}`,
                 fileUrl: SAMPLE_DOCUMENT_URL,
@@ -2720,21 +2701,17 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
                 description: `MediDocs sample record for ${course.name}, Semester ${index}, ${unit.name}. This links to a generic test PDF and is a placeholder only; replace it with a real course document before treating it as study material.`,
                 time: 'normal',
                 status: 'free',
-                createdAt: sampleSnap.exists && sampleSnap.data().createdAt ? sampleSnap.data().createdAt : new Date(),
+                createdAt: new Date(),
                 isSample: true,
                 courseId: course.code,
                 semesterId,
                 unitId: unit.unitId,
               };
 
-              if (!sampleSnap.exists) {
-                await queueWrite(sampleRef, documentData, { merge: false });
-                documentsCreated++;
-              } else {
-                // Update only our deterministic sample records; real documents are untouched.
-                await queueWrite(sampleRef, documentData);
-                documentsUpdated++;
-              }
+              // Deterministic IDs make reruns safe. Only these sample records are
+              // upserted; user-uploaded documents with other IDs are untouched.
+              await queueWrite(sampleRef, documentData);
+              sampleDocumentsUpserted++;
             }
           }
         }
@@ -2753,12 +2730,9 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
       success: errors.length === 0,
       coursesCreated,
       coursesFound,
-      semestersCreated,
-      semestersUpdated,
-      unitsCreated,
-      unitsUpdated,
-      documentsCreated,
-      documentsUpdated,
+      semestersUpserted,
+      unitsUpserted,
+      sampleDocumentsUpserted,
       coursesWithoutPublishedSemesterCount,
       totalCourses: UHPAB_COURSES.length,
       totalUnitsConfigured: UHPAB_COURSES.reduce((total, course) => {
