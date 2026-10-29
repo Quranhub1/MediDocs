@@ -32,7 +32,6 @@ If you discover a security vulnerability in MediDocs, please report it responsib
 - `.env.example` provides a template without real values
 
 ### Server Security
-- Paystack references are sanitized before use in outgoing HTTP requests
 - Rate limiting is applied to API endpoints to prevent abuse
 - AI proxy caches responses to reduce external API exposure
 - The backend never exposes the Groq API key to the client

@@ -11,20 +11,11 @@ app.use(express.static(path.join(__dirname, 'build')));
 
 app.set('trust proxy', 1);
 
-const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
 const GROQ_API_KEY = process.env.REACT_APP_OPENAI_API_KEY || process.env.GROQ_API_KEY;
 const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
 const GOOGLE_APPS_SCRIPT_URL = (process.env.GOOGLE_APPS_SCRIPT_URL || '').trim();
 const GOOGLE_APPS_SCRIPT_SECRET = process.env.GOOGLE_APPS_SCRIPT_SECRET || '';
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-
-let paystackConfig = {
-  publicKey: process.env.REACT_APP_PAYSTACK_PUBLIC_KEY || '',
-  secretKey: PAYSTACK_SECRET_KEY || ''
-};
-
-const PAYSTACK_BASE_URL = 'https://api.paystack.co';
-const PAYSTACK_VERIFY_PATH = '/transaction/verify';
 
 const aiMemoryCache = new Map();
 const AI_CACHE_MAX_ENTRIES = 10000;
@@ -128,38 +119,12 @@ app.get('/api/admin/status', async (req, res) => {
   }
 });
 
-async function loadPaystackConfig() {
-  try {
-    if (!adminDb) return;
-    const docRef = adminDb.collection('config').doc('paystack');
-    const docSnap = await docRef.get();
-    if (docSnap.exists) {
-      const data = docSnap.data();
-      if (data.publicKey) paystackConfig.publicKey = data.publicKey;
-      if (data.secretKey) paystackConfig.secretKey = data.secretKey;
-      console.log('Paystack config loaded from Firestore');
-    }
-  } catch (error) {
-    console.error('Error loading Paystack config from Firestore:', error);
-  }
-}
-
-loadPaystackConfig();
-
 const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 1000,
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, error: 'Too many requests, please try again later.' }
-});
-
-const paystackLimiter = rateLimit({
-  windowMs: 5 * 60 * 1000,
-  max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, error: 'Too many payment verification requests, please try again later.' }
 });
 
 const aiLimiter = rateLimit({
@@ -1237,67 +1202,6 @@ app.get('/api/daily-report-data', async (req, res) => {
   } catch (error) {
     console.error('Daily report data error:', error);
     res.status(500).json({ success: false, error: 'Unable to generate daily report data' });
-  }
-});
-
-const sanitizePaystackReference = (reference) => {
-  if (typeof reference !== 'string') return null;
-  const trimmed = reference.trim();
-  if (!trimmed) return null;
-  if (!/^[A-Za-z0-9][A-Za-z0-9\-_./]*$/.test(trimmed)) return null;
-  if (trimmed.includes('..')) return null;
-  return trimmed;
-};
-
-app.post('/api/paystack/verify', paystackLimiter, async (req, res) => {
-  try {
-    const { reference } = req.body;
-    const safeReference = sanitizePaystackReference(reference);
-    if (!safeReference) return res.status(400).json({ success: false, error: 'Invalid reference format' });
-    const verifyUrl = `${PAYSTACK_BASE_URL}${PAYSTACK_VERIFY_PATH}/${encodeURIComponent(safeReference)}`;
-    const response = await fetch(verifyUrl, { method: 'GET', headers: { 'Authorization': `Bearer ${paystackConfig.secretKey}` } });
-    const data = await response.json();
-    if (data.status && data.data && data.data.status === 'success') res.json({ success: true, data: data.data });
-    else res.json({ success: false, error: data.message || 'Payment verification failed' });
-  } catch (error) {
-    console.error('Paystack verify error:', error);
-    res.status(500).json({ success: false, error: error.message });
-  }
-});
-
-app.post('/api/paystack/webhook', paystackLimiter, (req, res) => {
-  const payload = req.body;
-  console.log('Paystack webhook received:', payload);
-  if (payload.event === 'charge.success') console.log('Payment successful:', payload.data);
-  res.status(200).send('OK');
-});
-
-app.get('/api/config/paystack', (req, res) => {
-  res.json({ publicKey: paystackConfig.publicKey || process.env.REACT_APP_PAYSTACK_PUBLIC_KEY || '' });
-});
-
-app.post('/api/config/paystack', generalLimiter, async (req, res) => {
-  try {
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
-    if (!token) return res.status(401).json({ success: false, error: 'Missing authorization token' });
-    if (!adminDb || !adminAuth) return res.status(500).json({ success: false, error: 'Admin SDK not initialized' });
-    let decodedToken;
-    try { decodedToken = await adminAuth.verifyIdToken(token); }
-    catch (error) { return res.status(401).json({ success: false, error: 'Invalid token' }); }
-    if (!isConfiguredAdmin(decodedToken.email)) return res.status(403).json({ success: false, error: 'Forbidden' });
-    const { publicKey, secretKey } = req.body;
-    if (!publicKey && !secretKey) return res.status(400).json({ success: false, error: 'At least one key is required' });
-    const updateData = { updatedAt: new Date().toISOString() };
-    if (publicKey) updateData.publicKey = publicKey;
-    if (secretKey) updateData.secretKey = secretKey;
-    await adminDb.collection('config').doc('paystack').set(updateData, { merge: true });
-    if (publicKey) paystackConfig.publicKey = publicKey;
-    if (secretKey) paystackConfig.secretKey = secretKey;
-    res.json({ success: true, message: 'Paystack config updated' });
-  } catch (error) {
-    console.error('Error updating Paystack config:', error);
-    res.status(500).json({ success: false, error: error.message });
   }
 });
 

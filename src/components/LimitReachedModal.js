@@ -57,7 +57,7 @@ const LimitReachedModal = ({ show, onClose, onChoosePlan, viewedCount }) => {
           <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 mb-5 text-sm text-emerald-800">
             <p className="font-medium mb-1">Payment via Mobile Money</p>
             <p>Pay to <span className="font-bold">{PAYMENT_RECIPIENT}</span> ({PAYMENT_PHONE})</p>
-            <p>You'll complete payment securely through Paystack.</p>
+            <p>You'll complete payment via Mobile Money.</p>
           </div>
 
           <button

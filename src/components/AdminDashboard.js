@@ -174,10 +174,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
   });
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [paystackPublicKey, setPaystackPublicKey] = useState('');
-  const [paystackSecretKey, setPaystackSecretKey] = useState('');
-  const [savingConfig, setSavingConfig] = useState(false);
-  const [configMessage, setConfigMessage] = useState('');
   const [paymentActionLoading, setPaymentActionLoading] = useState({});
   const [subscriptionCountdowns, setSubscriptionCountdowns] = useState({});
 
@@ -450,55 +446,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
       setStorageMessage('Error creating folder');
     }
     setCreatingFolder(false);
-  };
-
-  const loadConfig = useCallback(async () => {
-    try {
-      const token = await user.getIdToken();
-      const response = await fetch('/api/config/paystack', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setPaystackPublicKey(data.publicKey || '');
-      }
-    } catch (error) {
-      console.error('Error loading config:', error);
-    }
-  }, [user]);
-
-  useEffect(() => {
-    if (activeTab === 'settings' && isAdmin) void loadConfig();
-  }, [activeTab, isAdmin, loadConfig]);
-
-  const saveConfig = async (e) => {
-    e.preventDefault();
-    setSavingConfig(true);
-    setConfigMessage('');
-    try {
-      const token = await user.getIdToken();
-      const response = await fetch('/api/config/paystack', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          publicKey: paystackPublicKey,
-          secretKey: paystackSecretKey
-        })
-      });
-      const data = await response.json();
-      if (response.ok) {
-        setConfigMessage('Paystack configuration saved successfully');
-        setPaystackSecretKey('');
-      } else {
-        setConfigMessage(data.error || 'Failed to save configuration');
-      }
-    } catch (error) {
-      setConfigMessage('Error saving configuration');
-    }
-    setSavingConfig(false);
   };
 
   const handleAddCourse = async (e) => {
@@ -1996,46 +1943,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
                     className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-medium hover:bg-emerald-700 transition-colors shadow-sm"
                   >
                     Register User
-                  </button>
-                </form>
-              </div>
-            )}
-
-            {activeTab === 'settings' && (
-              <div className="bg-white rounded-xl shadow-md p-6 max-w-2xl">
-                <h2 className="text-2xl font-bold mb-6 text-gray-800">Paystack Configuration</h2>
-                <form onSubmit={saveConfig} className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Public Key</label>
-                    <input
-                      type="text"
-                      value={paystackPublicKey}
-                      onChange={(e) => setPaystackPublicKey(e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                      placeholder="pk_test_..."
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Secret Key</label>
-                    <input
-                      type="password"
-                      value={paystackSecretKey}
-                      onChange={(e) => setPaystackSecretKey(e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                      placeholder="sk_test_..."
-                    />
-                  </div>
-                  {configMessage && (
-                    <p className={`text-sm ${configMessage.includes('success') ? 'text-green-600' : 'text-red-600'}`}>
-                      {configMessage}
-                    </p>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={savingConfig}
-                    className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-medium hover:bg-emerald-700 transition-colors shadow-sm disabled:opacity-50"
-                  >
-                    {savingConfig ? 'Saving...' : 'Save Configuration'}
                   </button>
                 </form>
               </div>

@@ -31,10 +31,6 @@ services:
         value: your_groq_api_key
       - key: GROQ_MODEL
         value: llama-3.3-70b-versatile
-      - key: REACT_APP_PAYSTACK_PUBLIC_KEY
-        value: pk_test_your_paystack_public_key
-      - key: PAYSTACK_SECRET_KEY
-        value: sk_test_your_paystack_secret_key
       - key: EMAIL_USER
         value: your_email@gmail.com
       - key: EMAIL_PASS

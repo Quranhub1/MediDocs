@@ -8,7 +8,6 @@ MediDocs Uganda is a medical education platform built with React, Firebase, and 
 - **AI Study Assistant**: Real Groq-powered chat with document-aware recommendations, page guidance, summarization, and text-to-speech
 - **Course Browser**: Browse courses, semesters, and course units with hierarchical navigation
 - **Document Library**: Read online or download study materials with thumbnail previews
-- **Paystack Payments**: Subscription billing with weekly, monthly, and yearly plans in UGX
 - **Admin Dashboard**: Manage documents, users, payments, and subscriptions
 - **Responsive Design**: Mobile-first UI with Tailwind CSS, works on all screen sizes
 - **Performance Optimized**: Local caching, lazy loading, and memoized rendering
@@ -45,7 +44,7 @@ MediDocs Uganda is a medical education platform built with React, Firebase, and 
 │   ├── App.css
 │   ├── index.js
 │   └── index.css
-├── server.js               # Express backend for AI proxy and Paystack verification
+├── server.js               # Express backend for AI proxy
 ├── package.json
 ├── .env.example
 ├── firestore.rules
@@ -60,7 +59,6 @@ MediDocs Uganda is a medical education platform built with React, Firebase, and 
 - npm or yarn
 - Firebase project
 - Groq API key
-- Paystack account
 
 ### Installation
 
@@ -82,8 +80,6 @@ REACT_APP_FIREBASE_STORAGE_BUCKET=your_project.firebasestorage.app
 REACT_APP_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
 REACT_APP_FIREBASE_APP_ID=your_app_id
 REACT_APP_OPENAI_API_KEY=your_groq_api_key
-REACT_APP_PAYSTACK_PUBLIC_KEY=pk_test_your_paystack_public_key
-PAYSTACK_SECRET_KEY=sk_test_your_paystack_secret_key
 ```
 
 ### Development
@@ -100,8 +96,6 @@ npm run dev
 
 The Express backend runs on port 4000 by default and provides:
 - `/api/ai/chat` - Server-side Groq proxy with in-memory caching
-- `/api/paystack/verify` - Paystack transaction verification
-- `/api/paystack/webhook` - Paystack webhook handler
 
 ### Production Build
 
@@ -110,18 +104,6 @@ npm run build
 ```
 
 Build artifacts will be in the `build/` directory. Serve with the Express backend for full functionality.
-
-## Payment Integration
-
-MediDocs uses Paystack for subscription payments in UGX:
-
-- Weekly: UGX 5,000
-- Monthly: UGX 15,000
-- Yearly: UGX 60,000
-
-Payments are sent to **KABALI MADINA** at **+256 749 846 848**.
-
-After successful payment, the admin reviews and approves subscriptions from the Admin Dashboard.
 
 ## Admin Dashboard
 
