@@ -131,6 +131,18 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [storageMessage, setStorageMessage] = useState('');
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState(false);
+  const [articleLoading, setArticleLoading] = useState(false);
+  const [articleResult, setArticleResult] = useState(null);
+  const [articleError, setArticleError] = useState(null);
+  const [flashcardLoading, setFlashcardLoading] = useState(false);
+  const [flashcardResult, setFlashcardResult] = useState(null);
+  const [flashcardError, setFlashcardError] = useState(null);
+  const [quizLoading, setQuizLoading] = useState(false);
+  const [quizResult, setQuizResult] = useState(null);
+  const [quizError, setQuizError] = useState(null);
+  const [uhpabLoading, setUhpabLoading] = useState(false);
+  const [uhpabResult, setUhpabResult] = useState(null);
+  const [uhpabError, setUhpabError] = useState(null);
 
   const ADMIN_EMAIL = 'kaigwaakram123@gmail.com';
   const ADMIN_PHONE = '256749846848';
@@ -653,6 +665,234 @@ const AdminDashboard = ({ user, onViewChange }) => {
     }
   };
 
+  const seedThumbnails = async () => {
+    if (!currentUser) {
+      setSeedError('You must be signed in to seed thumbnails.');
+      return;
+    }
+    try {
+      setSeedLoading(true);
+      setSeedResult(null);
+      setSeedError(null);
+
+      const token = await currentUser.getIdToken();
+      const response = await fetch('/api/admin/seed-thumbnails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const responseText = await response.text();
+      let data;
+      try {
+        data = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        const contentType = response.headers.get('content-type') || '';
+        if (contentType.includes('text/html') || /^\s*<!doctype html|^\s*<html/i.test(responseText)) {
+          throw new Error(
+            `Thumbnail API returned an HTML page instead of JSON (HTTP ${response.status}). The server route may be missing or the app may be pointing at the wrong backend. Please retry after the latest server deployment is live.`
+          );
+        }
+        throw new Error(`Thumbnail API returned an invalid response (HTTP ${response.status}).`);
+      }
+
+      if (!response.ok) {
+        setSeedError(data.error || `Request failed with status ${response.status}`);
+        return;
+      }
+
+      if (data.skipped) {
+        setSeedResult({
+          message: data.reason || 'Thumbnail seeding already completed.',
+          processed: data.processed,
+          skipped: data.skipped,
+          failed: data.failed,
+          total: data.total,
+        });
+      } else {
+        setSeedResult({
+          message: `Thumbnail seeding complete! ${data.processed} thumbnails created, ${data.skipped} already existed, ${data.failed} failed.`,
+          processed: data.processed,
+          skipped: data.skipped,
+          failed: data.failed,
+          total: data.total,
+          remaining: data.remaining,
+          errors: data.errors,
+        });
+      }
+    } catch (error) {
+      setSeedError(error?.message || 'Thumbnail seeding failed.');
+    } finally {
+      setSeedLoading(false);
+    }
+  };
+
+  const seedArticles = async () => {
+    if (!currentUser) {
+      setArticleError('You must be signed in to generate articles.');
+      return;
+    }
+    try {
+      setArticleLoading(true);
+      setArticleResult(null);
+      setArticleError(null);
+
+      const token = await currentUser.getIdToken();
+      const response = await fetch('/api/admin/generate-articles', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setArticleError(data.error || `Request failed with status ${response.status}`);
+        return;
+      }
+
+      setArticleResult({
+        message: data.success ? `Articles generated! ${data.generated} created, ${data.deleted} old articles removed.` : data.error || 'Article generation failed.',
+        generated: data.generated || 0,
+        deleted: data.deleted || 0,
+        total: data.total || 0,
+        articles: data.articles,
+      });
+    } catch (error) {
+      setArticleError(error?.message || 'Article generation failed.');
+    } finally {
+      setArticleLoading(false);
+    }
+  };
+
+  const seedFlashcards = async () => {
+    if (!currentUser) {
+      setFlashcardError('You must be signed in to generate flashcards.');
+      return;
+    }
+    try {
+      setFlashcardLoading(true);
+      setFlashcardResult(null);
+      setFlashcardError(null);
+
+      const token = await currentUser.getIdToken();
+      const response = await fetch('/api/admin/generate-flashcards', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setFlashcardError(data.error || `Request failed with status ${response.status}`);
+        return;
+      }
+
+      setFlashcardResult({
+        message: data.success ? `Flashcards generated! ${data.generated} created, ${data.deleted} old cards removed.` : data.error || 'Flashcard generation failed.',
+        generated: data.generated || 0,
+        deleted: data.deleted || 0,
+        total: data.total || 0,
+      });
+    } catch (error) {
+      setFlashcardError(error?.message || 'Flashcard generation failed.');
+    } finally {
+      setFlashcardLoading(false);
+    }
+  };
+
+  const seedQuizzes = async () => {
+    if (!currentUser) {
+      setQuizError('You must be signed in to generate quizzes.');
+      return;
+    }
+    try {
+      setQuizLoading(true);
+      setQuizResult(null);
+      setQuizError(null);
+
+      const token = await currentUser.getIdToken();
+      const response = await fetch('/api/admin/generate-quizzes', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setQuizError(data.error || `Request failed with status ${response.status}`);
+        return;
+      }
+
+      setQuizResult({
+        message: data.success ? `Quizzes generated! ${data.generated} created, ${data.deleted} old quizzes removed.` : data.error || 'Quiz generation failed.',
+        generated: data.generated || 0,
+        deleted: data.deleted || 0,
+        total: data.total || 0,
+      });
+    } catch (error) {
+      setQuizError(error?.message || 'Quiz generation failed.');
+    } finally {
+      setQuizLoading(false);
+    }
+  };
+
+  const seedUHPAB = async () => {
+    if (!currentUser) {
+      setUhpabError('You must be signed in to seed UHPAB courses.');
+      return;
+    }
+    try {
+      setUhpabLoading(true);
+      setUhpabResult(null);
+      setUhpabError(null);
+
+      const token = await currentUser.getIdToken();
+      const response = await fetch('/api/admin/seed-uhpab', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setUhpabError(data.error || `Request failed with status ${response.status}`);
+        return;
+      }
+
+      setUhpabResult({
+        message: data.success ? `UHPAB seeding complete! ${data.coursesCreated} courses created, ${data.coursesSkipped} already existed, ${data.documentsCreated} sample documents created, ${data.documentsSkipped} already existed.` : data.error || 'UHPAB seeding failed.',
+        coursesCreated: data.coursesCreated || 0,
+        coursesSkipped: data.coursesSkipped || 0,
+        semestersCreated: data.semestersCreated || 0,
+        semestersSkipped: data.semestersSkipped || 0,
+        unitsCreated: data.unitsCreated || 0,
+        unitsSkipped: data.unitsSkipped || 0,
+        documentsCreated: data.documentsCreated || 0,
+        documentsSkipped: data.documentsSkipped || 0,
+        total: data.totalCourses || 0,
+        errors: data.errors,
+      });
+    } catch (error) {
+      setUhpabError(error?.message || 'UHPAB seeding failed.');
+    } finally {
+      setUhpabLoading(false);
+    }
+  };
+
   const markAsLatest = async (document) => {
     try {
       const docRefUpdate = docRef(db, document.fullPath);
@@ -1108,9 +1348,61 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           <p className="text-sm text-gray-500">Approve subscription payments</p>
                         </div>
                       </button>
+                      <button
+                        onClick={seedUHPAB}
+                        disabled={uhpabLoading}
+                        className={`w-full flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-100 hover:border-emerald-300 hover:shadow-sm transition-all text-left ${uhpabLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      >
+                        <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
+                          <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path>
+                          </svg>
+                        </div>
+                        <div>
+                          <p className="font-medium text-gray-900">
+                            {uhpabLoading ? 'Seeding UHPAB...' : 'Seed UHPAB Courses'}
+                          </p>
+                          <p className="text-sm text-gray-500">
+                            {uhpabLoading ? 'Seeding courses, semesters & units...' : 'Seed UHPAB courses & sample documents'}
+                          </p>
+                        </div>
+                      </button>
                     </div>
                   </div>
                 </div>
+
+                {uhpabResult || uhpabError && (
+                  <div className="bg-white rounded-xl shadow-md p-6 mb-6 border">
+                    {uhpabResult && uhpabResult.message && (
+                      <div className="bg-blue-50 border border-blue-100 rounded-lg p-4">
+                        <h4 className="font-semibold text-blue-900 mb-2">UHPAB Courses Seeding Complete</h4>
+                        <p className="text-blue-800 text-sm mb-3">{uhpabResult.message}</p>
+                        <div className="flex gap-4 text-xs text-blue-700">
+                          <span>Courses: <span className="font-bold">{uhpabResult.coursesCreated}</span> created, <span className="font-bold">{uhpabResult.coursesSkipped}</span> skipped</span>
+                          <span>Semesters: <span className="font-bold">{uhpabResult.semestersCreated}</span> created, <span className="font-bold">{uhpabResult.semestersSkipped}</span> skipped</span>
+                          <span>Units: <span className="font-bold">{uhpabResult.unitsCreated}</span> created, <span className="font-bold">{uhpabResult.unitsSkipped}</span> skipped</span>
+                          <span>Documents: <span className="font-bold">{uhpabResult.documentsCreated}</span> created, <span className="font-bold">{uhpabResult.documentsSkipped}</span> skipped</span>
+                        </div>
+                        {uhpabResult.errors && uhpabResult.errors.length > 0 && (
+                          <div className="mt-3">
+                            <p className="text-xs font-medium text-blue-900 mb-1">Errors:</p>
+                            <ul className="text-xs text-blue-600 list-disc list-inside space-y-1">
+                              {uhpabResult.errors.map((e, i) => (
+                                <li key={i}>{e.course}: {e.error}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {uhpabError && (
+                      <div className="bg-red-50 border border-red-100 rounded-lg p-4">
+                        <h4 className="font-semibold text-red-900 mb-2">UHPAB Seeding Error</h4>
+                        <p className="text-red-800 text-sm">{uhpabError}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="bg-gradient-to-r from-emerald-500 to-teal-600 rounded-2xl p-6 text-white">
                   <h3 className="text-lg font-semibold mb-2">Platform Health</h3>
