@@ -1411,6 +1411,226 @@ const generateSitemapXml = async () => {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"\n        xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9\n        http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">\n${lines.join('\n')}\n</urlset>\n`;
 };
 
+app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb) {
+      return res.status(503).json({ success: false, error: 'Admin SDK not configured' });
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      return res.status(401).json({ success: false, error: 'Missing authorization token' });
+    }
+
+    let decodedToken;
+    try {
+      decodedToken = await adminAuth.verifyIdToken(token);
+    } catch (error) {
+      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    }
+
+    const email = (decodedToken.email || '').trim().toLowerCase();
+    if (email !== ADMIN_EMAIL.toLowerCase()) {
+      return res.status(403).json({ success: false, error: 'Admin access required' });
+    }
+
+    // UHPAB programs from https://uhpab.go.ug/programs
+    // Format: { code, name, semesters }
+    const UHPAB_COURSES = [
+      // Diploma Programs - 6 Semesters (3 Years)
+      { code: 'DMHN', name: 'Diploma in Mental Health Nursing', semesters: 6 },
+      { code: 'DN', name: 'Diploma in Nursing', semesters: 6 },
+      { code: 'DM', name: 'Diploma in Midwifery', semesters: 6 },
+      { code: 'DCCN', name: 'Diploma in Critical Care Nursing', semesters: 6 },
+      { code: 'DCM', name: 'Diploma in Clinical Medicine and Community Health', semesters: 6 },
+      { code: 'DCO', name: 'Diploma in Clinical Ophthalmology', semesters: 6 },
+      { code: 'DCP', name: 'Diploma in Clinical Psychiatry', semesters: 6 },
+      { code: 'DDT', name: 'Diploma in Dental Technology', semesters: 6 },
+      { code: 'ORD', name: 'Diploma in Ear, Nose, Throat, Head & Neck Surgery', semesters: 6 },
+      { code: 'MLT', name: 'Diploma in Medical Laboratory Technology', semesters: 6 },
+      { code: 'DMR', name: 'Diploma in Medical Radiography', semesters: 6 },
+      { code: 'DEC', name: 'Diploma in Emergency Care', semesters: 6 },
+      { code: 'MER', name: 'Diploma in Medical Records and Health Informatics', semesters: 6 },
+      { code: 'DOT', name: 'Diploma in Occupational Therapy', semesters: 6 },
+      { code: 'OPM', name: 'Diploma in Orthopaedic Medicine', semesters: 6 },
+      { code: 'OTD', name: 'Diploma in Orthopaedic Technology', semesters: 6 },
+      { code: 'PHA', name: 'Diploma in Pharmacy', semesters: 6 },
+      { code: 'DPT', name: 'Diploma in Physiotherapy', semesters: 6 },
+      { code: 'PHD', name: 'Diploma in Public Health Dentistry', semesters: 6 },
+      // Diploma Programs - 4 Semesters (2 Years)
+      { code: 'DHP', name: 'Diploma in Health Promotion and Education', semesters: 4 },
+      { code: 'DEH', name: 'Diploma in Environmental Health Sciences', semesters: 4 },
+      // Diploma Programs - 3 Semesters (1.5 Years - Extension)
+      { code: 'DMHNE', name: 'Diploma in Mental Health Nursing-Extension', semesters: 3 },
+      { code: 'DNE', name: 'Diploma in Nursing-Extension', semesters: 3 },
+      { code: 'DME', name: 'Diploma in Midwifery-Extension', semesters: 3 },
+      { code: 'DPCHN', name: 'Diploma in Paediatric and Child Health Nursing', semesters: 3 },
+      // Diploma Programs - 2 Semesters (1 Year)
+      { code: 'DPHN', name: 'Diploma in Public Health Nursing', semesters: 2 },
+      // Higher Diploma Programs - 4 Semesters (2 Years)
+      { code: 'DAN', name: 'Higher Diploma in Anaesthesia', semesters: 4 },
+      { code: 'DEA', name: 'Higher Diploma in Audiology', semesters: 4 },
+      { code: 'HDP', name: 'Higher Diploma in Clinical Psychiatry (Mental Health)', semesters: 4 },
+      { code: 'DOR', name: 'Higher Diploma in Ear, Nose, Throat, Head & Neck Surgery', semesters: 4 },
+      // Higher Diploma Programs - 2 Semesters (1 Year)
+      { code: 'HCO', name: 'Higher Diploma in Clinical Ophthalmology', semesters: 2 },
+      { code: 'DLM', name: 'Higher Diploma in Health Leadership & Management', semesters: 2 },
+      { code: 'HPE', name: 'Higher Diploma in Health Promotion and Education', semesters: 2 },
+    ];
+
+    // Generate semester names
+    const generateSemesters = (count) => {
+      const semesters = [];
+      for (let i = 1; i <= count; i++) {
+        semesters.push({
+          id: `semester-${i}`,
+          name: `Semester ${i}`,
+        });
+      }
+      return semesters;
+    };
+
+    // Generate course units per semester
+    const generateUnits = (semesterNum, courseCode) => {
+      return [
+        { id: `${semesterNum}-unit-1`, name: `${courseCode} Semester ${semesterNum} - Unit 1: Introduction`, unitId: `${semesterNum}-unit-1` },
+        { id: `${semesterNum}-unit-2`, name: `${courseCode} Semester ${semesterNum} - Unit 2: Theory & Principles`, unitId: `${semesterNum}-unit-2` },
+        { id: `${semesterNum}-unit-3`, name: `${courseCode} Semester ${semesterNum} - Unit 3: Practical Skills`, unitId: `${semesterNum}-unit-3` },
+      ];
+    };
+
+    const sampleDocument = {
+      title: 'Introduction to {{COURSE_NAME}} - {{SEMESTER_NAME}}',
+      filePath: '',
+      fileUrl: '',
+      documentFile: null,
+      thumbnailUrl: '',
+      description: 'Sample study material for {{COURSE_NAME}} {{SEMESTER_NAME}}. Review key concepts and prepare for assessments.',
+      time: 'normal',
+      status: 'free',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    let coursesCreated = 0;
+    let coursesSkipped = 0;
+    let semestersCreated = 0;
+    let semestersSkipped = 0;
+    let unitsCreated = 0;
+    let unitsSkipped = 0;
+    let documentsCreated = 0;
+    let documentsSkipped = 0;
+    const errors = [];
+
+    for (const course of UHPAB_COURSES) {
+      try {
+        // Check if course already exists
+        const existingCourses = await adminDb.collection('RESOURCES_STUDYPEDIA')
+          .where('courseId', '==', course.code)
+          .limit(1)
+          .get();
+
+        if (!existingCourses.empty) {
+          coursesSkipped++;
+          continue;
+        }
+
+        // Create course document
+        const courseRef = await adminDb.collection('RESOURCES_STUDYPEDIA').add({
+          name: course.name,
+          courseId: course.code,
+          description: `${course.name} - UHPAB accredited program`,
+          semesters: course.semesters,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+        coursesCreated++;
+
+        const semesters = generateSemesters(course.semesters);
+
+        // Create semesters under course
+        for (const sem of semesters) {
+          const semRef = courseRef.collection('semesters').doc(sem.id);
+          const existingSem = await semRef.get();
+
+          if (!existingSem.exists) {
+            await semRef.set({
+              name: sem.name,
+              semesterId: sem.id,
+              courseId: course.code,
+              semesterNumber: parseInt(sem.id.split('-')[1]),
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            });
+            semestersCreated++;
+          } else {
+            semestersSkipped++;
+          }
+
+          // Create course units under semester
+          const units = generateUnits(parseInt(sem.id.split('-')[1]), course.code);
+          for (const unit of units) {
+            const unitRef = semRef.collection('courseunits').doc(unit.unitId);
+            const existingUnit = await unitRef.get();
+
+            if (!existingUnit.exists) {
+              await unitRef.set({
+                name: unit.name,
+                unitId: unit.unitId,
+                courseId: course.code,
+                semesterId: sem.id,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+              });
+              unitsCreated++;
+            } else {
+              unitsSkipped++;
+            }
+
+            // Create sample document under course unit
+            const docRef = unitRef.collection('documents').doc(unit.unitId);
+            const existingDoc = await docRef.get();
+
+            if (!existingDoc.exists) {
+              await docRef.set({
+                ...sampleDocument,
+                title: `Introduction to ${course.name} - ${sem.name}`,
+                description: `Sample study material for ${course.name} ${sem.name}. Review key concepts and prepare for assessments.`,
+                courseId: course.code,
+                semesterId: sem.id,
+                unitId: unit.unitId,
+              });
+              documentsCreated++;
+            } else {
+              documentsSkipped++;
+            }
+          }
+        }
+      } catch (err) {
+        errors.push({ course: course.name, error: err?.message || String(err) });
+      }
+    }
+
+    res.json({
+      success: true,
+      coursesCreated,
+      coursesSkipped,
+      semestersCreated,
+      semestersSkipped,
+      unitsCreated,
+      unitsSkipped,
+      documentsCreated,
+      documentsSkipped,
+      totalCourses: UHPAB_COURSES.length,
+      errors: errors.slice(0, 10),
+    });
+  } catch (error) {
+    console.error('[SEED-UHPAB] Error:', error);
+    res.status(500).json({ success: false, error: error?.message || String(error) });
+  }
+});
+
 app.get('/sitemap.xml', async (req, res) => {
   try {
     res.setHeader('Content-Type', 'application/xml');
