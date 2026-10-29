@@ -1490,64 +1490,14 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
 
     // Course units per semester per course - based on Ugandan health training curricula
     const COURSE_UNITS = {
-      // ============ CERTIFICATE PROGRAMS - 4 Semesters (2 Years) ============
-      'CLT': {
-        1: [ { unitId: 'CLT-S1-U1', name: 'Basic Laboratory Techniques' }, { unitId: 'CLT-S1-U2', name: 'Laboratory Safety' }, { unitId: 'CLT-S1-U3', name: 'Specimen Collection & Handling' }, { unitId: 'CLT-S1-U4', name: 'Basic Microscopy' }, { unitId: 'CLT-S1-U5', name: 'Medical Terminology' } ],
-        2: [ { unitId: 'CLT-S2-U1', name: 'Clinical Chemistry I' }, { unitId: 'CLT-S2-U2', name: 'Haematology I' }, { unitId: 'CLT-S2-U3', name: 'Medical Microbiology I' }, { unitId: 'CLT-S2-U4', name: 'Urinalysis' }, { unitId: 'CLT-S2-U5', name: 'Stool Examination' } ],
-        3: [ { unitId: 'CLT-S3-U1', name: 'Clinical Chemistry II' }, { unitId: 'CLT-S3-U2', name: 'Haematology II' }, { unitId: 'CLT-S3-U3', name: 'Medical Microbiology II' }, { unitId: 'CLT-S3-U4', name: 'Parasitology I' }, { unitId: 'CLT-S3-U5', name: 'Serology I' } ],
-        4: [ { unitId: 'CLT-S4-U1', name: 'Blood Transfusion Basics' }, { unitId: 'CLT-S4-U2', name: 'Quality Control' }, { unitId: 'CLT-S4-U3', name: 'Laboratory Management' }, { unitId: 'CLT-S4-U4', name: 'Clinical Practicum' }, { unitId: 'CLT-S4-U5', name: 'Final Laboratory Assessment' } ],
-      },
-      'CTA': {
-        1: [ { unitId: 'CTA-S1-U1', name: 'Introduction to Theatre Techniques' }, { unitId: 'CTA-S1-U2', name: 'Sterilization & Disinfection' }, { unitId: 'CTA-S1-U3', name: 'Surgical Instruments' }, { unitId: 'CTA-S1-U4', name: 'Patient Positioning' }, { unitId: 'CTA-S1-U5', name: 'Operating Theatre Etiquette' } ],
-        2: [ { unitId: 'CTA-S2-U1', name: 'Surgical Draping' }, { unitId: 'CTA-S2-U2', name: 'Instrument Processing' }, { unitId: 'CTA-S2-U3', name: 'Anaesthesia Basics' }, { unitId: 'CTA-S2-U4', name: 'Patient Monitoring' }, { unitId: 'CTA-S2-U5', name: 'Emergency Response' } ],
-        3: [ { unitId: 'CTA-S3-U1', name: 'Surgical Procedures I' }, { unitId: 'CTA-S3-U2', name: 'Wound Care' }, { unitId: 'CTA-S3-U3', name: 'Infection Control' }, { unitId: 'CTA-S3-U4', name: 'Equipment Maintenance' }, { unitId: 'CTA-S3-U5', name: 'Clinical Practicum I' } ],
-        4: [ { unitId: 'CTA-S4-U1', name: 'Surgical Procedures II' }, { unitId: 'CTA-S4-U2', name: 'Trauma Care' }, { unitId: 'CTA-S4-U3', name: 'Theatre Management' }, { unitId: 'CTA-S4-U4', name: 'Final Practicum' }, { unitId: 'CTA-S4-U5', name: 'Final Assessment' } ],
-      },
-      'CEC': {
-        1: [ { unitId: 'CEC-S1-U1', name: 'Introduction to Emergency Care' }, { unitId: 'CEC-S1-U2', name: 'Basic Life Support' }, { unitId: 'CEC-S1-U3', name: 'Trauma Assessment' }, { unitId: 'CEC-S1-U4', name: 'Airway Management' }, { unitId: 'CEC-S1-U5', name: 'CPR & Resuscitation' } ],
-        2: [ { unitId: 'CEC-S2-U1', name: 'Trauma Management' }, { unitId: 'CEC-S2-U2', name: 'Medical Emergencies' }, { unitId: 'CEC-S2-U3', name: 'Paediatric Emergencies' }, { unitId: 'CEC-S2-U4', name: 'Obstetric Emergencies' }, { unitId: 'CEC-S2-U5', name: 'Ambulance Operations' } ],
-        3: [ { unitId: 'CEC-S3-U1', name: 'Disaster Management' }, { unitId: 'CEC-S3-U2', name: 'Mass Casualty Incidents' }, { unitId: 'CEC-S3-U3', name: 'Pre-hospital Care' }, { unitId: 'CEC-S3-U4', name: 'Clinical Practicum I' }, { unitId: 'CEC-S3-U5', name: 'Emergency Department Rotation' } ],
-        4: [ { unitId: 'CEC-S4-U1', name: 'Advanced Life Support' }, { unitId: 'CEC-S4-U2', name: 'Critical Care Transport' }, { unitId: 'CEC-S4-U3', name: 'Disaster Response' }, { unitId: 'CEC-S4-U4', name: 'Final Practicum' }, { unitId: 'CEC-S4-U5', name: 'Final Assessment' } ],
-      },
-      'CEH': {
-        1: [ { unitId: 'CEH-S1-U1', name: 'Introduction to Environmental Health' }, { unitId: 'CEH-S1-U2', name: 'Water Sanitation' }, { unitId: 'CEH-S1-U3', name: 'Food Safety' }, { unitId: 'CEH-S1-U4', name: 'Housing & Health' }, { unitId: 'CEH-S1-U5', name: 'Community Health Basics' } ],
-        2: [ { unitId: 'CEH-S2-U1', name: 'Vector Control' }, { unitId: 'CEH-S2-U2', name: 'Waste Management' }, { unitId: 'CEH-S2-U3', name: 'Air Pollution' }, { unitId: 'CEH-S2-U4', name: 'Water Quality Testing' }, { unitId: 'CEH-S2-U5', name: 'Food Inspection' } ],
-        3: [ { unitId: 'CEH-S3-U1', name: 'Environmental Health Inspection' }, { unitId: 'CEH-S3-U2', name: 'Communicable Disease Control' }, { unitId: 'CEH-S3-U3', name: 'Non-communicable Diseases' }, { unitId: 'CEH-S3-U4', name: 'Health Promotion' }, { unitId: 'CEH-S3-U5', name: 'Field Practicum I' } ],
-        4: [ { unitId: 'CEH-S4-U1', name: 'Occupational Health' }, { unitId: 'CEH-S4-U2', name: 'Climate Change & Health' }, { unitId: 'CEH-S4-U3', name: 'Environmental Health Policy' }, { unitId: 'CEH-S4-U4', name: 'Final Practicum' }, { unitId: 'CEH-S4-U5', name: 'Final Assessment' } ],
-      },
-      'CMR': {
-        1: [ { unitId: 'CMR-S1-U1', name: 'Introduction to Medical Records' }, { unitId: 'CMR-S1-U2', name: 'Health Information Systems' }, { unitId: 'CMR-S1-U3', name: 'Medical Terminology' }, { unitId: 'CMR-S1-U4', name: 'Patient Registration' }, { unitId: 'CMR-S1-U5', name: 'Record Keeping Basics' } ],
-        2: [ { unitId: 'CMR-S2-U1', name: 'Medical Coding' }, { unitId: 'CMR-S2-U2', name: 'Health Information Management' }, { unitId: 'CMR-S2-U3', name: 'Records Retrieval' }, { unitId: 'CMR-S2-U4', name: 'Data Quality' }, { unitId: 'CMR-S2-U5', name: 'Electronic Health Records' } ],
-        3: [ { unitId: 'CMR-S3-U1', name: 'Health Statistics' }, { unitId: 'CMR-S3-U2', name: 'Medical Coding II' }, { unitId: 'CMR-S3-U3', name: 'Data Analysis' }, { unitId: 'CMR-S3-U4', name: 'Health Information Policy' }, { unitId: 'CMR-S3-U5', name: 'Clinical Practicum I' } ],
-        4: [ { unitId: 'CMR-S4-U1', name: 'Advanced Health Information' }, { unitId: 'CMR-S4-U2', name: 'Records Management' }, { unitId: 'CMR-S4-U3', name: 'Health Information Systems Implementation' }, { unitId: 'CMR-S4-U4', name: 'Final Practicum' }, { unitId: 'CMR-S4-U5', name: 'Final Assessment' } ],
-      },
-      'CN': {
-        1: [ { unitId: 'CN-S1-U1', name: 'Fundamentals of Nursing I' }, { unitId: 'CN-S1-U2', name: 'Basic Anatomy & Physiology' }, { unitId: 'CN-S1-U3', name: 'Basic Microbiology' }, { unitId: 'CN-S1-U4', name: 'English for Nurses' }, { unitId: 'CN-S1-U5', name: 'Professional Ethics I' } ],
-        2: [ { unitId: 'CN-S2-U1', name: 'Fundamentals of Nursing II' }, { unitId: 'CN-S2-U2', name: 'Anatomy & Physiology II' }, { unitId: 'CN-S2-U3', name: 'Microbiology II' }, { unitId: 'CN-S2-U4', name: 'Medical Surgical Nursing I' }, { unitId: 'CN-S2-U5', name: 'Professional Ethics II' } ],
-        3: [ { unitId: 'CN-S3-U1', name: 'Medical Surgical Nursing II' }, { unitId: 'CN-S3-U2', name: 'Maternal Health Nursing' }, { unitId: 'CN-S3-U3', name: 'Child Health Nursing' }, { unitId: 'CN-S3-U4', name: 'Mental Health Nursing' }, { unitId: 'CN-S3-U5', name: 'Clinical Practicum I' } ],
-        4: [ { unitId: 'CN-S4-U1', name: 'Community Health Nursing I' }, { unitId: 'CN-S4-U2', name: 'Emergency Nursing' }, { unitId: 'CN-S4-U3', name: 'Geriatric Nursing' }, { unitId: 'CN-S4-U4', name: 'Nursing Leadership' }, { unitId: 'CN-S4-U5', name: 'Clinical Practicum II' } ],
-      },
-      'CM': {
-        1: [ { unitId: 'CM-S1-U1', name: 'Introduction to Midwifery' }, { unitId: 'CM-S1-U2', name: 'Reproductive Anatomy & Physiology' }, { unitId: 'CM-S1-U3', name: 'Embryology' }, { unitId: 'CM-S1-U4', name: 'Basic Nursing Skills' }, { unitId: 'CM-S1-U5', name: 'Professional Ethics' } ],
-        2: [ { unitId: 'CM-S2-U1', name: 'Antenatal Care I' }, { unitId: 'CM-S2-U2', name: 'Intrapartum Care I' }, { unitId: 'CM-S2-U3', name: 'Postnatal Care I' }, { unitId: 'CM-S2-U4', name: 'Newborn Care I' }, { unitId: 'CM-S2-U5', name: 'Family Planning Basics' } ],
-        3: [ { unitId: 'CM-S3-U1', name: 'High-Risk Pregnancy' }, { unitId: 'CM-S3-U2', name: 'Intrapartum Care II' }, { unitId: 'CM-S3-U3', name: 'Postnatal Care II' }, { unitId: 'CM-S3-U4', name: 'Newborn Care II' }, { unitId: 'CM-S3-U5', name: 'Clinical Practicum I' } ],
-        4: [ { unitId: 'CM-S4-U1', name: 'Family Planning' }, { unitId: 'CM-S4-U2', name: 'Sexual & Reproductive Health' }, { unitId: 'CM-S4-U3', name: 'Midwifery Emergencies' }, { unitId: 'CM-S4-U4', name: 'Community Midwifery' }, { unitId: 'CM-S4-U5', name: 'Clinical Practicum II' } ],
-      },
-      'CMHN': {
-        1: [ { unitId: 'CMHN-S1-U1', name: 'Introduction to Mental Health Nursing' }, { unitId: 'CMHN-S1-U2', name: 'Psychiatric Nursing Basics' }, { unitId: 'CMHN-S1-U3', name: 'Mental Health Assessment' }, { unitId: 'CMHN-S1-U4', name: 'Therapeutic Communication' }, { unitId: 'CMHN-S1-U5', name: 'Psychiatric Disorders I' } ],
-        2: [ { unitId: 'CMHN-S2-U1', name: 'Psychiatric Disorders II' }, { unitId: 'CMHN-S2-U2', name: 'Substance Abuse Nursing' }, { unitId: 'CMHN-S2-U3', name: 'Child & Adolescent Mental Health' }, { unitId: 'CMHN-S2-U4', name: 'Geriatric Mental Health' }, { unitId: 'CMHN-S2-U5', name: 'Crisis Intervention' } ],
-        3: [ { unitId: 'CMHN-S3-U1', name: 'Community Mental Health Nursing' }, { unitId: 'CMHN-S3-U2', name: 'Psychopharmacology' }, { unitId: 'CMHN-S3-U3', name: 'Psychotherapy Basics' }, { unitId: 'CMHN-S3-U4', name: 'Community Outreach' }, { unitId: 'CMHN-S3-U5', name: 'Clinical Practicum I' } ],
-        4: [ { unitId: 'CMHN-S4-U1', name: 'Advanced Psychiatric Nursing' }, { unitId: 'CMHN-S4-U2', name: 'Rehabilitation Nursing' }, { unitId: 'CMHN-S4-U3', name: 'Forensic Psychiatry' }, { unitId: 'CMHN-S4-U4', name: 'Final Practicum' }, { unitId: 'CMHN-S4-U5', name: 'Final Assessment' } ],
-      },
-
-      // ============ DIPLOMA PROGRAMS - 6 Semesters (3 Years) ============
-      'DCM': {
-        1: [ { unitId: 'DCM-S1-U1', name: 'Human Anatomy I' }, { unitId: 'DCM-S1-U2', name: 'Human Physiology I' }, { unitId: 'DCM-S1-U3', name: 'Medical Terminology' }, { unitId: 'DCM-S1-U4', name: 'First Aid & Emergency Care' }, { unitId: 'DCM-S1-U5', name: 'Introduction to Clinical Medicine' } ],
-        2: [ { unitId: 'DCM-S2-U1', name: 'Human Anatomy II' }, { unitId: 'DCM-S2-U2', name: 'Human Physiology II' }, { unitId: 'DCM-S2-U3', name: 'Biochemistry I' }, { unitId: 'DCM-S2-U4', name: 'Medical Sociology' }, { unitId: 'DCM-S2-U5', name: 'Introduction to Public Health' } ],
-        3: [ { unitId: 'DCM-S3-U1', name: 'Pathology I' }, { unitId: 'DCM-S3-U2', name: 'Pharmacology I' }, { unitId: 'DCM-S3-U3', name: 'Microbiology I' }, { unitId: 'DCM-S3-U4', name: 'Community Health I' }, { unitId: 'DCM-S3-U5', name: 'Clinical Practice I' } ],
-        4: [ { unitId: 'DCM-S4-U1', name: 'Pathology II' }, { unitId: 'DCM-S4-U2', name: 'Pharmacology II' }, { unitId: 'DCM-S4-U3', name: 'Microbiology II' }, { unitId: 'DCM-S4-U4', name: 'Community Health II' }, { unitId: 'DCM-S4-U5', name: 'Clinical Practice II' } ],
-        5: [ { unitId: 'DCM-S5-U1', name: 'Internal Medicine' }, { unitId: 'DCM-S5-U2', name: 'Surgery I' }, { unitId: 'DCM-S5-U3', name: 'Obstetrics & Gynaecology' }, { unitId: 'DCM-S5-U4', name: 'Paediatrics' }, { unitId: 'DCM-S5-U5', name: 'Clinical Rotation I' } ],
-        6: [ { unitId: 'DCM-S6-U1', name: 'Surgery II' }, { unitId: 'DCM-S6-U2', name: 'Psychiatry' }, { unitId: 'DCM-S6-U3', name: 'Dermatology' }, { unitId: 'DCM-S6-U4', name: 'Clinical Rotation II' }, { unitId: 'DCM-S6-U5', name: 'Final Clinical Assessment' } ],
+      // Generated from course_outlines.txt (commit 15eff10); course-code prefixes normalized to avoid cross-course ID collisions.
+      'DMHN': {
+        1: [ { unitId: 'DMHN-S1-U1', name: 'Introduction to Mental Health Nursing' }, { unitId: 'DMHN-S1-U2', name: 'Psychiatric Nursing Basics' }, { unitId: 'DMHN-S1-U3', name: 'Mental Health Assessment' }, { unitId: 'DMHN-S1-U4', name: 'Therapeutic Communication' }, { unitId: 'DMHN-S1-U5', name: 'Psychiatric Disorders I' } ],
+        2: [ { unitId: 'DMHN-S2-U1', name: 'Psychiatric Disorders II' }, { unitId: 'DMHN-S2-U2', name: 'Substance Abuse Nursing' }, { unitId: 'DMHN-S2-U3', name: 'Child & Adolescent Mental Health' }, { unitId: 'DMHN-S2-U4', name: 'Geriatric Mental Health' }, { unitId: 'DMHN-S2-U5', name: 'Clinical Practicum I' } ],
+        3: [ { unitId: 'DMHN-S3-U1', name: 'Community Mental Health Nursing' }, { unitId: 'DMHN-S3-U2', name: 'Psychopharmacology' }, { unitId: 'DMHN-S3-U3', name: 'Psychotherapy Basics' }, { unitId: 'DMHN-S3-U4', name: 'Community Outreach' }, { unitId: 'DMHN-S3-U5', name: 'Clinical Practicum II' } ],
+        4: [ { unitId: 'DMHN-S4-U1', name: 'Advanced Psychiatric Nursing' }, { unitId: 'DMHN-S4-U2', name: 'Rehabilitation Nursing' }, { unitId: 'DMHN-S4-U3', name: 'Forensic Psychiatry' }, { unitId: 'DMHN-S4-U4', name: 'Family Therapy' }, { unitId: 'DMHN-S4-U5', name: 'Clinical Practicum III' } ],
+        5: [ { unitId: 'DMHN-S5-U1', name: 'Advanced Psychiatric Care' }, { unitId: 'DMHN-S5-U2', name: 'Community Mental Health Outreach' }, { unitId: 'DMHN-S5-U3', name: 'Mental Health Policy' }, { unitId: 'DMHN-S5-U4', name: 'Clinical Practicum IV' }, { unitId: 'DMHN-S5-U5', name: 'Clinical Practicum III' } ],
+        6: [ { unitId: 'DMHN-S6-U1', name: 'Mental Health Nursing Leadership' }, { unitId: 'DMHN-S6-U2', name: 'Research in Mental Health Nursing' }, { unitId: 'DMHN-S6-U3', name: 'Final Mental Health Practicum' }, { unitId: 'DMHN-S6-U4', name: 'Comprehensive Psychiatric Review' }, { unitId: 'DMHN-S6-U5', name: 'Final Psychiatric Nursing Assessment' } ],
       },
       'DN': {
         1: [ { unitId: 'DN-S1-U1', name: 'Fundamentals of Nursing I' }, { unitId: 'DN-S1-U2', name: 'Anatomy & Physiology I' }, { unitId: 'DN-S1-U3', name: 'Microbiology I' }, { unitId: 'DN-S1-U4', name: 'English for Nurses' }, { unitId: 'DN-S1-U5', name: 'Professional Ethics I' } ],
@@ -1559,54 +1509,11 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
       },
       'DM': {
         1: [ { unitId: 'DM-S1-U1', name: 'Fundamentals of Midwifery' }, { unitId: 'DM-S1-U2', name: 'Reproductive Anatomy & Physiology' }, { unitId: 'DM-S1-U3', name: 'Embryology' }, { unitId: 'DM-S1-U4', name: 'Basic Nursing Skills' }, { unitId: 'DM-S1-U5', name: 'Professional Ethics' } ],
-        2: [ { unitId: 'DM-S2-U1', name: 'Antenatal Care I' }, { unitId: 'CM-S2-U2', name: 'Intrapartum Care I' }, { unitId: 'CM-S2-U3', name: 'Postnatal Care I' }, { unitId: 'CM-S2-U4', name: 'Newborn Care I' }, { unitId: 'CM-S2-U5', name: 'Family Planning Basics' } ],
-        3: [ { unitId: 'CM-S3-U1', name: 'High-Risk Pregnancy' }, { unitId: 'CM-S3-U2', name: 'Intrapartum Care II' }, { unitId: 'CM-S3-U3', name: 'Postnatal Care II' }, { unitId: 'CM-S3-U4', name: 'Newborn Care II' }, { unitId: 'CM-S3-U5', name: 'Clinical Practicum I' } ],
-        4: [ { unitId: 'CM-S4-U1', name: 'Family Planning' }, { unitId: 'CM-S4-U2', name: 'Sexual & Reproductive Health' }, { unitId: 'CM-S4-U3', name: 'Midwifery Emergencies' }, { unitId: 'CM-S4-U4', name: 'Community Midwifery' }, { unitId: 'CM-S4-U5', name: 'Clinical Practicum II' } ],
-        5: [ { unitId: 'CM-S5-U1', name: 'Advanced Midwifery' }, { unitId: 'CM-S5-U2', name: 'Gynaecological Nursing' }, { unitId: 'CM-S5-U3', name: 'Infection Control in Midwifery' }, { unitId: 'CM-S5-U4', name: 'Health Education in Midwifery' }, { unitId: 'CM-S5-U5', name: 'Clinical Practicum III' } ],
-        6: [ { unitId: 'CM-S6-U1', name: 'Midwifery Administration' }, { unitId: 'CM-S6-U2', name: 'Research Methods in Midwifery' }, { unitId: 'CM-S6-U3', name: 'Final Midwifery Practicum' }, { unitId: 'CM-S6-U4', name: 'Comprehensive Midwifery Review' }, { unitId: 'CM-S6-U5', name: 'Final Midwifery Assessment' } ],
-      },
-      'MLT': {
-        1: [ { unitId: 'MLT-S1-U1', name: 'Basic Laboratory Techniques' }, { unitId: 'MLT-S1-U2', name: 'Clinical Chemistry I' }, { unitId: 'MLT-S1-U3', name: 'Haematology I' }, { unitId: 'MLT-S1-U4', name: 'Medical Microbiology I' }, { unitId: 'MLT-S1-U5', name: 'Laboratory Safety' } ],
-        2: [ { unitId: 'MLT-S2-U1', name: 'Clinical Chemistry II' }, { unitId: 'MLT-S2-U2', name: 'Haematology II' }, { unitId: 'MLT-S2-U3', name: 'Medical Microbiology II' }, { unitId: 'MLT-S2-U4', name: 'Parasitology I' }, { unitId: 'MLT-S2-U5', name: 'Serology I' } ],
-        3: [ { unitId: 'MLT-S3-U1', name: 'Clinical Chemistry III' }, { unitId: 'MLT-S3-U2', name: 'Haematology III' }, { unitId: 'MLT-S3-U3', name: 'Medical Microbiology III' }, { unitId: 'MLT-S3-U4', name: 'Parasitology II' }, { unitId: 'MLT-S3-U5', name: 'Serology II' } ],
-        4: [ { unitId: 'MLT-S4-U1', name: 'Histopathology I' }, { unitId: 'MLT-S4-U2', name: 'Cytology I' }, { unitId: 'MLT-S4-U3', name: 'Immunology I' }, { unitId: 'MLT-S4-U4', name: 'Blood Transfusion I' }, { unitId: 'MLT-S4-U5', name: 'Quality Control I' } ],
-        5: [ { unitId: 'MLT-S5-U1', name: 'Histopathology II' }, { unitId: 'MLT-S5-U2', name: 'Cytology II' }, { unitId: 'MLT-S5-U3', name: 'Immunology II' }, { unitId: 'MLT-S5-U4', name: 'Blood Transfusion II' }, { unitId: 'MLT-S5-U5', name: 'Quality Control II' } ],
-        6: [ { unitId: 'MLT-S6-U1', name: 'Molecular Diagnostics' }, { unitId: 'MLT-S6-U2', name: 'Advanced Microbiology' }, { unitId: 'MLT-S6-U3', name: 'Advanced Haematology' }, { unitId: 'MLT-S6-U4', name: 'Laboratory Management' }, { unitId: 'MLT-S6-U5', name: 'Final Lab Practicum' } ],
-      },
-            // Draft outline for PHD; verify unit names against the official programme curriculum before treating them as authoritative.
-      'PHD': {
-        1: [ { unitId: 'PHD-S1-U1', name: 'Foundations of Dentistry and Oral Health' }, { unitId: 'PHD-S1-U2', name: 'Human Anatomy and Physiology' }, { unitId: 'PHD-S1-U3', name: 'Oral Biology and Dental Anatomy' }, { unitId: 'PHD-S1-U4', name: 'Basic Microbiology and Infection Prevention' }, { unitId: 'PHD-S1-U5', name: 'Communication and Professional Practice' } ],
-        2: [ { unitId: 'PHD-S2-U1', name: 'Oral Pathology and Oral Medicine' }, { unitId: 'PHD-S2-U2', name: 'Dental Materials and Instruments' }, { unitId: 'PHD-S2-U3', name: 'Preventive Dentistry' }, { unitId: 'PHD-S2-U4', name: 'Dental Radiography and Radiation Safety' }, { unitId: 'PHD-S2-U5', name: 'Preclinical Dental Skills' } ],
-        3: [ { unitId: 'PHD-S3-U1', name: 'Restorative Dentistry' }, { unitId: 'PHD-S3-U2', name: 'Periodontology' }, { unitId: 'PHD-S3-U3', name: 'Paediatric Oral Health' }, { unitId: 'PHD-S3-U4', name: 'Oral Surgery Principles' }, { unitId: 'PHD-S3-U5', name: 'Clinical Skills Practicum I' } ],
-        4: [ { unitId: 'PHD-S4-U1', name: 'Dental Public Health and Epidemiology' }, { unitId: 'PHD-S4-U2', name: 'Community Oral Health Promotion' }, { unitId: 'PHD-S4-U3', name: 'Dental Emergencies' }, { unitId: 'PHD-S4-U4', name: 'Clinical Dental Practice I' }, { unitId: 'PHD-S4-U5', name: 'Clinical Skills Practicum II' } ],
-        5: [ { unitId: 'PHD-S5-U1', name: 'Advanced Preventive and Restorative Care' }, { unitId: 'PHD-S5-U2', name: 'Oral Health Programme Planning' }, { unitId: 'PHD-S5-U3', name: 'Clinical Dental Practice II' }, { unitId: 'PHD-S5-U4', name: 'Research Methods and Audit' }, { unitId: 'PHD-S5-U5', name: 'Community Dental Placement' } ],
-        6: [ { unitId: 'PHD-S6-U1', name: 'Integrated Dental Care' }, { unitId: 'PHD-S6-U2', name: 'Health Promotion and Programme Evaluation' }, { unitId: 'PHD-S6-U3', name: 'Clinical Dental Practice III' }, { unitId: 'PHD-S6-U4', name: 'Research Project' }, { unitId: 'PHD-S6-U5', name: 'Final Clinical Practicum and Assessment' } ],
-      },
-'PHA': {
-        1: [ { unitId: 'PHA-S1-U1', name: 'Pharmaceutical Chemistry I' }, { unitId: 'PHA-S1-U2', name: 'Pharmacognosy I' }, { unitId: 'PHA-S1-U3', name: 'Pharmaceutical Calculations' }, { unitId: 'PHA-S1-U4', name: 'Dispensing Practice I' }, { unitId: 'PHA-S1-U5', name: 'Anatomy & Physiology' } ],
-        2: [ { unitId: 'PHA-S2-U1', name: 'Pharmaceutical Chemistry II' }, { unitId: 'PHA-S2-U2', name: 'Pharmacognosy II' }, { unitId: 'PHA-S2-U3', name: 'Dispensing Practice II' }, { unitId: 'PHA-S2-U4', name: 'Pharmacy Law & Ethics' }, { unitId: 'PHA-S2-U5', name: 'Community Pharmacy Practice' } ],
-        3: [ { unitId: 'PHA-S3-U1', name: 'Pharmacology I' }, { unitId: 'PHA-S3-U2', name: 'Pharmaceutics I' }, { unitId: 'PHA-S3-U3', name: 'Clinical Pharmacy I' }, { unitId: 'PHA-S3-U4', name: 'Hospital Pharmacy' }, { unitId: 'PHA-S3-U5', name: 'Pharmacy Practice I' } ],
-        4: [ { unitId: 'PHA-S4-U1', name: 'Pharmacology II' }, { unitId: 'PHA-S4-U2', name: 'Pharmaceutics II' }, { unitId: 'PHA-S4-U3', name: 'Clinical Pharmacy II' }, { unitId: 'PHA-S4-U4', name: 'Industrial Pharmacy' }, { unitId: 'PHA-S4-U5', name: 'Pharmacy Practice II' } ],
-        5: [ { unitId: 'PHA-S5-U1', name: 'Pharmacology III' }, { unitId: 'PHA-S5-U2', name: 'Pharmaceutics III' }, { unitId: 'PHA-S5-U3', name: 'Clinical Pharmacy III' }, { unitId: 'PHA-S5-U4', name: 'Drug Information' }, { unitId: 'PHA-S5-U5', name: 'Pharmacy Management' } ],
-        6: [ { unitId: 'PHA-S6-U1', name: 'Pharmacology IV' }, { unitId: 'PHA-S6-U2', name: 'Industrial Pharmacy II' }, { unitId: 'PHA-S6-U3', name: 'Clinical Pharmacy III' }, { unitId: 'PHA-S6-U4', name: 'Pharmacy Project' }, { unitId: 'PHA-S6-U5', name: 'Final Pharmacy Assessment' } ],
-      },
-      'DPT': {
-        1: [ { unitId: 'DPT-S1-U1', name: 'Human Anatomy I' }, { unitId: 'DPT-S1-U2', name: 'Human Physiology I' }, { unitId: 'DPT-S1-U3', name: 'Kinesiology I' }, { unitId: 'DPT-S1-U4', name: 'Introduction to Physiotherapy' }, { unitId: 'DPT-S1-U5', name: 'Therapeutic Exercise I' } ],
-        2: [ { unitId: 'DPT-S2-U1', name: 'Human Anatomy II' }, { unitId: 'DPT-S2-U2', name: 'Human Physiology II' }, { unitId: 'DPT-S2-U3', name: 'Kinesiology II' }, { unitId: 'DPT-S2-U4', name: 'Therapeutic Exercise II' }, { unitId: 'DPT-S2-U5', name: 'Electrotherapy I' } ],
-        3: [ { unitId: 'DPT-S3-U1', name: 'Orthopaedic Physiotherapy I' }, { unitId: 'DPT-S3-U2', name: 'Neurological Physiotherapy I' }, { unitId: 'DPT-S3-U3', name: 'Cardiorespiratory Physiotherapy I' }, { unitId: 'DPT-S3-U4', name: 'Electrotherapy II' }, { unitId: 'DPT-S3-U5', name: 'Clinical Practice I' } ],
-        4: [ { unitId: 'DPT-S4-U1', name: 'Orthopaedic Physiotherapy II' }, { unitId: 'DPT-S4-U2', name: 'Neurological Physiotherapy II' }, { unitId: 'DPT-S4-U3', name: 'Cardiorespiratory Physiotherapy II' }, { unitId: 'DPT-S4-U4', name: 'Manual Therapy' }, { unitId: 'DPT-S4-U5', name: 'Clinical Practice II' } ],
-        5: [ { unitId: 'DPT-S5-U1', name: 'Paediatric Physiotherapy' }, { unitId: 'DPT-S5-U2', name: 'Geriatric Physiotherapy' }, { unitId: 'DPT-S5-U3', name: 'Sports Physiotherapy' }, { unitId: 'DPT-S5-U4', name: 'Women\'s Health Physiotherapy' }, { unitId: 'DPT-S5-U5', name: 'Clinical Practice III' } ],
-        6: [ { unitId: 'DPT-S6-U1', name: 'Rehabilitation Management' }, { unitId: 'DPT-S6-U2', name: 'Community Based Rehabilitation' }, { unitId: 'DPT-S6-U3', name: 'Physiotherapy Project' }, { unitId: 'DPT-S6-U4', name: 'Final Clinical Assessment' }, { unitId: 'DPT-S6-U5', name: 'Professional Practice' } ],
-      },
-
-      // ============ DIPLOMA PROGRAMS - 6 Semesters (3 Years) - Continued ============
-      'DMHN': {
-        1: [ { unitId: 'DMHN-S1-U1', name: 'Introduction to Mental Health Nursing' }, { unitId: 'DMHN-S1-U2', name: 'Psychiatric Nursing Basics' }, { unitId: 'DMHN-S1-U3', name: 'Mental Health Assessment' }, { unitId: 'DMHN-S1-U4', name: 'Therapeutic Communication' }, { unitId: 'DMHN-S1-U5', name: 'Psychiatric Disorders I' } ],
-        2: [ { unitId: 'DMHN-S2-U1', name: 'Psychiatric Disorders II' }, { unitId: 'DMHN-S2-U2', name: 'Substance Abuse Nursing' }, { unitId: 'DMHN-S2-U3', name: 'Child & Adolescent Mental Health' }, { unitId: 'DMHN-S2-U4', name: 'Geriatric Mental Health' }, { unitId: 'DMHN-S2-U5', name: 'Clinical Practicum I' } ],
-        3: [ { unitId: 'DMHN-S3-U1', name: 'Community Mental Health Nursing' }, { unitId: 'DMHN-S3-U2', name: 'Psychopharmacology' }, { unitId: 'DMHN-S3-U3', name: 'Psychotherapy Basics' }, { unitId: 'DMHN-S3-U4', name: 'Community Outreach' }, { unitId: 'DMHN-S3-U5', name: 'Clinical Practicum II' } ],
-        4: [ { unitId: 'DMHN-S4-U1', name: 'Advanced Psychiatric Nursing' }, { unitId: 'DMHN-S4-U2', name: 'Rehabilitation Nursing' }, { unitId: 'DMHN-S4-U3', name: 'Forensic Psychiatry' }, { unitId: 'DMHN-S4-U4', name: 'Family Therapy' }, { unitId: 'DMHN-S4-U5', name: 'Clinical Practicum III' } ],
-        5: [ { unitId: 'DMHN-S5-U1', name: 'Advanced Psychiatric Care' }, { unitId: 'DMHN-S5-U2', name: 'Community Mental Health Outreach' }, { unitId: 'DMHN-S5-U3', name: 'Mental Health Policy' }, { unitId: 'DMHN-S5-U4', name: 'Clinical Practicum IV' }, { unitId: 'DMHN-S5-U5', name: 'Clinical Practicum III' } ],
-        6: [ { unitId: 'DMHN-S6-U1', name: 'Mental Health Nursing Leadership' }, { unitId: 'DMHN-S6-U2', name: 'Research in Mental Health Nursing' }, { unitId: 'DMHN-S6-U3', name: 'Final Mental Health Practicum' }, { unitId: 'DMHN-S6-U4', name: 'Comprehensive Psychiatric Review' }, { unitId: 'DMHN-S6-U5', name: 'Final Psychiatric Nursing Assessment' } ],
+        2: [ { unitId: 'DM-S2-U1', name: 'Antenatal Care I' }, { unitId: 'DM-S2-U2', name: 'Intrapartum Care I' }, { unitId: 'DM-S2-U3', name: 'Postnatal Care I' }, { unitId: 'DM-S2-U4', name: 'Newborn Care I' }, { unitId: 'DM-S2-U5', name: 'Family Planning Basics' } ],
+        3: [ { unitId: 'DM-S3-U1', name: 'High-Risk Pregnancy' }, { unitId: 'DM-S3-U2', name: 'Intrapartum Care II' }, { unitId: 'DM-S3-U3', name: 'Postnatal Care II' }, { unitId: 'DM-S3-U4', name: 'Newborn Care II' }, { unitId: 'DM-S3-U5', name: 'Clinical Practicum I' } ],
+        4: [ { unitId: 'DM-S4-U1', name: 'Family Planning' }, { unitId: 'DM-S4-U2', name: 'Sexual & Reproductive Health' }, { unitId: 'DM-S4-U3', name: 'Midwifery Emergencies' }, { unitId: 'DM-S4-U4', name: 'Community Midwifery' }, { unitId: 'DM-S4-U5', name: 'Clinical Practicum II' } ],
+        5: [ { unitId: 'DM-S5-U1', name: 'Advanced Midwifery' }, { unitId: 'DM-S5-U2', name: 'Gynaecological Nursing' }, { unitId: 'DM-S5-U3', name: 'Infection Control in Midwifery' }, { unitId: 'DM-S5-U4', name: 'Health Education in Midwifery' }, { unitId: 'DM-S5-U5', name: 'Clinical Practicum III' } ],
+        6: [ { unitId: 'DM-S6-U1', name: 'Midwifery Administration' }, { unitId: 'DM-S6-U2', name: 'Research Methods in Midwifery' }, { unitId: 'DM-S6-U3', name: 'Final Midwifery Practicum' }, { unitId: 'DM-S6-U4', name: 'Comprehensive Midwifery Review' }, { unitId: 'DM-S6-U5', name: 'Final Midwifery Assessment' } ],
       },
       'DCCN': {
         1: [ { unitId: 'DCCN-S1-U1', name: 'Introduction to Critical Care Nursing' }, { unitId: 'DCCN-S1-U2', name: 'Critical Care Anatomy & Physiology' }, { unitId: 'DCCN-S1-U3', name: 'Critical Care Equipment' }, { unitId: 'DCCN-S1-U4', name: 'Patient Assessment' }, { unitId: 'DCCN-S1-U5', name: 'Professional Ethics' } ],
@@ -1615,6 +1522,14 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
         4: [ { unitId: 'DCCN-S4-U1', name: 'Advanced Cardiac Life Support' }, { unitId: 'DCCN-S4-U2', name: 'Pediatric Critical Care' }, { unitId: 'DCCN-S4-U3', name: 'Neonatal Emergencies' }, { unitId: 'DCCN-S4-U4', name: 'Infection Control in ICU' }, { unitId: 'DCCN-S4-U5', name: 'Clinical Practicum III' } ],
         5: [ { unitId: 'DCCN-S5-U1', name: 'Advanced Cardiac Monitoring' }, { unitId: 'DCCN-S5-U2', name: 'Mechanical Ventilation Advanced' }, { unitId: 'DCCN-S5-U3', name: 'CRRT Principles' }, { unitId: 'DCCN-S5-U4', name: 'ECMO Basics' }, { unitId: 'DCCN-S5-U5', name: 'Clinical Practicum IV' } ],
         6: [ { unitId: 'DCCN-S6-U1', name: 'Critical Care Leadership' }, { unitId: 'DCCN-S6-U2', name: 'Research in Critical Care' }, { unitId: 'DCCN-S6-U3', name: 'Final Critical Care Practicum' }, { unitId: 'DCCN-S6-U4', name: 'Comprehensive Critical Care Review' }, { unitId: 'DCCN-S6-U5', name: 'Final Critical Care Assessment' } ],
+      },
+      'DCM': {
+        1: [ { unitId: 'DCM-S1-U1', name: 'Human Anatomy I' }, { unitId: 'DCM-S1-U2', name: 'Human Physiology I' }, { unitId: 'DCM-S1-U3', name: 'Medical Terminology' }, { unitId: 'DCM-S1-U4', name: 'First Aid & Emergency Care' }, { unitId: 'DCM-S1-U5', name: 'Introduction to Clinical Medicine' } ],
+        2: [ { unitId: 'DCM-S2-U1', name: 'Human Anatomy II' }, { unitId: 'DCM-S2-U2', name: 'Human Physiology II' }, { unitId: 'DCM-S2-U3', name: 'Biochemistry I' }, { unitId: 'DCM-S2-U4', name: 'Medical Sociology' }, { unitId: 'DCM-S2-U5', name: 'Introduction to Public Health' } ],
+        3: [ { unitId: 'DCM-S3-U1', name: 'Pathology I' }, { unitId: 'DCM-S3-U2', name: 'Pharmacology I' }, { unitId: 'DCM-S3-U3', name: 'Microbiology I' }, { unitId: 'DCM-S3-U4', name: 'Community Health I' }, { unitId: 'DCM-S3-U5', name: 'Clinical Practice I' } ],
+        4: [ { unitId: 'DCM-S4-U1', name: 'Pathology II' }, { unitId: 'DCM-S4-U2', name: 'Pharmacology II' }, { unitId: 'DCM-S4-U3', name: 'Microbiology II' }, { unitId: 'DCM-S4-U4', name: 'Community Health II' }, { unitId: 'DCM-S4-U5', name: 'Clinical Practice II' } ],
+        5: [ { unitId: 'DCM-S5-U1', name: 'Internal Medicine' }, { unitId: 'DCM-S5-U2', name: 'Surgery I' }, { unitId: 'DCM-S5-U3', name: 'Obstetrics & Gynaecology' }, { unitId: 'DCM-S5-U4', name: 'Paediatrics' }, { unitId: 'DCM-S5-U5', name: 'Clinical Rotation I' } ],
+        6: [ { unitId: 'DCM-S6-U1', name: 'Surgery II' }, { unitId: 'DCM-S6-U2', name: 'Psychiatry' }, { unitId: 'DCM-S6-U3', name: 'Dermatology' }, { unitId: 'DCM-S6-U4', name: 'Clinical Rotation II' }, { unitId: 'DCM-S6-U5', name: 'Final Clinical Assessment' } ],
       },
       'DCO': {
         1: [ { unitId: 'DCO-S1-U1', name: 'Introduction to Clinical Ophthalmology' }, { unitId: 'DCO-S1-U2', name: 'Ocular Anatomy & Physiology' }, { unitId: 'DCO-S1-U3', name: 'Visual Acuity Testing' }, { unitId: 'DCO-S1-U4', name: 'Ophthalmic Instruments I' }, { unitId: 'DCO-S1-U5', name: 'Basic Refraction' } ],
@@ -1643,10 +1558,18 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
       'ORD': {
         1: [ { unitId: 'ORD-S1-U1', name: 'Introduction to ENT Nursing' }, { unitId: 'ORD-S1-U2', name: 'ENT Anatomy & Physiology' }, { unitId: 'ORD-S1-U3', name: 'ENT Assessment' }, { unitId: 'ORD-S1-U4', name: 'ENT Instruments' }, { unitId: 'ORD-S1-U5', name: 'Patient Positioning in ENT' } ],
         2: [ { unitId: 'ORD-S2-U1', name: 'Ear Disorders' }, { unitId: 'ORD-S2-U2', name: 'Nasal Disorders' }, { unitId: 'ORD-S2-U3', name: 'Throat Disorders' }, { unitId: 'ORD-S2-U4', name: 'ENT Medications' }, { unitId: 'ORD-S2-U5', name: 'Clinical Practicum I' } ],
-        3: [ { unitId: 'ORD-S3-U1', name: 'ENT Surgical Assistance' }, { unitId: 'ORD-S3-U2', name: 'Hearing Tests' }, { unitId: 'DOR-S3-U3', name: 'Balance Disorders' }, { unitId: 'ORD-S3-U4', name: 'Speech & Language Disorders' }, { unitId: 'ORD-S3-U5', name: 'Clinical Practicum II' } ],
+        3: [ { unitId: 'ORD-S3-U1', name: 'ENT Surgical Assistance' }, { unitId: 'ORD-S3-U2', name: 'Hearing Tests' }, { unitId: 'ORD-S3-U3', name: 'Balance Disorders' }, { unitId: 'ORD-S3-U4', name: 'Speech & Language Disorders' }, { unitId: 'ORD-S3-U5', name: 'Clinical Practicum II' } ],
         4: [ { unitId: 'ORD-S4-U1', name: 'Advanced ENT Nursing' }, { unitId: 'ORD-S4-U2', name: 'ENT Emergencies' }, { unitId: 'ORD-S4-U3', name: 'ENT Equipment Maintenance' }, { unitId: 'ORD-S4-U4', name: 'Final Practicum' }, { unitId: 'ORD-S4-U5', name: 'Final Assessment' } ],
         5: [ { unitId: 'ORD-S5-U1', name: 'Advanced Ear Surgery Assistance' }, { unitId: 'ORD-S5-U2', name: 'Advanced Nose Surgery Assistance' }, { unitId: 'ORD-S5-U3', name: 'Advanced Throat Surgery Assistance' }, { unitId: 'ORD-S5-U4', name: 'Clinical Practicum III' }, { unitId: 'ORD-S5-U5', name: 'Advanced Clinical Skills' } ],
         6: [ { unitId: 'ORD-S6-U1', name: 'ENT Nursing Leadership' }, { unitId: 'ORD-S6-U2', name: 'Research in ENT Nursing' }, { unitId: 'ORD-S6-U3', name: 'Final ENT Practicum' }, { unitId: 'ORD-S6-U4', name: 'Comprehensive ENT Review' }, { unitId: 'ORD-S6-U5', name: 'Final ENT Assessment' } ],
+      },
+      'MLT': {
+        1: [ { unitId: 'MLT-S1-U1', name: 'Basic Laboratory Techniques' }, { unitId: 'MLT-S1-U2', name: 'Clinical Chemistry I' }, { unitId: 'MLT-S1-U3', name: 'Haematology I' }, { unitId: 'MLT-S1-U4', name: 'Medical Microbiology I' }, { unitId: 'MLT-S1-U5', name: 'Laboratory Safety' } ],
+        2: [ { unitId: 'MLT-S2-U1', name: 'Clinical Chemistry II' }, { unitId: 'MLT-S2-U2', name: 'Haematology II' }, { unitId: 'MLT-S2-U3', name: 'Medical Microbiology II' }, { unitId: 'MLT-S2-U4', name: 'Parasitology I' }, { unitId: 'MLT-S2-U5', name: 'Serology I' } ],
+        3: [ { unitId: 'MLT-S3-U1', name: 'Clinical Chemistry III' }, { unitId: 'MLT-S3-U2', name: 'Haematology III' }, { unitId: 'MLT-S3-U3', name: 'Medical Microbiology III' }, { unitId: 'MLT-S3-U4', name: 'Parasitology II' }, { unitId: 'MLT-S3-U5', name: 'Serology II' } ],
+        4: [ { unitId: 'MLT-S4-U1', name: 'Histopathology I' }, { unitId: 'MLT-S4-U2', name: 'Cytology I' }, { unitId: 'MLT-S4-U3', name: 'Immunology I' }, { unitId: 'MLT-S4-U4', name: 'Blood Transfusion I' }, { unitId: 'MLT-S4-U5', name: 'Quality Control I' } ],
+        5: [ { unitId: 'MLT-S5-U1', name: 'Histopathology II' }, { unitId: 'MLT-S5-U2', name: 'Cytology II' }, { unitId: 'MLT-S5-U3', name: 'Immunology II' }, { unitId: 'MLT-S5-U4', name: 'Blood Transfusion II' }, { unitId: 'MLT-S5-U5', name: 'Quality Control II' } ],
+        6: [ { unitId: 'MLT-S6-U1', name: 'Molecular Diagnostics' }, { unitId: 'MLT-S6-U2', name: 'Advanced Microbiology' }, { unitId: 'MLT-S6-U3', name: 'Advanced Haematology' }, { unitId: 'MLT-S6-U4', name: 'Laboratory Management' }, { unitId: 'MLT-S6-U5', name: 'Final Lab Practicum' } ],
       },
       'DMR': {
         1: [ { unitId: 'DMR-S1-U1', name: 'Introduction to Medical Radiography' }, { unitId: 'DMR-S1-U2', name: 'Radiation Physics' }, { unitId: 'DMR-S1-U3', name: 'Radiation Protection' }, { unitId: 'DMR-S1-U4', name: 'Radiographic Equipment I' }, { unitId: 'DMR-S1-U5', name: 'Patient Positioning I' } ],
@@ -1696,8 +1619,30 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
         5: [ { unitId: 'OTD-S5-U1', name: 'Complex Casting' }, { unitId: 'OTD-S5-U2', name: 'Complex Splinting' }, { unitId: 'OTD-S5-U3', name: 'Custom Prosthetics' }, { unitId: 'OTD-S5-U4', name: 'Clinical Practicum III' }, { unitId: 'OTD-S5-U5', name: 'Advanced Clinical Skills' } ],
         6: [ { unitId: 'OTD-S6-U1', name: 'Orthopaedic Technology Leadership' }, { unitId: 'OTD-S6-U2', name: 'Research in Orthopaedic Technology' }, { unitId: 'OTD-S6-U3', name: 'Final Orthopaedic Tech Practicum' }, { unitId: 'OTD-S6-U4', name: 'Comprehensive Orthopaedic Tech Review' }, { unitId: 'OTD-S6-U5', name: 'Final Orthopaedic Tech Assessment' } ],
       },
-      
-      // ============ DIPLOMA - 4 Semesters (2 Years) ============
+      'PHA': {
+        1: [ { unitId: 'PHA-S1-U1', name: 'Pharmaceutical Chemistry I' }, { unitId: 'PHA-S1-U2', name: 'Pharmacognosy I' }, { unitId: 'PHA-S1-U3', name: 'Pharmaceutical Calculations' }, { unitId: 'PHA-S1-U4', name: 'Dispensing Practice I' }, { unitId: 'PHA-S1-U5', name: 'Anatomy & Physiology' } ],
+        2: [ { unitId: 'PHA-S2-U1', name: 'Pharmaceutical Chemistry II' }, { unitId: 'PHA-S2-U2', name: 'Pharmacognosy II' }, { unitId: 'PHA-S2-U3', name: 'Dispensing Practice II' }, { unitId: 'PHA-S2-U4', name: 'Pharmacy Law & Ethics' }, { unitId: 'PHA-S2-U5', name: 'Community Pharmacy Practice' } ],
+        3: [ { unitId: 'PHA-S3-U1', name: 'Pharmacology I' }, { unitId: 'PHA-S3-U2', name: 'Pharmaceutics I' }, { unitId: 'PHA-S3-U3', name: 'Clinical Pharmacy I' }, { unitId: 'PHA-S3-U4', name: 'Hospital Pharmacy' }, { unitId: 'PHA-S3-U5', name: 'Pharmacy Practice I' } ],
+        4: [ { unitId: 'PHA-S4-U1', name: 'Pharmacology II' }, { unitId: 'PHA-S4-U2', name: 'Pharmaceutics II' }, { unitId: 'PHA-S4-U3', name: 'Clinical Pharmacy II' }, { unitId: 'PHA-S4-U4', name: 'Industrial Pharmacy' }, { unitId: 'PHA-S4-U5', name: 'Pharmacy Practice II' } ],
+        5: [ { unitId: 'PHA-S5-U1', name: 'Pharmacology III' }, { unitId: 'PHA-S5-U2', name: 'Pharmaceutics III' }, { unitId: 'PHA-S5-U3', name: 'Clinical Pharmacy III' }, { unitId: 'PHA-S5-U4', name: 'Drug Information' }, { unitId: 'PHA-S5-U5', name: 'Pharmacy Management' } ],
+        6: [ { unitId: 'PHA-S6-U1', name: 'Pharmacology IV' }, { unitId: 'PHA-S6-U2', name: 'Industrial Pharmacy II' }, { unitId: 'PHA-S6-U3', name: 'Clinical Pharmacy III' }, { unitId: 'PHA-S6-U4', name: 'Pharmacy Project' }, { unitId: 'PHA-S6-U5', name: 'Final Pharmacy Assessment' } ],
+      },
+      'DPT': {
+        1: [ { unitId: 'DPT-S1-U1', name: 'Human Anatomy I' }, { unitId: 'DPT-S1-U2', name: 'Human Physiology I' }, { unitId: 'DPT-S1-U3', name: 'Kinesiology I' }, { unitId: 'DPT-S1-U4', name: 'Introduction to Physiotherapy' }, { unitId: 'DPT-S1-U5', name: 'Therapeutic Exercise I' } ],
+        2: [ { unitId: 'DPT-S2-U1', name: 'Human Anatomy II' }, { unitId: 'DPT-S2-U2', name: 'Human Physiology II' }, { unitId: 'DPT-S2-U3', name: 'Kinesiology II' }, { unitId: 'DPT-S2-U4', name: 'Therapeutic Exercise II' }, { unitId: 'DPT-S2-U5', name: 'Electrotherapy I' } ],
+        3: [ { unitId: 'DPT-S3-U1', name: 'Orthopaedic Physiotherapy I' }, { unitId: 'DPT-S3-U2', name: 'Neurological Physiotherapy I' }, { unitId: 'DPT-S3-U3', name: 'Cardiorespiratory Physiotherapy I' }, { unitId: 'DPT-S3-U4', name: 'Electrotherapy II' }, { unitId: 'DPT-S3-U5', name: 'Clinical Practice I' } ],
+        4: [ { unitId: 'DPT-S4-U1', name: 'Orthopaedic Physiotherapy II' }, { unitId: 'DPT-S4-U2', name: 'Neurological Physiotherapy II' }, { unitId: 'DPT-S4-U3', name: 'Cardiorespiratory Physiotherapy II' }, { unitId: 'DPT-S4-U4', name: 'Manual Therapy' }, { unitId: 'DPT-S4-U5', name: 'Clinical Practice II' } ],
+        5: [ { unitId: 'DPT-S5-U1', name: 'Paediatric Physiotherapy' }, { unitId: 'DPT-S5-U2', name: 'Geriatric Physiotherapy' }, { unitId: 'DPT-S5-U3', name: 'Sports Physiotherapy' }, { unitId: 'DPT-S5-U5', name: 'Clinical Practice III' } ],
+        6: [ { unitId: 'DPT-S6-U1', name: 'Rehabilitation Management' }, { unitId: 'DPT-S6-U2', name: 'Community Based Rehabilitation' }, { unitId: 'DPT-S6-U3', name: 'Physiotherapy Project' }, { unitId: 'DPT-S6-U4', name: 'Final Clinical Assessment' }, { unitId: 'DPT-S6-U5', name: 'Professional Practice' } ],
+      },
+      'PHD': {
+        1: [ { unitId: 'PHD-S1-U1', name: 'Foundations of Dentistry and Oral Health' }, { unitId: 'PHD-S1-U2', name: 'Human Anatomy and Physiology' }, { unitId: 'PHD-S1-U3', name: 'Oral Biology and Dental Anatomy' }, { unitId: 'PHD-S1-U4', name: 'Basic Microbiology and Infection Prevention' }, { unitId: 'PHD-S1-U5', name: 'Communication and Professional Practice' } ],
+        2: [ { unitId: 'PHD-S2-U1', name: 'Oral Pathology and Oral Medicine' }, { unitId: 'PHD-S2-U2', name: 'Dental Materials and Instruments' }, { unitId: 'PHD-S2-U3', name: 'Preventive Dentistry' }, { unitId: 'PHD-S2-U4', name: 'Dental Radiography and Radiation Safety' }, { unitId: 'PHD-S2-U5', name: 'Preclinical Dental Skills' } ],
+        3: [ { unitId: 'PHD-S3-U1', name: 'Restorative Dentistry' }, { unitId: 'PHD-S3-U2', name: 'Periodontology' }, { unitId: 'PHD-S3-U3', name: 'Paediatric Oral Health' }, { unitId: 'PHD-S3-U4', name: 'Oral Surgery Principles' }, { unitId: 'PHD-S3-U5', name: 'Clinical Skills Practicum I' } ],
+        4: [ { unitId: 'PHD-S4-U1', name: 'Dental Public Health and Epidemiology' }, { unitId: 'PHD-S4-U2', name: 'Community Oral Health Promotion' }, { unitId: 'PHD-S4-U3', name: 'Dental Emergencies' }, { unitId: 'PHD-S4-U4', name: 'Clinical Dental Practice I' }, { unitId: 'PHD-S4-U5', name: 'Clinical Skills Practicum II' } ],
+        5: [ { unitId: 'PHD-S5-U1', name: 'Advanced Preventive and Restorative Care' }, { unitId: 'PHD-S5-U2', name: 'Oral Health Programme Planning' }, { unitId: 'PHD-S5-U3', name: 'Clinical Dental Practice II' }, { unitId: 'PHD-S5-U4', name: 'Research Methods and Audit' }, { unitId: 'PHD-S5-U5', name: 'Community Dental Placement' } ],
+        6: [ { unitId: 'PHD-S6-U1', name: 'Integrated Dental Care' }, { unitId: 'PHD-S6-U2', name: 'Health Promotion and Programme Evaluation' }, { unitId: 'PHD-S6-U3', name: 'Clinical Dental Practice III' }, { unitId: 'PHD-S6-U4', name: 'Research Project' }, { unitId: 'PHD-S6-U5', name: 'Final Clinical Practicum and Assessment' } ],
+      },
       'DHP': {
         1: [ { unitId: 'DHP-S1-U1', name: 'Introduction to Health Promotion' }, { unitId: 'DHP-S1-U2', name: 'Community Health Basics' }, { unitId: 'DHP-S1-U3', name: 'Health Education Methods' }, { unitId: 'DHP-S1-U4', name: 'Communication Skills' }, { unitId: 'DHP-S1-U5', name: 'Community Assessment' } ],
         2: [ { unitId: 'DHP-S2-U1', name: 'Health Promotion Campaigns' }, { unitId: 'DHP-S2-U2', name: 'School Health Programs' }, { unitId: 'DHP-S2-U3', name: 'Workplace Health' }, { unitId: 'DHP-S2-U4', name: 'Nutrition Education' }, { unitId: 'DHP-S2-U5', name: 'Clinical Practicum I' } ],
@@ -1710,8 +1655,6 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
         3: [ { unitId: 'DEH-S3-U1', name: 'Environmental Health Inspection' }, { unitId: 'DEH-S3-U2', name: 'Communicable Disease Control' }, { unitId: 'DEH-S3-U3', name: 'Non-communicable Diseases' }, { unitId: 'DEH-S3-U4', name: 'Health Promotion' }, { unitId: 'DEH-S3-U5', name: 'Field Practicum I' } ],
         4: [ { unitId: 'DEH-S4-U1', name: 'Occupational Health' }, { unitId: 'DEH-S4-U2', name: 'Climate Change & Health' }, { unitId: 'DEH-S4-U3', name: 'Environmental Health Policy' }, { unitId: 'DEH-S4-U4', name: 'Final Practicum' }, { unitId: 'DEH-S4-U5', name: 'Final Assessment' } ],
       },
-
-      // ============ DIPLOMA EXTENSION - 3 Semesters (1.5 Years) ============
       'DMHNE': {
         1: [ { unitId: 'DMHNE-S1-U1', name: 'Advanced Mental Health Nursing' }, { unitId: 'DMHNE-S1-U2', name: 'Advanced Psychiatric Assessment' }, { unitId: 'DMHNE-S1-U3', name: 'Advanced Psychopharmacology' }, { unitId: 'DMHNE-S1-U4', name: 'Crisis Intervention' }, { unitId: 'DMHNE-S1-U5', name: 'Community Mental Health' } ],
         2: [ { unitId: 'DMHNE-S2-U1', name: 'Advanced Psychiatric Disorders' }, { unitId: 'DMHNE-S2-U2', name: 'Substance Abuse Advanced' }, { unitId: 'DMHNE-S2-U3', name: 'Child & Adolescent Mental Health Advanced' }, { unitId: 'DMHNE-S2-U4', name: 'Geriatric Mental Health Advanced' }, { unitId: 'DMHNE-S2-U5', name: 'Clinical Practicum I' } ],
@@ -1736,8 +1679,6 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
         1: [ { unitId: 'DPHN-S1-U1', name: 'Introduction to Public Health Nursing' }, { unitId: 'DPHN-S1-U2', name: 'Community Health Assessment' }, { unitId: 'DPHN-S1-U3', name: 'Epidemiology Basics' }, { unitId: 'DPHN-S1-U4', name: 'Health Education' }, { unitId: 'DPHN-S1-U5', name: 'Disease Prevention' } ],
         2: [ { unitId: 'DPHN-S2-U1', name: 'Community Health Programs' }, { unitId: 'DPHN-S2-U2', name: 'Maternal & Child Health' }, { unitId: 'DPHN-S2-U3', name: 'Environmental Health' }, { unitId: 'DPHN-S2-U4', name: 'Final Practicum' }, { unitId: 'DPHN-S2-U5', name: 'Final Assessment' } ],
       },
-
-      // ============ HIGHER DIPLOMA - 4 Semesters (2 Years) ============
       'DAN': {
         1: [ { unitId: 'DAN-S1-U1', name: 'Introduction to Anaesthesia' }, { unitId: 'DAN-S1-U2', name: 'Pharmacology of Anesthetics' }, { unitId: 'DAN-S1-U3', name: 'Airway Management' }, { unitId: 'DAN-S1-U4', name: 'Monitoring Techniques' }, { unitId: 'DAN-S1-U5', name: 'Patient Safety' } ],
         2: [ { unitId: 'DAN-S2-U1', name: 'General Anesthesia' }, { unitId: 'DAN-S2-U2', name: 'Regional Anesthesia' }, { unitId: 'DAN-S2-U3', name: 'Local Anesthesia' }, { unitId: 'DAN-S2-U4', name: 'Pain Management' }, { unitId: 'DAN-S2-U5', name: 'Clinical Practicum I' } ],
@@ -1762,8 +1703,6 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
         3: [ { unitId: 'DOR-S3-U1', name: 'ENT Surgical Assistance' }, { unitId: 'DOR-S3-U2', name: 'Hearing Tests' }, { unitId: 'DOR-S3-U3', name: 'Balance Disorders' }, { unitId: 'DOR-S3-U4', name: 'Speech & Language Disorders' }, { unitId: 'DOR-S3-U5', name: 'Clinical Practicum II' } ],
         4: [ { unitId: 'DOR-S4-U1', name: 'Advanced ENT Nursing' }, { unitId: 'DOR-S4-U2', name: 'ENT Emergencies' }, { unitId: 'DOR-S4-U3', name: 'ENT Equipment Maintenance' }, { unitId: 'DOR-S4-U4', name: 'Final Practicum' }, { unitId: 'DOR-S4-U5', name: 'Final Assessment' } ],
       },
-
-      // ============ HIGHER DIPLOMA - 2 Semesters (1 Year) ============
       'HCO': {
         1: [ { unitId: 'HCO-S1-U1', name: 'Advanced Clinical Ophthalmology' }, { unitId: 'HCO-S1-U2', name: 'Advanced Cataract Surgery' }, { unitId: 'HCO-S1-U3', name: 'Advanced Glaucoma' }, { unitId: 'HCO-S1-U4', name: 'Advanced Retinal Diseases' }, { unitId: 'HCO-S1-U5', name: 'Clinical Practicum I' } ],
         2: [ { unitId: 'HCO-S2-U1', name: 'Advanced Ophthalmic Surgery' }, { unitId: 'HCO-S2-U2', name: 'Ophthalmology Research' }, { unitId: 'HCO-S2-U3', name: 'Final Ophthalmology Practicum' }, { unitId: 'HCO-S2-U4', name: 'Comprehensive Ophthalmology Review' }, { unitId: 'HCO-S2-U5', name: 'Final Ophthalmology Assessment' } ],
@@ -1776,7 +1715,55 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
         1: [ { unitId: 'HPE-S1-U1', name: 'Advanced Health Promotion' }, { unitId: 'HPE-S1-U2', name: 'Health Education Methods' }, { unitId: 'HPE-S1-U3', name: 'Community Mobilization' }, { unitId: 'HPE-S1-U4', name: 'Health Policy Advocacy' }, { unitId: 'HPE-S1-U5', name: 'Program Evaluation' } ],
         2: [ { unitId: 'HPE-S2-U1', name: 'Health Communication' }, { unitId: 'HPE-S2-U2', name: 'Social Marketing in Health' }, { unitId: 'HPE-S2-U3', name: 'Program Sustainability' }, { unitId: 'HPE-S2-U4', name: 'Final Practicum' }, { unitId: 'HPE-S2-U5', name: 'Final Assessment' } ],
       },
-    };
+      'CLT': {
+        1: [ { unitId: 'CLT-S1-U1', name: 'Basic Laboratory Techniques' }, { unitId: 'CLT-S1-U2', name: 'Laboratory Safety' }, { unitId: 'CLT-S1-U3', name: 'Specimen Collection & Handling' }, { unitId: 'CLT-S1-U4', name: 'Basic Microscopy' }, { unitId: 'CLT-S1-U5', name: 'Medical Terminology' } ],
+        2: [ { unitId: 'CLT-S2-U1', name: 'Clinical Chemistry I' }, { unitId: 'CLT-S2-U2', name: 'Haematology I' }, { unitId: 'CLT-S2-U3', name: 'Medical Microbiology I' }, { unitId: 'CLT-S2-U4', name: 'Urinalysis' }, { unitId: 'CLT-S2-U5', name: 'Stool Examination' } ],
+        3: [ { unitId: 'CLT-S3-U1', name: 'Clinical Chemistry II' }, { unitId: 'CLT-S3-U2', name: 'Haematology II' }, { unitId: 'CLT-S3-U3', name: 'Medical Microbiology II' }, { unitId: 'CLT-S3-U4', name: 'Parasitology I' }, { unitId: 'CLT-S3-U5', name: 'Serology I' } ],
+        4: [ { unitId: 'CLT-S4-U1', name: 'Blood Transfusion Basics' }, { unitId: 'CLT-S4-U2', name: 'Quality Control' }, { unitId: 'CLT-S4-U3', name: 'Laboratory Management' }, { unitId: 'CLT-S4-U4', name: 'Clinical Practicum' }, { unitId: 'CLT-S4-U5', name: 'Final Laboratory Assessment' } ],
+      },
+      'CTA': {
+        1: [ { unitId: 'CTA-S1-U1', name: 'Introduction to Theatre Techniques' }, { unitId: 'CTA-S1-U2', name: 'Sterilization & Disinfection' }, { unitId: 'CTA-S1-U3', name: 'Surgical Instruments' }, { unitId: 'CTA-S1-U4', name: 'Patient Positioning' }, { unitId: 'CTA-S1-U5', name: 'Operating Theatre Etiquette' } ],
+        2: [ { unitId: 'CTA-S2-U1', name: 'Surgical Draping' }, { unitId: 'CTA-S2-U2', name: 'Instrument Processing' }, { unitId: 'CTA-S2-U3', name: 'Anaesthesia Basics' }, { unitId: 'CTA-S2-U4', name: 'Patient Monitoring' }, { unitId: 'CTA-S2-U5', name: 'Emergency Response' } ],
+        3: [ { unitId: 'CTA-S3-U1', name: 'Surgical Procedures I' }, { unitId: 'CTA-S3-U2', name: 'Wound Care' }, { unitId: 'CTA-S3-U3', name: 'Infection Control' }, { unitId: 'CTA-S3-U4', name: 'Equipment Maintenance' }, { unitId: 'CTA-S3-U5', name: 'Clinical Practicum I' } ],
+        4: [ { unitId: 'CTA-S4-U1', name: 'Surgical Procedures II' }, { unitId: 'CTA-S4-U2', name: 'Trauma Care' }, { unitId: 'CTA-S4-U3', name: 'Theatre Management' }, { unitId: 'CTA-S4-U4', name: 'Final Practicum' }, { unitId: 'CTA-S4-U5', name: 'Final Assessment' } ],
+      },
+      'CEC': {
+        1: [ { unitId: 'CEC-S1-U1', name: 'Introduction to Emergency Care' }, { unitId: 'CEC-S1-U2', name: 'Basic Life Support' }, { unitId: 'CEC-S1-U3', name: 'Trauma Assessment' }, { unitId: 'CEC-S1-U4', name: 'Airway Management' }, { unitId: 'CEC-S1-U5', name: 'CPR & Resuscitation' } ],
+        2: [ { unitId: 'CEC-S2-U1', name: 'Trauma Management' }, { unitId: 'CEC-S2-U2', name: 'Medical Emergencies' }, { unitId: 'CEC-S2-U3', name: 'Paediatric Emergencies' }, { unitId: 'CEC-S2-U4', name: 'Obstetric Emergencies' }, { unitId: 'CEC-S2-U5', name: 'Ambulance Operations' } ],
+        3: [ { unitId: 'CEC-S3-U1', name: 'Disaster Management' }, { unitId: 'CEC-S3-U2', name: 'Mass Casualty Incidents' }, { unitId: 'CEC-S3-U3', name: 'Pre-hospital Care' }, { unitId: 'CEC-S3-U4', name: 'Clinical Practicum I' }, { unitId: 'CEC-S3-U5', name: 'Emergency Department Rotation' } ],
+        4: [ { unitId: 'CEC-S4-U1', name: 'Advanced Life Support' }, { unitId: 'CEC-S4-U2', name: 'Critical Care Transport' }, { unitId: 'CEC-S4-U3', name: 'Disaster Response' }, { unitId: 'CEC-S4-U4', name: 'Final Practicum' }, { unitId: 'CEC-S4-U5', name: 'Final Assessment' } ],
+      },
+      'CEH': {
+        1: [ { unitId: 'CEH-S1-U1', name: 'Introduction to Environmental Health' }, { unitId: 'CEH-S1-U2', name: 'Water Sanitation' }, { unitId: 'CEH-S1-U3', name: 'Food Safety' }, { unitId: 'CEH-S1-U4', name: 'Housing & Health' }, { unitId: 'CEH-S1-U5', name: 'Community Health Basics' } ],
+        2: [ { unitId: 'CEH-S2-U1', name: 'Vector Control' }, { unitId: 'CEH-S2-U2', name: 'Waste Management' }, { unitId: 'CEH-S2-U3', name: 'Air Pollution' }, { unitId: 'CEH-S2-U4', name: 'Water Quality Testing' }, { unitId: 'CEH-S2-U5', name: 'Food Inspection' } ],
+        3: [ { unitId: 'CEH-S3-U1', name: 'Environmental Health Inspection' }, { unitId: 'CEH-S3-U2', name: 'Communicable Disease Control' }, { unitId: 'CEH-S3-U3', name: 'Non-communicable Diseases' }, { unitId: 'CEH-S3-U4', name: 'Health Promotion' }, { unitId: 'CEH-S3-U5', name: 'Field Practicum I' } ],
+        4: [ { unitId: 'CEH-S4-U1', name: 'Occupational Health' }, { unitId: 'CEH-S4-U2', name: 'Climate Change & Health' }, { unitId: 'CEH-S4-U3', name: 'Environmental Health Policy' }, { unitId: 'CEH-S4-U4', name: 'Final Practicum' }, { unitId: 'CEH-S4-U5', name: 'Final Assessment' } ],
+      },
+      'CMR': {
+        1: [ { unitId: 'CMR-S1-U1', name: 'Introduction to Medical Records' }, { unitId: 'CMR-S1-U2', name: 'Health Information Systems' }, { unitId: 'CMR-S1-U3', name: 'Medical Terminology' }, { unitId: 'CMR-S1-U4', name: 'Patient Registration' }, { unitId: 'CMR-S1-U5', name: 'Record Keeping Basics' } ],
+        2: [ { unitId: 'CMR-S2-U1', name: 'Medical Coding' }, { unitId: 'CMR-S2-U2', name: 'Health Information Management' }, { unitId: 'CMR-S2-U3', name: 'Records Retrieval' }, { unitId: 'CMR-S2-U4', name: 'Data Quality' }, { unitId: 'CMR-S2-U5', name: 'Electronic Health Records' } ],
+        3: [ { unitId: 'CMR-S3-U1', name: 'Health Statistics' }, { unitId: 'CMR-S3-U2', name: 'Medical Coding II' }, { unitId: 'CMR-S3-U3', name: 'Data Analysis' }, { unitId: 'CMR-S3-U4', name: 'Health Information Policy' }, { unitId: 'CMR-S3-U5', name: 'Clinical Practicum I' } ],
+        4: [ { unitId: 'CMR-S4-U1', name: 'Advanced Health Information' }, { unitId: 'CMR-S4-U2', name: 'Records Management' }, { unitId: 'CMR-S4-U3', name: 'Health Information Systems Implementation' }, { unitId: 'CMR-S4-U4', name: 'Final Practicum' }, { unitId: 'CMR-S4-U5', name: 'Final Assessment' } ],
+      },
+      'CN': {
+        1: [ { unitId: 'CN-S1-U1', name: 'Fundamentals of Nursing I' }, { unitId: 'CN-S1-U2', name: 'Basic Anatomy & Physiology' }, { unitId: 'CN-S1-U3', name: 'Basic Microbiology' }, { unitId: 'CN-S1-U4', name: 'English for Nurses' }, { unitId: 'CN-S1-U5', name: 'Professional Ethics I' } ],
+        2: [ { unitId: 'CN-S2-U1', name: 'Fundamentals of Nursing II' }, { unitId: 'CN-S2-U2', name: 'Anatomy & Physiology II' }, { unitId: 'CN-S2-U3', name: 'Microbiology II' }, { unitId: 'CN-S2-U4', name: 'Medical Surgical Nursing I' }, { unitId: 'CN-S2-U5', name: 'Professional Ethics II' } ],
+        3: [ { unitId: 'CN-S3-U1', name: 'Medical Surgical Nursing II' }, { unitId: 'CN-S3-U2', name: 'Maternal Health Nursing' }, { unitId: 'CN-S3-U3', name: 'Child Health Nursing' }, { unitId: 'CN-S3-U4', name: 'Mental Health Nursing' }, { unitId: 'CN-S3-U5', name: 'Clinical Practicum I' } ],
+        4: [ { unitId: 'CN-S4-U1', name: 'Community Health Nursing I' }, { unitId: 'CN-S4-U2', name: 'Emergency Nursing' }, { unitId: 'CN-S4-U3', name: 'Geriatric Nursing' }, { unitId: 'CN-S4-U4', name: 'Nursing Leadership' }, { unitId: 'CN-S4-U5', name: 'Clinical Practicum II' } ],
+      },
+      'CM': {
+        1: [ { unitId: 'CM-S1-U1', name: 'Introduction to Midwifery' }, { unitId: 'CM-S1-U2', name: 'Reproductive Anatomy & Physiology' }, { unitId: 'CM-S1-U3', name: 'Embryology' }, { unitId: 'CM-S1-U4', name: 'Basic Nursing Skills' }, { unitId: 'CM-S1-U5', name: 'Professional Ethics' } ],
+        2: [ { unitId: 'CM-S2-U1', name: 'Antenatal Care I' }, { unitId: 'CM-S2-U2', name: 'Intrapartum Care I' }, { unitId: 'CM-S2-U3', name: 'Postnatal Care I' }, { unitId: 'CM-S2-U4', name: 'Newborn Care I' }, { unitId: 'CM-S2-U5', name: 'Family Planning Basics' } ],
+        3: [ { unitId: 'CM-S3-U1', name: 'High-Risk Pregnancy' }, { unitId: 'CM-S3-U2', name: 'Intrapartum Care II' }, { unitId: 'CM-S3-U3', name: 'Postnatal Care II' }, { unitId: 'CM-S3-U4', name: 'Newborn Care II' }, { unitId: 'CM-S3-U5', name: 'Clinical Practicum I' } ],
+        4: [ { unitId: 'CM-S4-U1', name: 'Family Planning' }, { unitId: 'CM-S4-U2', name: 'Sexual & Reproductive Health' }, { unitId: 'CM-S4-U3', name: 'Midwifery Emergencies' }, { unitId: 'CM-S4-U4', name: 'Community Midwifery' }, { unitId: 'CM-S4-U5', name: 'Clinical Practicum II' } ],
+      },
+      'CMHN': {
+        1: [ { unitId: 'CMHN-S1-U1', name: 'Introduction to Mental Health Nursing' }, { unitId: 'CMHN-S1-U2', name: 'Psychiatric Nursing Basics' }, { unitId: 'CMHN-S1-U3', name: 'Mental Health Assessment' }, { unitId: 'CMHN-S1-U4', name: 'Therapeutic Communication' }, { unitId: 'CMHN-S1-U5', name: 'Psychiatric Disorders I' } ],
+        2: [ { unitId: 'CMHN-S2-U1', name: 'Psychiatric Disorders II' }, { unitId: 'CMHN-S2-U2', name: 'Substance Abuse Nursing' }, { unitId: 'CMHN-S2-U3', name: 'Child & Adolescent Mental Health' }, { unitId: 'CMHN-S2-U4', name: 'Geriatric Mental Health' }, { unitId: 'CMHN-S2-U5', name: 'Crisis Intervention' } ],
+        3: [ { unitId: 'CMHN-S3-U1', name: 'Community Mental Health Nursing' }, { unitId: 'CMHN-S3-U2', name: 'Psychopharmacology' }, { unitId: 'CMHN-S3-U3', name: 'Psychotherapy Basics' }, { unitId: 'CMHN-S3-U4', name: 'Community Outreach' }, { unitId: 'CMHN-S3-U5', name: 'Clinical Practicum I' } ],
+        4: [ { unitId: 'CMHN-S4-U1', name: 'Advanced Psychiatric Nursing' }, { unitId: 'CMHN-S4-U2', name: 'Rehabilitation Nursing' }, { unitId: 'CMHN-S4-U3', name: 'Forensic Psychiatry' }, { unitId: 'CMHN-S4-U4', name: 'Final Practicum' }, { unitId: 'CMHN-S4-U5', name: 'Final Assessment' } ],
+      },
+    };;
 
     // Generate semester names
     const generateSemesters = (count) => {
