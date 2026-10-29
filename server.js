@@ -2670,6 +2670,7 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
             name: `Semester ${index}`,
             semesterId,
             courseId: course.code,
+            createdAt: new Date(),
             updatedAt: new Date(),
           };
           await queueWrite(semesterRef, semesterData);
