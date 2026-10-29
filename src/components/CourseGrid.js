@@ -55,6 +55,9 @@ const CourseGrid = ({ courses, onBrowseClick }) => {
               return (
                 <article
                   key={course.id}
+                  id={`course-card-${course.id}`}
+                  role="region"
+                  aria-labelledby={`course-title-${course.id}`}
                   className="md-course-card bg-white dark:bg-dark-card rounded-2xl shadow-sm hover:shadow-xl transition-all duration-300 border border-gray-100 dark:border-dark-border overflow-hidden group flex flex-col h-full"
                   style={{ '--md-delay': Math.min(index, 7) * 60 + 'ms' }}
                 >
@@ -71,7 +74,10 @@ const CourseGrid = ({ courses, onBrowseClick }) => {
                       </svg>
                     </div>
 
-                    <h3 className="text-base sm:text-lg font-bold text-gray-800 dark:text-dark-text mb-2 leading-snug group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                    <h3
+                      id={`course-title-${course.id}`}
+                      className="text-base sm:text-lg font-bold text-gray-800 dark:text-dark-text mb-2 leading-snug group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors"
+                    >
                       {course.name}
                     </h3>
 
@@ -88,7 +94,7 @@ const CourseGrid = ({ courses, onBrowseClick }) => {
 
                     <button
                       type="button"
-                      className={'mt-auto w-full min-h-12 py-3 px-4 rounded-xl font-semibold transition-all duration-200 shadow-sm hover:shadow-md active:scale-[.98] ' + buttonClass}
+                      className={'mt-auto w-full min-h-12 py-3 px-4 rounded-xl font-semibold transition-all duration-200 shadow-sm hover:shadow-md active:scale-[.98] focus-visible:ring-2 focus-visible:ring-offset-2 ' + buttonClass}
                       onClick={() => {
                         if (typeof onBrowseClick === 'function') {
                           onBrowseClick(course);
