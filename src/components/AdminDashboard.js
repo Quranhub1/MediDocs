@@ -1290,25 +1290,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           </p>
                         </div>
                       </button>
-                      <button
-                        onClick={seedUHPAB}
-                        disabled={uhpabLoading}
-                        className={`w-full flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-100 hover:border-emerald-300 hover:shadow-sm transition-all text-left ${uhpabLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
-                      >
-                        <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
-                          <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path>
-                          </svg>
-                        </div>
-                        <div>
-                          <p className="font-medium text-gray-900">
-                            {uhpabLoading ? 'Seeding UHPAB...' : 'Seed UHPAB Courses'}
-                          </p>
-                          <p className="text-sm text-gray-500">
-                            {uhpabLoading ? 'Seeding courses, semesters & units...' : 'Seed UHPAB courses & sample documents'}
-                          </p>
-                        </div>
-                      </button>
+
                     </div>
                   </div>
                 </div>
