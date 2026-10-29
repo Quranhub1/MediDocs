@@ -1777,8 +1777,8 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
         let currentCourse = null;
         let currentSemester = null;
 
-        for (const line of text.split(/\\r?\\n/)) {
-          const courseMatch = line.match(/^===\\s*([A-Z0-9]+)\\s+—\\s+(.+?)\\s+\\((\\d+)\\s+semesters?\\)\\s*===/);
+        for (const line of text.split(/\r?\n/)) {
+          const courseMatch = line.match(/^===\s*([A-Z0-9]+)\s+—\s+(.+?)\s+\((\d+)\s+semesters?\)\s*===/);
           if (courseMatch) {
             currentCourse = {
               code: courseMatch[1],
@@ -1790,14 +1790,14 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
             continue;
           }
 
-          const semesterMatch = line.match(/^\\s*Semester\\s+(\\d+):\\s*\\d+\\s+units?/);
+          const semesterMatch = line.match(/^\s*Semester\s+(\d+):\s*\d+\s+units?/);
           if (semesterMatch && currentCourse) {
             currentSemester = Number(semesterMatch[1]);
             outlines[currentCourse.code][currentSemester] = [];
             continue;
           }
 
-          const unitMatch = line.match(/^\\s*•\\s*[A-Z0-9]+-S(\\d+)-U(\\d+)\\s+—\\s+(.+?)\\s*$/);
+          const unitMatch = line.match(/^\s*•\s*[A-Z0-9]+-S(\d+)-U(\d+)\s+—\s+(.+?)\s*$/);
           if (unitMatch && currentCourse && currentSemester) {
             const semesterNumber = Number(unitMatch[1]);
             const unitNumber = Number(unitMatch[2]);
