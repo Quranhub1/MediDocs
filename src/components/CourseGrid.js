@@ -72,9 +72,9 @@ const CourseGrid = ({ courses, onBrowseClick }) => {
                     </div>
 
                     <div className="mb-2">
-                      {(course.code || course.courseCode || course.courseId || course.id) && (
+                      {(course.code || course.courseCode || course.courseId) && (
                         <span className="inline-flex items-center rounded-md bg-blue-50 dark:bg-blue-900/30 px-2 py-1 text-xs font-semibold tracking-wide text-blue-700 dark:text-blue-300 mb-2">
-                          Code: {course.code || course.courseCode || course.courseId || course.id}
+                          Code: {course.code || course.courseCode || course.courseId}
                         </span>
                       )}
                       <h3 className="text-base sm:text-lg font-bold text-gray-800 dark:text-dark-text leading-snug group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
