@@ -82,8 +82,8 @@ const CourseGrid = ({ courses, onBrowseClick }) => {
                       </h3>
                     </div>
 
-                    <p className="text-gray-600 dark:text-dark-muted text-sm mb-4 leading-relaxed">
-                      Comprehensive study materials for {String(course.name || '').toLowerCase().includes('certificate') ? 'certificate' : 'diploma'} programs.
+                    <p className="text-gray-600 dark:text-dark-muted text-sm mb-4 leading-relaxed line-clamp-2">
+                      {course.description || `${course.unitCount || 0} study units across ${course.semesters || 0} semesters`}
                     </p>
 
                     <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-dark-muted mb-5" aria-label={course.stats || ''}>
