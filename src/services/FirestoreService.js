@@ -499,20 +499,46 @@ export const fetchTotalResourceCount = async (forceRefresh = false) => {
 };
 
 const USER_COUNT_CACHE_KEY = 'medidocs_user_count_v2';
+const LEGACY_USER_COUNT_CACHE_KEYS = ['medidocs_user_count_v1', 'medidocs_total_users_count'];
 const USER_COUNT_CACHE_MS = 30 * 60 * 1000;
 
-export const fetchTotalUsersCount = async (forceRefresh = false) => {
-  if (!forceRefresh) {
+const readCachedUserCount = () => {
+  for (const key of [USER_COUNT_CACHE_KEY, ...LEGACY_USER_COUNT_CACHE_KEYS]) {
     try {
-      const stored = JSON.parse(localStorage.getItem(USER_COUNT_CACHE_KEY) || 'null');
-      if (stored?.cachedAt && Date.now() - stored.cachedAt < USER_COUNT_CACHE_MS) {
-        return { success: true, totalUsers: Number(stored.totalUsers) || 0, cached: true };
+      const stored = JSON.parse(localStorage.getItem(key) || 'null');
+      const rawCount = stored?.totalUsers ?? stored?.count ?? stored?.value;
+      const totalUsers = Number(rawCount);
+      if (Number.isFinite(totalUsers) && totalUsers >= 0) {
+        if (key !== USER_COUNT_CACHE_KEY) {
+          localStorage.setItem(USER_COUNT_CACHE_KEY, JSON.stringify({
+            cachedAt: Number(stored.cachedAt) || Date.now(),
+            totalUsers
+          }));
+        }
+        return { totalUsers, cachedAt: Number(stored.cachedAt) || 0, cached: true };
       }
-    } catch {}
+    } catch {
+      // Continue checking older cache keys if one entry is malformed.
+    }
+  }
+  return null;
+};
+
+const writeCachedUserCount = (totalUsers) => {
+  try {
+    localStorage.setItem(USER_COUNT_CACHE_KEY, JSON.stringify({ cachedAt: Date.now(), totalUsers }));
+  } catch (error) {
+    console.info('[CACHE] Could not persist homepage student count:', error?.message || error);
+  }
+};
+
+export const fetchTotalUsersCount = async (forceRefresh = false) => {
+  const cached = readCachedUserCount();
+  if (!forceRefresh && cached?.cachedAt && Date.now() - cached.cachedAt < USER_COUNT_CACHE_MS) {
+    return { success: true, totalUsers: cached.totalUsers, cached: true };
   }
 
-  // User profiles are private. Fetch only the aggregate count from the server
-  // rather than issuing a client-side Firestore aggregation over /users.
+  // Always fall back to the last-known count on API errors or quota exhaustion.
   try {
     const response = await fetch('/api/users/count', {
       method: 'GET',
@@ -520,30 +546,18 @@ export const fetchTotalUsersCount = async (forceRefresh = false) => {
       cache: forceRefresh ? 'no-store' : 'default'
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.success) {
-      return {
-        success: false,
-        totalUsers: 0,
-        error: result.error || 'User count unavailable'
-      };
+    const parsedCount = Number(result?.totalUsers);
+    if (response.ok && result?.success && Number.isFinite(parsedCount) && parsedCount >= 0) {
+      writeCachedUserCount(parsedCount);
+      return { success: true, totalUsers: parsedCount, cached: false };
     }
 
-    const totalUsers = Number(result.totalUsers) || 0;
-    try {
-      localStorage.setItem(USER_COUNT_CACHE_KEY, JSON.stringify({
-        cachedAt: Date.now(),
-        totalUsers
-      }));
-    } catch {}
-    return { success: true, totalUsers };
+    console.warn('[HERO] User count endpoint unavailable; using cached count when available:', result?.error || response.status);
+    if (cached) return { success: true, totalUsers: cached.totalUsers, cached: true, warning: result?.error || 'User count unavailable' };
+    return { success: false, totalUsers: 0, error: result?.error || 'User count unavailable' };
   } catch (error) {
-    // Never fail on quota - return last cached value instead of 0
-    let lastCached = 0;
-    try {
-      const stored = JSON.parse(localStorage.getItem(USER_COUNT_CACHE_KEY) || 'null');
-      if (stored?.cachedAt) lastCached = Number(stored.totalUsers) || 0;
-    } catch {}
-    return { success: true, totalUsers: lastCached, cached: true, warning: error?.message || 'User count unavailable' };
+    if (cached) return { success: true, totalUsers: cached.totalUsers, cached: true, warning: error?.message || 'User count unavailable' };
+    return { success: false, totalUsers: 0, error: error?.message || 'User count unavailable' };
   }
 };
 
