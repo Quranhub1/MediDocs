@@ -45,7 +45,7 @@ const CourseGrid = ({ courses, onBrowseClick }) => {
         </div>
 
         {courseList.length > 0 ? (
-          <div className="md-course-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 lg:gap-6">
+          <div className="md-course-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 lg:gap-6">
             {courseList.map((course, index) => {
               const accent = getCourseAccent(course.id);
               const iconBackground = getIconBackground(course.id);
