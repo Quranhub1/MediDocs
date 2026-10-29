@@ -4,6 +4,7 @@ import { useTheme } from '../context/ThemeContext';
 import { downloadDocument, getDocumentContentUrl, getDocumentFileName, getDocumentHostName, getDocumentUrl, isCloudDocumentUrl, isValidDocumentUrl } from '../utils/documentActions';
 import { getBlob, ref } from 'firebase/storage';
 import { storage } from '../firebase';
+import AdUnit from './AdUnit';
 
 const getFileTypeIcon = (fileName) => {
   const ext = String(fileName || '').split('.').pop().toLowerCase();
@@ -362,8 +363,10 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
               </div>
             </div>
           )}
+          </div>
         </div>
       </div>
+      <AdUnit adUnitId={process.env.REACT_APP_MEDIANET_AD_UNIT_ID || 'YOUR_MEDIANET_AD_UNIT_ID'} placement="document-reader" />
     </div>
   );
 };

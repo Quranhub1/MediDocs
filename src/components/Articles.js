@@ -7,6 +7,7 @@ import {
   onSnapshot,
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import AdUnit from './AdUnit';
 
 const Articles = () => {
   const [articles, setArticles] = useState([]);
@@ -102,25 +103,30 @@ const Articles = () => {
         </div>
 
         <div className="space-y-6">
-          {articles.map((article) => (
-            <article key={article.id} className="bg-white dark:bg-dark-card rounded-2xl shadow-lg hover:shadow-2xl transition-all border border-gray-100 dark:border-dark-border overflow-hidden">
-              <div className="p-6 md:p-8">
-                <div className="flex flex-wrap items-center gap-2 mb-3 text-xs text-gray-500 dark:text-dark-muted">
-                  <span>{article.category || 'Medical Education'}</span>
-                  <span>·</span>
-                  <span>{formatDate(article.createdAt)}</span>
-                  {article.readTime && <span>· {article.readTime} min read</span>}
+          {articles.map((article, index) => (
+            <div key={article.id} className="space-y-6">
+              <article className="bg-white dark:bg-dark-card rounded-2xl shadow-lg hover:shadow-2xl transition-all border border-gray-100 dark:border-dark-border overflow-hidden">
+                <div className="p-6 md:p-8">
+                  <div className="flex flex-wrap items-center gap-2 mb-3 text-xs text-gray-500 dark:text-dark-muted">
+                    <span>{article.category || 'Medical Education'}</span>
+                    <span>·</span>
+                    <span>{formatDate(article.createdAt)}</span>
+                    {article.readTime && <span>· {article.readTime} min read</span>}
+                  </div>
+                  <h3 className="text-2xl font-bold text-gray-900 dark:text-dark-text mb-3 line-clamp-2">{article.title || 'Untitled article'}</h3>
+                  <p className="text-gray-600 dark:text-dark-muted leading-relaxed mb-6 line-clamp-3">{article.excerpt || article.summary || article.content || ''}</p>
+                  <div className="flex items-center justify-between">
+                    <button className="touch-target inline-flex items-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-700 font-medium rounded-xl hover:bg-emerald-100 transition-colors text-sm">
+                      Read article
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" /></svg>
+                    </button>
+                  </div>
                 </div>
-                <h3 className="text-2xl font-bold text-gray-900 dark:text-dark-text mb-3 line-clamp-2">{article.title || 'Untitled article'}</h3>
-                <p className="text-gray-600 dark:text-dark-muted leading-relaxed mb-6 line-clamp-3">{article.excerpt || article.summary || article.content || ''}</p>
-                <div className="flex items-center justify-between">
-                  <button className="touch-target inline-flex items-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-700 font-medium rounded-xl hover:bg-emerald-100 transition-colors text-sm">
-                    Read article
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" /></svg>
-                  </button>
-                </div>
-              </div>
-            </article>
+              </article>
+              {index < articles.length - 1 && (
+                <AdUnit adUnitId={process.env.REACT_APP_MEDIANET_AD_UNIT_ID || 'YOUR_MEDIANET_AD_UNIT_ID'} placement={`article-${index}`} />
+              )}
+            </div>
           ))}
         </div>
       </div>

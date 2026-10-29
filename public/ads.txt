@@ -1,0 +1,3 @@
+# MediDocs Uganda - Ads.txt
+# Replace YOUR_MEDIANET_PUBLISHER_ID with your actual Media.net publisher ID once approved
+# Format: domain.com, publisher_id, relationship_type, ID
