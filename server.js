@@ -1573,7 +1573,16 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
         5: [ { unitId: 'MLT-S5-U1', name: 'Histopathology II' }, { unitId: 'MLT-S5-U2', name: 'Cytology II' }, { unitId: 'MLT-S5-U3', name: 'Immunology II' }, { unitId: 'MLT-S5-U4', name: 'Blood Transfusion II' }, { unitId: 'MLT-S5-U5', name: 'Quality Control II' } ],
         6: [ { unitId: 'MLT-S6-U1', name: 'Molecular Diagnostics' }, { unitId: 'MLT-S6-U2', name: 'Advanced Microbiology' }, { unitId: 'MLT-S6-U3', name: 'Advanced Haematology' }, { unitId: 'MLT-S6-U4', name: 'Laboratory Management' }, { unitId: 'MLT-S6-U5', name: 'Final Lab Practicum' } ],
       },
-      'PHA': {
+            // Draft outline for PHD; verify unit names against the official programme curriculum before treating them as authoritative.
+      'PHD': {
+        1: [ { unitId: 'PHD-S1-U1', name: 'Foundations of Dentistry and Oral Health' }, { unitId: 'PHD-S1-U2', name: 'Human Anatomy and Physiology' }, { unitId: 'PHD-S1-U3', name: 'Oral Biology and Dental Anatomy' }, { unitId: 'PHD-S1-U4', name: 'Basic Microbiology and Infection Prevention' }, { unitId: 'PHD-S1-U5', name: 'Communication and Professional Practice' } ],
+        2: [ { unitId: 'PHD-S2-U1', name: 'Oral Pathology and Oral Medicine' }, { unitId: 'PHD-S2-U2', name: 'Dental Materials and Instruments' }, { unitId: 'PHD-S2-U3', name: 'Preventive Dentistry' }, { unitId: 'PHD-S2-U4', name: 'Dental Radiography and Radiation Safety' }, { unitId: 'PHD-S2-U5', name: 'Preclinical Dental Skills' } ],
+        3: [ { unitId: 'PHD-S3-U1', name: 'Restorative Dentistry' }, { unitId: 'PHD-S3-U2', name: 'Periodontology' }, { unitId: 'PHD-S3-U3', name: 'Paediatric Oral Health' }, { unitId: 'PHD-S3-U4', name: 'Oral Surgery Principles' }, { unitId: 'PHD-S3-U5', name: 'Clinical Skills Practicum I' } ],
+        4: [ { unitId: 'PHD-S4-U1', name: 'Dental Public Health and Epidemiology' }, { unitId: 'PHD-S4-U2', name: 'Community Oral Health Promotion' }, { unitId: 'PHD-S4-U3', name: 'Dental Emergencies' }, { unitId: 'PHD-S4-U4', name: 'Clinical Dental Practice I' }, { unitId: 'PHD-S4-U5', name: 'Clinical Skills Practicum II' } ],
+        5: [ { unitId: 'PHD-S5-U1', name: 'Advanced Preventive and Restorative Care' }, { unitId: 'PHD-S5-U2', name: 'Oral Health Programme Planning' }, { unitId: 'PHD-S5-U3', name: 'Clinical Dental Practice II' }, { unitId: 'PHD-S5-U4', name: 'Research Methods and Audit' }, { unitId: 'PHD-S5-U5', name: 'Community Dental Placement' } ],
+        6: [ { unitId: 'PHD-S6-U1', name: 'Integrated Dental Care' }, { unitId: 'PHD-S6-U2', name: 'Health Promotion and Programme Evaluation' }, { unitId: 'PHD-S6-U3', name: 'Clinical Dental Practice III' }, { unitId: 'PHD-S6-U4', name: 'Research Project' }, { unitId: 'PHD-S6-U5', name: 'Final Clinical Practicum and Assessment' } ],
+      },
+'PHA': {
         1: [ { unitId: 'PHA-S1-U1', name: 'Pharmaceutical Chemistry I' }, { unitId: 'PHA-S1-U2', name: 'Pharmacognosy I' }, { unitId: 'PHA-S1-U3', name: 'Pharmaceutical Calculations' }, { unitId: 'PHA-S1-U4', name: 'Dispensing Practice I' }, { unitId: 'PHA-S1-U5', name: 'Anatomy & Physiology' } ],
         2: [ { unitId: 'PHA-S2-U1', name: 'Pharmaceutical Chemistry II' }, { unitId: 'PHA-S2-U2', name: 'Pharmacognosy II' }, { unitId: 'PHA-S2-U3', name: 'Dispensing Practice II' }, { unitId: 'PHA-S2-U4', name: 'Pharmacy Law & Ethics' }, { unitId: 'PHA-S2-U5', name: 'Community Pharmacy Practice' } ],
         3: [ { unitId: 'PHA-S3-U1', name: 'Pharmacology I' }, { unitId: 'PHA-S3-U2', name: 'Pharmaceutics I' }, { unitId: 'PHA-S3-U3', name: 'Clinical Pharmacy I' }, { unitId: 'PHA-S3-U4', name: 'Hospital Pharmacy' }, { unitId: 'PHA-S3-U5', name: 'Pharmacy Practice I' } ],
@@ -1687,15 +1696,7 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
         5: [ { unitId: 'OTD-S5-U1', name: 'Complex Casting' }, { unitId: 'OTD-S5-U2', name: 'Complex Splinting' }, { unitId: 'OTD-S5-U3', name: 'Custom Prosthetics' }, { unitId: 'OTD-S5-U4', name: 'Clinical Practicum III' }, { unitId: 'OTD-S5-U5', name: 'Advanced Clinical Skills' } ],
         6: [ { unitId: 'OTD-S6-U1', name: 'Orthopaedic Technology Leadership' }, { unitId: 'OTD-S6-U2', name: 'Research in Orthopaedic Technology' }, { unitId: 'OTD-S6-U3', name: 'Final Orthopaedic Tech Practicum' }, { unitId: 'OTD-S6-U4', name: 'Comprehensive Orthopaedic Tech Review' }, { unitId: 'OTD-S6-U5', name: 'Final Orthopaedic Tech Assessment' } ],
       },
-      'PHA': {
-        1: [ { unitId: 'PHA-S1-U1', name: 'Pharmaceutical Chemistry I' }, { unitId: 'PHA-S1-U2', name: 'Pharmacognosy I' }, { unitId: 'PHA-S1-U3', name: 'Pharmaceutical Calculations' }, { unitId: 'PHA-S1-U4', name: 'Dispensing Practice I' }, { unitId: 'PHA-S1-U5', name: 'Anatomy & Physiology' } ],
-        2: [ { unitId: 'PHA-S2-U1', name: 'Pharmaceutical Chemistry II' }, { unitId: 'PHA-S2-U2', name: 'Pharmacognosy II' }, { unitId: 'PHA-S2-U3', name: 'Dispensing Practice II' }, { unitId: 'PHA-S2-U4', name: 'Pharmacy Law & Ethics' }, { unitId: 'PHA-S2-U5', name: 'Community Pharmacy Practice' } ],
-        3: [ { unitId: 'PHA-S3-U1', name: 'Pharmacology I' }, { unitId: 'PHA-S3-U2', name: 'Pharmaceutics I' }, { unitId: 'PHA-S3-U3', name: 'Clinical Pharmacy I' }, { unitId: 'PHA-S3-U4', name: 'Hospital Pharmacy' }, { unitId: 'PHA-S3-U5', name: 'Pharmacy Practice I' } ],
-        4: [ { unitId: 'PHA-S4-U1', name: 'Pharmacology II' }, { unitId: 'PHA-S4-U2', name: 'Pharmaceutics II' }, { unitId: 'PHA-S4-U3', name: 'Clinical Pharmacy II' }, { unitId: 'PHA-S4-U4', name: 'Industrial Pharmacy' }, { unitId: 'PHA-S4-U5', name: 'Pharmacy Practice II' } ],
-        5: [ { unitId: 'PHA-S5-U1', name: 'Pharmacology III' }, { unitId: 'PHA-S5-U2', name: 'Pharmaceutics III' }, { unitId: 'PHA-S5-U3', name: 'Clinical Pharmacy III' }, { unitId: 'PHA-S5-U4', name: 'Drug Information' }, { unitId: 'PHA-S5-U5', name: 'Pharmacy Management' } ],
-        6: [ { unitId: 'PHA-S6-U1', name: 'Pharmacology IV' }, { unitId: 'PHA-S6-U2', name: 'Industrial Pharmacy II' }, { unitId: 'PHA-S6-U3', name: 'Clinical Pharmacy III' }, { unitId: 'PHA-S6-U4', name: 'Pharmacy Project' }, { unitId: 'PHA-S6-U5', name: 'Final Pharmacy Assessment' } ],
-      },
-
+      
       // ============ DIPLOMA - 4 Semesters (2 Years) ============
       'DHP': {
         1: [ { unitId: 'DHP-S1-U1', name: 'Introduction to Health Promotion' }, { unitId: 'DHP-S1-U2', name: 'Community Health Basics' }, { unitId: 'DHP-S1-U3', name: 'Health Education Methods' }, { unitId: 'DHP-S1-U4', name: 'Communication Skills' }, { unitId: 'DHP-S1-U5', name: 'Community Assessment' } ],
