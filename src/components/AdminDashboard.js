@@ -7,6 +7,7 @@ import {
   deleteStorageFile,
   createStorageFolder,
   declinePayment,
+  approvePayment,
   lockExpiredSubscriptions,
   getSubscriptionCountdown,
   SUBSCRIPTION_PLANS,
@@ -179,6 +180,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [savingConfig, setSavingConfig] = useState(false);
   const [configMessage, setConfigMessage] = useState('');
   const [paymentActionLoading, setPaymentActionLoading] = useState({});
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState('all');
   const [subscriptionCountdowns, setSubscriptionCountdowns] = useState({});
 
   const [newDoc, setNewDoc] = useState({
@@ -896,8 +898,15 @@ const AdminDashboard = ({ user, onViewChange }) => {
       const expiryDate = new Date();
       expiryDate.setDate(expiryDate.getDate() + (SUBSCRIPTION_PLANS[plan]?.duration || 30));
 
-      await approveUserSubscription(userId, plan, expiryDate);
-      await declinePayment(paymentId);
+      const payment = payments.find((item) => item.id === paymentId);
+      if (!payment) throw new Error('Payment record not found. Refresh the dashboard and try again.');
+      if (payment.status !== 'pending_verification' && payment.status !== 'pending_review') {
+        throw new Error('This payment is no longer pending review.');
+      }
+      const activation = await approveUserSubscription(userId, plan, expiryDate);
+      if (!activation?.success) throw new Error(activation?.error || 'Could not activate the subscription.');
+      const approval = await approvePayment(paymentId, currentUser?.email || user?.email || '');
+      if (!approval?.success) throw new Error(approval?.error || 'Subscription activated, but payment status could not be saved. Check the payment record.');
       alert('Payment approved and subscription activated!');
       loadData();
     } catch (error) {
@@ -993,11 +1002,23 @@ const AdminDashboard = ({ user, onViewChange }) => {
     u.phone?.includes(searchTerm)
   );
 
-  const filteredPayments = payments.filter(p =>
-    p.reference?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    p.phoneNumber?.includes(searchTerm) ||
-    p.email?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredPayments = payments.filter(p => {
+    const query = searchTerm.trim().toLowerCase();
+    const matchesSearch = !query ||
+      String(p.reference || '').toLowerCase().includes(query) ||
+      String(p.phoneNumber || '').toLowerCase().includes(query) ||
+      String(p.email || '').toLowerCase().includes(query) ||
+      String(p.userName || '').toLowerCase().includes(query) ||
+      String(p.planLabel || p.plan || '').toLowerCase().includes(query);
+    const matchesStatus = paymentStatusFilter === 'all' || String(p.status || 'pending').toLowerCase() === paymentStatusFilter;
+    return matchesSearch && matchesStatus;
+  });
+  const paymentSummary = {
+    pending: payments.filter(p => ['pending_verification', 'pending_review', 'pending'].includes(String(p.status || 'pending').toLowerCase())).length,
+    approved: payments.filter(p => String(p.status || '').toLowerCase() === 'approved').length,
+    declined: payments.filter(p => ['declined', 'rejected'].includes(String(p.status || '').toLowerCase())).length,
+    approvedAmount: payments.filter(p => String(p.status || '').toLowerCase() === 'approved').reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+  };
 
   if (!isAdmin) {
     return (
@@ -1850,7 +1871,20 @@ const AdminDashboard = ({ user, onViewChange }) => {
             )}
 
             {activeTab === 'payments' && (
-              <div className="bg-white rounded-xl shadow-md overflow-hidden">
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="bg-white rounded-xl border border-amber-200 p-4"><p className="text-xs font-semibold uppercase text-amber-700">Awaiting review</p><p className="text-2xl font-bold text-gray-900">{paymentSummary.pending}</p></div>
+                  <div className="bg-white rounded-xl border border-emerald-200 p-4"><p className="text-xs font-semibold uppercase text-emerald-700">Approved</p><p className="text-2xl font-bold text-gray-900">{paymentSummary.approved}</p></div>
+                  <div className="bg-white rounded-xl border border-red-200 p-4"><p className="text-xs font-semibold uppercase text-red-700">Declined</p><p className="text-2xl font-bold text-gray-900">{paymentSummary.declined}</p></div>
+                  <div className="bg-white rounded-xl border border-gray-200 p-4"><p className="text-xs font-semibold uppercase text-gray-500">Approved value</p><p className="text-2xl font-bold text-gray-900">UGX {paymentSummary.approvedAmount.toLocaleString()}</p></div>
+                </div>
+                <div className="bg-white rounded-xl shadow-md overflow-hidden">
+                  <div className="p-4 border-b border-gray-200 flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+                    <div><h2 className="text-lg font-bold text-gray-900">Manual payment review</h2><p className="text-sm text-gray-500">Verify the transaction in your Airtel Money records before approving.</p></div>
+                    <select aria-label="Filter payments by status" value={paymentStatusFilter} onChange={(e) => setPaymentStatusFilter(e.target.value)} className="px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm">
+                      <option value="all">All statuses</option><option value="pending_verification">Pending verification</option><option value="pending_review">Pending review</option><option value="approved">Approved</option><option value="declined">Declined</option>
+                    </select>
+                  </div>
                 <div className="overflow-x-auto">
                   <table className="w-full">
                     <thead className="bg-gray-50">
@@ -1924,8 +1958,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
                   </table>
                 </div>
                 {filteredPayments.length === 0 && (
-                  <div className="text-center py-12 text-gray-500">No payments found</div>
+                  <div className="text-center py-12 text-gray-500">No payments match these filters.</div>
                 )}
+              </div>
               </div>
             )}
 
