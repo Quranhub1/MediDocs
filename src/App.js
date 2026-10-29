@@ -28,7 +28,7 @@ const PWA_INSTALLED_KEY = 'medidocs_pwa_installed_v1';
 const VIEW_STORAGE_KEY = 'medidocs_current_view';
 const VALID_VIEWS = new Set(['home', 'courses', 'about', 'contact', 'privacy', 'profile', 'admin', 'semesters', 'courseunits', 'documents']);
 
-const SITE_URL = 'https://medidocs.onrender.com';
+const SITE_URL = (process.env.REACT_APP_SITE_URL || (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/$/, '');
 
 const VIEW_META = {
   home: {
