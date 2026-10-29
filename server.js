@@ -1477,6 +1477,15 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
       { code: 'HCO', name: 'Higher Diploma in Clinical Ophthalmology', semesters: 2 },
       { code: 'DLM', name: 'Higher Diploma in Health Leadership & Management', semesters: 2 },
       { code: 'HPE', name: 'Higher Diploma in Health Promotion and Education', semesters: 2 },
+      // Certificate Programs - 4 Semesters (2 Years); CPH is managed separately and intentionally excluded.
+      { code: 'CLT', name: 'Certificate in Medical Laboratory Techniques', semesters: 4 },
+      { code: 'CTA', name: 'Certificate Medical Theatre Techniques', semesters: 4 },
+      { code: 'CEC', name: 'Certificate in Emergency Care', semesters: 4 },
+      { code: 'CEH', name: 'Certificate in Environmental Health Sciences', semesters: 4 },
+      { code: 'CMR', name: 'Certificate Medical Records and Health Informatics', semesters: 4 },
+      { code: 'CN', name: 'Certificate in Nursing', semesters: 4 },
+      { code: 'CM', name: 'Certificate in Midwifery', semesters: 4 },
+      { code: 'CMHN', name: 'Certificate in Mental Health Nursing', semesters: 4 },
     ];
 
     // Course units per semester per course - based on Ugandan health training curricula
@@ -1499,12 +1508,6 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
         2: [ { unitId: 'CEC-S2-U1', name: 'Trauma Management' }, { unitId: 'CEC-S2-U2', name: 'Medical Emergencies' }, { unitId: 'CEC-S2-U3', name: 'Paediatric Emergencies' }, { unitId: 'CEC-S2-U4', name: 'Obstetric Emergencies' }, { unitId: 'CEC-S2-U5', name: 'Ambulance Operations' } ],
         3: [ { unitId: 'CEC-S3-U1', name: 'Disaster Management' }, { unitId: 'CEC-S3-U2', name: 'Mass Casualty Incidents' }, { unitId: 'CEC-S3-U3', name: 'Pre-hospital Care' }, { unitId: 'CEC-S3-U4', name: 'Clinical Practicum I' }, { unitId: 'CEC-S3-U5', name: 'Emergency Department Rotation' } ],
         4: [ { unitId: 'CEC-S4-U1', name: 'Advanced Life Support' }, { unitId: 'CEC-S4-U2', name: 'Critical Care Transport' }, { unitId: 'CEC-S4-U3', name: 'Disaster Response' }, { unitId: 'CEC-S4-U4', name: 'Final Practicum' }, { unitId: 'CEC-S4-U5', name: 'Final Assessment' } ],
-      },
-      'CPH': {
-        1: [ { unitId: 'CPH-S1-U1', name: 'Basic Pharmacology' }, { unitId: 'CPH-S1-U2', name: 'Pharmaceutical Calculations' }, { unitId: 'CPH-S1-U3', name: 'Drug Classification' }, { unitId: 'CPH-S1-U4', name: 'Basic Anatomy & Physiology' }, { unitId: 'CPH-S1-U5', name: 'Pharmacy Ethics' } ],
-        2: [ { unitId: 'CPH-S2-U1', name: 'Dispensing Techniques I' }, { unitId: 'CPH-S2-U2', name: 'Drug Storage & Inventory' }, { unitId: 'CPH-S2-U3', name: 'Patient Counselling Basics' }, { unitId: 'CPH-S2-U4', name: 'Pharmacy Law' }, { unitId: 'CPH-S2-U5', name: 'Basic Clinical Pharmacy' } ],
-        3: [ { unitId: 'CPH-S3-U1', name: 'Dispensing Techniques II' }, { unitId: 'CPH-S3-U2', name: 'Drug Interactions' }, { unitId: 'CPH-S3-U3', name: 'Adverse Drug Reactions' }, { unitId: 'CPH-S3-U4', name: 'Community Pharmacy Management' }, { unitId: 'CPH-S3-U5', name: 'Clinical Practice I' } ],
-        4: [ { unitId: 'CPH-S4-U1', name: 'Advanced Dispensing' }, { unitId: 'CPH-S4-U2', name: 'Pharmacovigilance' }, { unitId: 'CPH-S4-U3', name: 'Drug Procurement' }, { unitId: 'CPH-S4-U4', name: 'Community Pharmacy Practice II' }, { unitId: 'CPH-S4-U5', name: 'Clinical Practice II' } ],
       },
       'CEH': {
         1: [ { unitId: 'CEH-S1-U1', name: 'Introduction to Environmental Health' }, { unitId: 'CEH-S1-U2', name: 'Water Sanitation' }, { unitId: 'CEH-S1-U3', name: 'Food Safety' }, { unitId: 'CEH-S1-U4', name: 'Housing & Health' }, { unitId: 'CEH-S1-U5', name: 'Community Health Basics' } ],
@@ -1680,27 +1683,19 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
       return semesters;
     };
 
-    // Generate course units per semester
+    // Use only explicitly configured course outlines. Never invent generic curriculum units.
     const generateUnits = (semesterNum, courseCode) => {
-      return [
-        { id: `${semesterNum}-unit-1`, name: `${courseCode} Semester ${semesterNum} - Unit 1: Introduction`, unitId: `${semesterNum}-unit-1` },
-        { id: `${semesterNum}-unit-2`, name: `${courseCode} Semester ${semesterNum} - Unit 2: Theory & Principles`, unitId: `${semesterNum}-unit-2` },
-        { id: `${semesterNum}-unit-3`, name: `${courseCode} Semester ${semesterNum} - Unit 3: Practical Skills`, unitId: `${semesterNum}-unit-3` },
-      ];
+      const semesterUnits = COURSE_UNITS[courseCode]?.[semesterNum];
+      if (!Array.isArray(semesterUnits) || semesterUnits.length === 0) return [];
+      return semesterUnits.map((unit, index) => ({
+        id: unit.unitId || `${courseCode}-S${semesterNum}-U${index + 1}`,
+        unitId: unit.unitId || `${courseCode}-S${semesterNum}-U${index + 1}`,
+        name: unit.name,
+      }));
     };
 
-    const sampleDocument = {
-      title: 'Introduction to {{COURSE_NAME}} - {{SEMESTER_NAME}}',
-      filePath: '',
-      fileUrl: '',
-      documentFile: null,
-      thumbnailUrl: '',
-      description: 'Sample study material for {{COURSE_NAME}} {{SEMESTER_NAME}}. Review key concepts and prepare for assessments.',
-      time: 'normal',
-      status: 'free',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
+    const SAMPLE_DOCUMENT_URL = 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf';
+    const SAMPLE_DOCUMENTS_PER_UNIT = 5;
 
     let coursesCreated = 0;
     let coursesSkipped = 0;
@@ -1720,22 +1715,30 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
           .limit(1)
           .get();
 
+        let courseRef;
         if (!existingCourses.empty) {
+          courseRef = existingCourses.docs[0].ref;
           coursesSkipped++;
-          continue;
+          await courseRef.set({
+            name: course.name,
+            courseId: course.code,
+            description: `${course.name} - UHPAB programme`,
+            semesters: course.semesters,
+            updatedAt: new Date(),
+          }, { merge: true });
+        } else {
+          courseRef = await adminDb.collection('RESOURCES_STUDYPEDIA').add({
+            name: course.name,
+            courseId: course.code,
+            description: `${course.name} - UHPAB programme`,
+            semesters: course.semesters,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          });
+          coursesCreated++;
         }
 
-        // Create course document
-        const courseRef = await adminDb.collection('RESOURCES_STUDYPEDIA').add({
-          name: course.name,
-          courseId: course.code,
-          description: `${course.name} - UHPAB accredited program`,
-          semesters: course.semesters,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        });
-        coursesCreated++;
-
+        const configuredSemesters = COURSE_UNITS[course.code] || {};
         const semesters = generateSemesters(course.semesters);
 
         // Create semesters under course
@@ -1757,42 +1760,55 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
             semestersSkipped++;
           }
 
-          // Create course units under semester
-          const units = generateUnits(parseInt(sem.id.split('-')[1]), course.code);
+          // Create or reconcile course units from the supplied outline. Missing outlines are reported, not fabricated.
+          const semesterNumber = parseInt(sem.id.split('-')[1], 10);
+          const units = generateUnits(semesterNumber, course.code);
+          if (units.length === 0) {
+            if (configuredSemesters[semesterNumber] === undefined) {
+              errors.push({ course: course.code, semester: semesterNumber, error: 'No supplied course outline for this semester; skipped unit/document creation.' });
+            }
+            continue;
+          }
+
           for (const unit of units) {
             const unitRef = semRef.collection('courseunits').doc(unit.unitId);
             const existingUnit = await unitRef.get();
+            await unitRef.set({
+              name: unit.name,
+              unitId: unit.unitId,
+              courseId: course.code,
+              semesterId: sem.id,
+              ...(existingUnit.exists ? {} : { createdAt: new Date() }),
+              updatedAt: new Date(),
+            }, { merge: true });
+            if (existingUnit.exists) unitsSkipped++;
+            else unitsCreated++;
 
-            if (!existingUnit.exists) {
-              await unitRef.set({
-                name: unit.name,
-                unitId: unit.unitId,
+            // Deterministic sample IDs make reruns idempotent and do not overwrite user-uploaded records.
+            for (let sampleIndex = 1; sampleIndex <= SAMPLE_DOCUMENTS_PER_UNIT; sampleIndex++) {
+              const docId = `sample-${unit.unitId.toLowerCase()}-${sampleIndex}`;
+              const docRef = unitRef.collection('documents').doc(docId);
+              const existingDoc = await docRef.get();
+              const documentData = {
+                title: `Sample Document ${sampleIndex} - ${unit.name}`,
+                filePath: SAMPLE_DOCUMENT_URL,
+                fileUrl: SAMPLE_DOCUMENT_URL,
+                fileType: 'pdf',
+                documentFile: null,
+                thumbnailUrl: '',
+                description: `MediDocs sample record for ${course.name}, ${sem.name}, ${unit.name}. This is a generic test PDF placeholder, not actual course study material.`,
+                time: 'normal',
+                status: 'free',
                 courseId: course.code,
                 semesterId: sem.id,
-                createdAt: new Date(),
+                unitId: unit.unitId,
+                isSample: true,
+                ...(existingDoc.exists ? {} : { createdAt: new Date() }),
                 updatedAt: new Date(),
-              });
-              unitsCreated++;
-            } else {
-              unitsSkipped++;
-            }
-
-            // Create sample document under course unit
-            const docRef = unitRef.collection('documents').doc(unit.unitId);
-            const existingDoc = await docRef.get();
-
-            if (!existingDoc.exists) {
-              await docRef.set({
-                ...sampleDocument,
-                title: `Introduction to ${course.name} - ${sem.name}`,
-                description: `Sample study material for ${course.name} ${sem.name}. Review key concepts and prepare for assessments.`,
-                courseId: course.code,
-                semesterId: sem.id,
-                unitId: unit.unitId,
-              });
-              documentsCreated++;
-            } else {
-              documentsSkipped++;
+              };
+              await docRef.set(documentData, { merge: true });
+              if (existingDoc.exists) documentsSkipped++;
+              else documentsCreated++;
             }
           }
         }
@@ -1802,7 +1818,7 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
     }
 
     res.json({
-      success: true,
+      success: errors.length === 0,
       coursesCreated,
       coursesSkipped,
       semestersCreated,
@@ -1812,7 +1828,11 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
       documentsCreated,
       documentsSkipped,
       totalCourses: UHPAB_COURSES.length,
-      errors: errors.slice(0, 10),
+      configuredCourseOutlines: Object.keys(COURSE_UNITS).length,
+      sampleDocumentsPerUnit: SAMPLE_DOCUMENTS_PER_UNIT,
+      excludedCourses: ['CPH'],
+      missingOutlineCount: errors.filter(error => String(error.error || '').includes('No supplied course outline')).length,
+      errors: errors.slice(0, 20),
     });
   } catch (error) {
     console.error('[SEED-UHPAB] Error:', error);
