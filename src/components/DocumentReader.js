@@ -365,7 +365,6 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
           )}
           </div>
         </div>
-      </div>
       <AdUnit adUnitId={process.env.REACT_APP_MEDIANET_AD_UNIT_ID || 'YOUR_MEDIANET_AD_UNIT_ID'} placement="document-reader" />
     </div>
   );
