@@ -66,10 +66,14 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
         console.error('[HERO] Courses count failed:', e);
       }
 
-      let studentCount = '0';
+      let studentCount = null;
       try {
         const usersResult = await fetchTotalUsersCount(false);
-        studentCount = usersResult.success ? String(usersResult.totalUsers) : '0';
+        if (usersResult.success && Number.isFinite(Number(usersResult.totalUsers))) {
+          studentCount = String(Math.max(0, Number(usersResult.totalUsers)));
+        } else {
+          console.warn('[HERO] Student count unavailable:', usersResult.error || 'No count returned');
+        }
       } catch (e) {
         console.error('[HERO] Students count failed:', e);
       }
@@ -80,7 +84,9 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
         ...prevStats,
         documents: { ...prevStats.documents, number: documentCount, loading: false },
         courses: { ...prevStats.courses, number: courseCount, loading: false },
-        students: { ...prevStats.students, number: studentCount, loading: false },
+        students: studentCount === null
+          ? { ...prevStats.students, loading: false }
+          : { ...prevStats.students, number: studentCount, loading: false },
       }));
 
       // Trigger count-up animation for each stat
@@ -107,7 +113,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
 
       if (documentCount !== '0') animateStat('documents', documentCount);
       if (courseCount !== '0') animateStat('courses', courseCount);
-      if (studentCount !== '0') animateStat('students', studentCount);
+      if (studentCount !== null && Number(studentCount) > 0) animateStat('students', studentCount);
     };
 
     void loadStats();
@@ -209,7 +215,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                     <div className="w-14 h-14 rounded-2xl bg-white/30 backdrop-blur-sm flex items-center justify-center mb-6 border border-white/30 shadow-lg">
                       {stat.icon}
                     </div>
-                    {stats[key].loading || Number(stat.number) === 0 ? (
+                    {stats[key].loading || (key !== 'ai' && Number(stat.number) === 0) ? (
                       <span className="block text-4xl font-extrabold text-white animate-shimmer">--</span>
                     ) : (
                       <span className="block text-4xl font-extrabold text-white">{getDisplayNumber(key, stat)}</span>
