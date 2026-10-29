@@ -2474,61 +2474,162 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
       return res.status(403).json({ success: false, error: 'Admin access required' });
     }
 
-    // Program names/codes are based on UHPAB's official programs listing.
-    // The listing exposes semester counts for certificate programmes, but not
-    // a verifiable semester-by-semester course-unit curriculum for every diploma.
-    // Only seed semester counts that are explicitly published; do not fabricate
-    // unit names or placeholder study documents.
+    // Programme catalogue and unit outlines supplied for MediDocs seeding.
+    // CPH is intentionally excluded: Certificate in Pharmacy is managed separately.
     const UHPAB_COURSES = [
-      { code: 'CLT', name: 'Certificate in Medical Laboratory Techniques', semesters: 4 },
-      { code: 'CTA', name: 'Certificate in Medical Theatre Techniques', semesters: 4 },
-      { code: 'CEC', name: 'Certificate in Emergency Care', semesters: 4 },
+      { code: 'CLT', name: 'Certificate in Medical Laboratory Techniques', semesters: 4, level: 'certificate' },
+      { code: 'CTA', name: 'Certificate Medical Theatre Techniques', semesters: 4, level: 'certificate' },
+      { code: 'CEC', name: 'Certificate in Emergency Care', semesters: 4, level: 'certificate' },
+      { code: 'CEH', name: 'Certificate in Environmental Health Sciences', semesters: 4, level: 'certificate' },
+      { code: 'CMR', name: 'Certificate Medical Records and Health Informatics', semesters: 4, level: 'certificate' },
+      { code: 'CN', name: 'Certificate in Nursing', semesters: 4, level: 'certificate' },
+      { code: 'CM', name: 'Certificate in Midwifery', semesters: 4, level: 'certificate' },
+      { code: 'CMHN', name: 'Certificate in Mental Health Nursing', semesters: 4, level: 'certificate' },
 
-      { code: 'CEH', name: 'Certificate in Environmental Health Sciences', semesters: 4 },
-      { code: 'CMR', name: 'Certificate in Medical Records and Health Informatics', semesters: 4 },
-      { code: 'CN', name: 'Certificate in Nursing', semesters: 5 },
-      { code: 'CM', name: 'Certificate in Midwifery', semesters: 5 },
-      { code: 'CMHN', name: 'Certificate in Mental Health Nursing', semesters: 5 },
-      { code: 'DMHN', name: 'Diploma in Mental Health Nursing', semesters: 6 },
-      { code: 'DN', name: 'Diploma in Nursing', semesters: 6 },
-      { code: 'DM', name: 'Diploma in Midwifery', semesters: 6 },
-      { code: 'DCCN', name: 'Diploma in Critical Care Nursing', semesters: 6 },
-      { code: 'DCM', name: 'Diploma in Clinical Medicine and Community Health', semesters: 6 },
-      { code: 'DCO', name: 'Diploma in Clinical Ophthalmology', semesters: 6 },
-      { code: 'DCP', name: 'Diploma in Clinical Psychiatry', semesters: 6 },
-      { code: 'DDT', name: 'Diploma in Dental Technology', semesters: 6 },
-      { code: 'ORD', name: 'Diploma in Ear, Nose, Throat, Head and Neck Surgery', semesters: 6 },
-      { code: 'MLT', name: 'Diploma in Medical Laboratory Technology', semesters: 6 },
-      { code: 'DMR', name: 'Diploma in Medical Radiography', semesters: 6 },
-      { code: 'DEC', name: 'Diploma in Emergency Care', semesters: 6 },
-      { code: 'MER', name: 'Diploma in Medical Records and Health Informatics', semesters: 6 },
-      { code: 'DOT', name: 'Diploma in Occupational Therapy', semesters: 6 },
-      { code: 'OPM', name: 'Diploma in Orthopaedic Medicine', semesters: 6 },
-      { code: 'OTD', name: 'Diploma in Orthopaedic Technology', semesters: 6 },
-      { code: 'PHA', name: 'Diploma in Pharmacy', semesters: 6 },
-      { code: 'DPT', name: 'Diploma in Physiotherapy', semesters: 6 },
-      { code: 'PHD', name: 'Diploma in Public Health Dentistry', semesters: 6 },
-      { code: 'DHP', name: 'Diploma in Health Promotion and Education', semesters: 4 },
-      { code: 'DEH', name: 'Diploma in Environmental Health Sciences', semesters: 4 },
-      { code: 'DMHNE', name: 'Diploma in Mental Health Nursing Extension', semesters: 3 },
-      { code: 'DNE', name: 'Diploma in Nursing Extension', semesters: 3 },
-      { code: 'DME', name: 'Diploma in Midwifery Extension', semesters: 3 },
-      { code: 'DPCHN', name: 'Diploma in Paediatric and Child Health Nursing', semesters: 3 },
-      { code: 'DPHN', name: 'Diploma in Public Health Nursing', semesters: 2 },
-      { code: 'DAN', name: 'Higher Diploma in Anaesthesia', semesters: 4 },
-      { code: 'DEA', name: 'Higher Diploma in Audiology', semesters: 4 },
-      { code: 'HDP', name: 'Higher Diploma in Clinical Psychiatry (Mental Health)', semesters: 4 },
-      { code: 'DOR', name: 'Higher Diploma in Ear, Nose, Throat, Head and Neck Surgery', semesters: 4 },
-      { code: 'HCO', name: 'Higher Diploma in Clinical Ophthalmology', semesters: 2 },
-      { code: 'DLM', name: 'Higher Diploma in Health Leadership and Management', semesters: 2 },
-      { code: 'HPE', name: 'Higher Diploma in Health Promotion and Education', semesters: 2 },
+      { code: 'DMHN', name: 'Diploma in Mental Health Nursing', semesters: 6, level: 'diploma' },
+      { code: 'DN', name: 'Diploma in Nursing', semesters: 6, level: 'diploma' },
+      { code: 'DM', name: 'Diploma in Midwifery', semesters: 6, level: 'diploma' },
+      { code: 'DCCN', name: 'Diploma in Critical Care Nursing', semesters: 6, level: 'diploma' },
+      { code: 'DCM', name: 'Diploma in Clinical Medicine and Community Health', semesters: 6, level: 'diploma' },
+      { code: 'DCO', name: 'Diploma in Clinical Ophthalmology', semesters: 6, level: 'diploma' },
+      { code: 'DCP', name: 'Diploma in Clinical Psychiatry', semesters: 6, level: 'diploma' },
+      { code: 'DDT', name: 'Diploma in Dental Technology', semesters: 6, level: 'diploma' },
+      { code: 'ORD', name: 'Diploma in Ear, Nose, Throat, Head & Neck Surgery', semesters: 6, level: 'diploma' },
+      { code: 'MLT', name: 'Diploma in Medical Laboratory Technology', semesters: 6, level: 'diploma' },
+      { code: 'DMR', name: 'Diploma in Medical Radiography', semesters: 6, level: 'diploma' },
+      { code: 'DEC', name: 'Diploma in Emergency Care', semesters: 6, level: 'diploma' },
+      { code: 'MER', name: 'Diploma in Medical Records and Health Informatics', semesters: 6, level: 'diploma' },
+      { code: 'DOT', name: 'Diploma in Occupational Therapy', semesters: 6, level: 'diploma' },
+      { code: 'OPM', name: 'Diploma in Orthopaedic Medicine', semesters: 6, level: 'diploma' },
+      { code: 'OTD', name: 'Diploma in Orthopaedic Technology', semesters: 6, level: 'diploma' },
+      { code: 'PHA', name: 'Diploma in Pharmacy', semesters: 6, level: 'diploma' },
+      { code: 'DPT', name: 'Diploma in Physiotherapy', semesters: 6, level: 'diploma' },
+      { code: 'PHD', name: 'Diploma in Public Health Dentistry', semesters: 6, level: 'diploma' },
+      { code: 'DHP', name: 'Diploma in Health Promotion and Education', semesters: 4, level: 'diploma' },
+      { code: 'DEH', name: 'Diploma in Environmental Health Sciences', semesters: 4, level: 'diploma' },
+      { code: 'DMHNE', name: 'Diploma in Mental Health Nursing-Extension', semesters: 3, level: 'diploma' },
+      { code: 'DNE', name: 'Diploma in Nursing-Extension', semesters: 3, level: 'diploma' },
+      { code: 'DME', name: 'Diploma in Midwifery-Extension', semesters: 3, level: 'diploma' },
+      { code: 'DPCHN', name: 'Diploma in Paediatric and Child Health Nursing', semesters: 3, level: 'diploma' },
+      { code: 'DPHN', name: 'Diploma in Public Health Nursing', semesters: 2, level: 'diploma' },
+
+      { code: 'DAN', name: 'Higher Diploma in Anaesthesia', semesters: 4, level: 'higher-diploma' },
+      { code: 'DEA', name: 'Higher Diploma in Audiology', semesters: 4, level: 'higher-diploma' },
+      { code: 'HDP', name: 'Higher Diploma in Clinical Psychiatry (Mental Health)', semesters: 4, level: 'higher-diploma' },
+      { code: 'DOR', name: 'Higher Diploma in Ear, Nose, Throat, Head & Neck Surgery', semesters: 4, level: 'higher-diploma' },
+      { code: 'HCO', name: 'Higher Diploma in Clinical Ophthalmology', semesters: 2, level: 'higher-diploma' },
+      { code: 'DLM', name: 'Higher Diploma in Health Leadership & Management', semesters: 2, level: 'higher-diploma' },
+      { code: 'HPE', name: 'Higher Diploma in Health Promotion and Education', semesters: 2, level: 'higher-diploma' },
     ];
+
+    // Semester-by-semester unit outlines supplied by the user. Course codes without
+    // a dedicated outline use the explicit generic fallback below; CPH is not present.
+    const COURSE_UNITS = {
+      DCM: [
+        ['Human Anatomy I', 'Human Physiology I', 'Medical Terminology', 'First Aid & Emergency Care', 'Introduction to Clinical Medicine'],
+        ['Human Anatomy II', 'Human Physiology II', 'Biochemistry I', 'Medical Sociology', 'Introduction to Public Health'],
+        ['Pathology I', 'Pharmacology I', 'Microbiology I', 'Community Health I', 'Clinical Practice I'],
+        ['Pathology II', 'Pharmacology II', 'Microbiology II', 'Community Health II', 'Clinical Practice II'],
+        ['Internal Medicine', 'Surgery I', 'Obstetrics & Gynaecology', 'Paediatrics', 'Clinical Rotation I'],
+        ['Surgery II', 'Psychiatry', 'Dermatology', 'Clinical Rotation II', 'Final Clinical Assessment'],
+      ],
+      DN: [
+        ['Fundamentals of Nursing I', 'Anatomy & Physiology I', 'Microbiology I', 'English for Nurses', 'Professional Ethics I'],
+        ['Fundamentals of Nursing II', 'Anatomy & Physiology II', 'Microbiology II', 'Medical Surgical Nursing I', 'Professional Ethics II'],
+        ['Medical Surgical Nursing II', 'Maternal Health Nursing', 'Child Health Nursing', 'Mental Health Nursing', 'Clinical Practicum I'],
+        ['Community Health Nursing I', 'Emergency Nursing', 'Geriatric Nursing', 'Nursing Leadership', 'Clinical Practicum II'],
+        ['Community Health Nursing II', 'Reproductive Health', 'Palliative Care', 'Health Education', 'Clinical Practicum III'],
+        ['Nursing Administration', 'Research Methods in Nursing', 'Final Clinical Practicum', 'Comprehensive Nursing Review', 'Final Nursing Assessment'],
+      ],
+      DM: [
+        ['Fundamentals of Midwifery I', 'Reproductive Anatomy & Physiology', 'Embryology & Foetal Development', 'Basic Nursing Skills', 'Professional Ethics'],
+        ['Fundamentals of Midwifery II', 'Antenatal Care', 'Intrapartum Care I', 'Postnatal Care I', 'Newborn Care I'],
+        ['High-Risk Pregnancy', 'Intrapartum Care II', 'Postnatal Care II', 'Newborn Care II', 'Clinical Practicum I'],
+        ['Family Planning', 'Sexual & Reproductive Health', 'Midwifery Emergencies', 'Community Midwifery', 'Clinical Practicum II'],
+        ['Advanced Midwifery', 'Gynaecological Nursing', 'Infection Control in Midwifery', 'Health Education in Midwifery', 'Clinical Practicum III'],
+        ['Midwifery Administration', 'Research Methods in Midwifery', 'Final Midwifery Practicum', 'Comprehensive Midwifery Review', 'Final Midwifery Assessment'],
+      ],
+      MLT: [
+        ['Basic Laboratory Techniques', 'Clinical Chemistry I', 'Haematology I', 'Medical Microbiology I', 'Laboratory Safety'],
+        ['Clinical Chemistry II', 'Haematology II', 'Medical Microbiology II', 'Parasitology I', 'Serology I'],
+        ['Clinical Chemistry III', 'Haematology III', 'Medical Microbiology III', 'Parasitology II', 'Serology II'],
+        ['Histopathology I', 'Cytology I', 'Immunology I', 'Blood Transfusion I', 'Quality Control I'],
+        ['Histopathology II', 'Cytology II', 'Immunology II', 'Blood Transfusion II', 'Quality Control II'],
+        ['Molecular Diagnostics', 'Advanced Microbiology', 'Advanced Haematology', 'Laboratory Management', 'Final Lab Practicum'],
+      ],
+      PHA: [
+        ['Pharmaceutical Chemistry I', 'Pharmacognosy I', 'Pharmaceutical Calculations', 'Dispensing Practice I', 'Anatomy & Physiology'],
+        ['Pharmaceutical Chemistry II', 'Pharmacognosy II', 'Dispensing Practice II', 'Pharmacy Law & Ethics', 'Community Pharmacy Practice'],
+        ['Pharmacology I', 'Pharmaceutics I', 'Clinical Pharmacy I', 'Hospital Pharmacy', 'Pharmacy Practice I'],
+        ['Pharmacology II', 'Pharmaceutics II', 'Clinical Pharmacy II', 'Industrial Pharmacy', 'Pharmacy Practice II'],
+        ['Pharmacology III', 'Pharmaceutics III', 'Clinical Pharmacy III', 'Drug Information', 'Pharmacy Management'],
+        ['Pharmacology IV', 'Industrial Pharmacy II', 'Clinical Pharmacy III', 'Pharmacy Project', 'Final Pharmacy Assessment'],
+      ],
+      DPT: [
+        ['Human Anatomy I', 'Human Physiology I', 'Kinesiology I', 'Introduction to Physiotherapy', 'Therapeutic Exercise I'],
+        ['Human Anatomy II', 'Human Physiology II', 'Kinesiology II', 'Therapeutic Exercise II', 'Electrotherapy I'],
+        ['Orthopaedic Physiotherapy I', 'Neurological Physiotherapy I', 'Cardiorespiratory Physiotherapy I', 'Electrotherapy II', 'Clinical Practice I'],
+        ['Orthopaedic Physiotherapy II', 'Neurological Physiotherapy II', 'Cardiorespiratory Physiotherapy II', 'Manual Therapy', 'Clinical Practice II'],
+        ['Paediatric Physiotherapy', 'Geriatric Physiotherapy', 'Sports Physiotherapy', "Women's Health Physiotherapy", 'Clinical Practice III'],
+        ['Rehabilitation Management', 'Community Based Rehabilitation', 'Physiotherapy Project', 'Final Clinical Assessment', 'Professional Practice'],
+      ],
+      DNE: [
+        ['Advanced Nursing Practice', 'Advanced Health Assessment', 'Advanced Medical Surgical Nursing', 'Nursing Research Methods', 'Health Policy'],
+        ['Advanced Community Health Nursing', 'Advanced Maternal Health', 'Advanced Paediatric Nursing', 'Nursing Education', 'Clinical Practicum'],
+        ['Nursing Management', 'Health Systems Management', 'Quality Assurance in Nursing', 'Final Clinical Practicum', 'Final Nursing Assessment'],
+      ],
+      DME: [
+        ['Advanced Midwifery Practice', 'Advanced Antenatal Care', 'Advanced Intrapartum Care', 'Advanced Postnatal Care', 'Advanced Newborn Care'],
+        ['High-Risk Obstetrics', 'Neonatal Care', 'Family Planning Advanced', 'Midwifery Education', 'Clinical Practicum'],
+        ['Midwifery Management', 'Reproductive Health Policy', 'Quality Assurance in Midwifery', 'Final Midwifery Practicum', 'Final Midwifery Assessment'],
+      ],
+      DEFAULT: [
+        ['Introduction to Course', 'Basic Principles', 'Foundations I'],
+        ['Foundations II', 'Intermediate Concepts', 'Applied Theory'],
+        ['Advanced Concepts', 'Specialized Topics', 'Clinical Application'],
+        ['Advanced Practice', 'Clinical Integration', 'Professional Development'],
+        ['Specialized Practice I', 'Clinical Rotation I', 'Research Methods'],
+        ['Specialized Practice II', 'Clinical Rotation II', 'Final Assessment'],
+      ],
+    };
+
+    const generateUnits = (semesterNum, courseCode) => {
+      const courseSemesters = COURSE_UNITS[courseCode];
+      const names = courseSemesters?.[semesterNum - 1] || COURSE_UNITS.DEFAULT[semesterNum - 1] || [
+        `Semester ${semesterNum} General Studies`,
+      ];
+      return names.map((name, index) => {
+        const unitId = `${courseCode}-S${semesterNum}-U${index + 1}`;
+        return { id: unitId, unitId, name };
+      });
+    };
+
+    const SAMPLE_DOCUMENT_URL = 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf';
+    const SAMPLE_DOCUMENTS_PER_UNIT = 5;
+
     let coursesCreated = 0;
     let coursesFound = 0;
     let semestersCreated = 0;
     let semestersUpdated = 0;
+    let unitsCreated = 0;
+    let unitsUpdated = 0;
+    let documentsCreated = 0;
+    let documentsUpdated = 0;
     let coursesWithoutPublishedSemesterCount = 0;
     const errors = [];
+    let writeBatch = adminDb.batch();
+    let pendingWrites = 0;
+    const flushWrites = async () => {
+      if (!pendingWrites) return;
+      await writeBatch.commit();
+      writeBatch = adminDb.batch();
+      pendingWrites = 0;
+    };
+    const queueWrite = async (ref, data, options = { merge: true }) => {
+      writeBatch.set(ref, data, options);
+      pendingWrites++;
+      if (pendingWrites >= 400) await flushWrites();
+    };
 
     for (const course of UHPAB_COURSES) {
       try {
@@ -2541,19 +2642,25 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
         if (!existingCourses.empty) {
           courseRef = existingCourses.docs[0].ref;
           coursesFound++;
-        } else {
-          courseRef = await adminDb.collection('RESOURCES_STUDYPEDIA').add({
+          await queueWrite(courseRef, {
             name: course.name,
             courseId: course.code,
+            level: course.level,
+            updatedAt: new Date(),
+          });
+        } else {
+          courseRef = adminDb.collection('RESOURCES_STUDYPEDIA').doc();
+          await queueWrite(courseRef, {
+            name: course.name,
+            courseId: course.code,
+            level: course.level,
             description: `${course.name} - UHPAB programme`,
             createdAt: new Date(),
             updatedAt: new Date(),
-          });
+          }, { merge: false });
           coursesCreated++;
         }
 
-        // Never guess a semester count when UHPAB has not published one in the
-        // referenced programme listing. Existing data for those courses is kept.
         if (!Number.isInteger(course.semesters) || course.semesters < 1) {
           coursesWithoutPublishedSemesterCount++;
           continue;
@@ -2562,7 +2669,7 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
         for (let index = 1; index <= course.semesters; index++) {
           const semesterId = `semester-${index}`;
           const semesterRef = courseRef.collection('semesters').doc(semesterId);
-          const existingSemester = await semesterRef.get();
+          const semesterSnap = await semesterRef.get();
           const semesterData = {
             name: `Semester ${index}`,
             semesterId,
@@ -2570,20 +2677,76 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
             updatedAt: new Date(),
           };
 
-          if (!existingSemester.exists) {
+          if (!semesterSnap.exists) {
             semesterData.createdAt = new Date();
-            await semesterRef.set(semesterData);
+            await queueWrite(semesterRef, semesterData, { merge: false });
             semestersCreated++;
           } else {
-            // Update canonical metadata without deleting existing course units
-            // or documents beneath this semester.
-            await semesterRef.set(semesterData, { merge: true });
+            await queueWrite(semesterRef, semesterData);
             semestersUpdated++;
+          }
+
+          const units = generateUnits(index, course.code);
+          for (const unit of units) {
+            const unitRef = semesterRef.collection('courseunits').doc(unit.unitId);
+            const unitSnap = await unitRef.get();
+            const unitData = {
+              name: unit.name,
+              unitId: unit.unitId,
+              courseId: course.code,
+              semesterId,
+              updatedAt: new Date(),
+            };
+
+            if (!unitSnap.exists) {
+              unitData.createdAt = new Date();
+              await queueWrite(unitRef, unitData, { merge: false });
+              unitsCreated++;
+            } else {
+              await queueWrite(unitRef, unitData);
+              unitsUpdated++;
+            }
+
+            const documentsRef = unitRef.collection('documents');
+            for (let sampleIndex = 1; sampleIndex <= SAMPLE_DOCUMENTS_PER_UNIT; sampleIndex++) {
+              const sampleId = `sample-${unit.unitId.toLowerCase()}-${sampleIndex}`;
+              const sampleRef = documentsRef.doc(sampleId);
+              const sampleSnap = await sampleRef.get();
+              const documentData = {
+                title: `Sample Document ${sampleIndex} - ${unit.name}`,
+                fileUrl: SAMPLE_DOCUMENT_URL,
+                filePath: SAMPLE_DOCUMENT_URL,
+                thumbnailUrl: '',
+                description: `MediDocs sample record for ${course.name}, Semester ${index}, ${unit.name}. This links to a generic test PDF and is a placeholder only; replace it with a real course document before treating it as study material.`,
+                time: 'normal',
+                status: 'free',
+                createdAt: sampleSnap.exists && sampleSnap.data().createdAt ? sampleSnap.data().createdAt : new Date(),
+                isSample: true,
+                courseId: course.code,
+                semesterId,
+                unitId: unit.unitId,
+              };
+
+              if (!sampleSnap.exists) {
+                await queueWrite(sampleRef, documentData, { merge: false });
+                documentsCreated++;
+              } else {
+                // Update only our deterministic sample records; real documents are untouched.
+                await queueWrite(sampleRef, documentData);
+                documentsUpdated++;
+              }
+            }
           }
         }
       } catch (err) {
         errors.push({ course: course.name, error: err?.message || String(err) });
       }
+    }
+
+    try {
+      await flushWrites();
+    } catch (err) {
+      errors.push({ course: 'batch-commit', error: err?.message || String(err) });
     }
 
     return res.json({
@@ -2592,14 +2755,22 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
       coursesFound,
       semestersCreated,
       semestersUpdated,
+      unitsCreated,
+      unitsUpdated,
+      documentsCreated,
+      documentsUpdated,
       coursesWithoutPublishedSemesterCount,
-      // No placeholder units/documents are generated: UHPAB's programme page
-      // does not provide actual unit-level curriculum data.
-      unitsCreated: 0,
-      documentsCreated: 0,
       totalCourses: UHPAB_COURSES.length,
+      totalUnitsConfigured: UHPAB_COURSES.reduce((total, course) => {
+        let count = 0;
+        for (let semester = 1; semester <= course.semesters; semester++) {
+          count += generateUnits(semester, course.code).length;
+        }
+        return total + count;
+      }, 0),
+      sampleDocumentsPerUnit: SAMPLE_DOCUMENTS_PER_UNIT,
       excludedCourses: ['CPH'],
-      source: 'https://uhpab.go.ug/programs/',
+      sampleDocumentUrl: SAMPLE_DOCUMENT_URL,
       errors: errors.slice(0, 10),
     });
   } catch (error) {
