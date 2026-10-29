@@ -1,4 +1,5 @@
 import React from 'react';
+import { useStudy } from '../context/StudyContext';
 
 const getCourseAccent = (courseId) => {
   if (courseId === 'clt1') return 'from-emerald-400 to-teal-500';
@@ -30,6 +31,24 @@ const getButtonClass = (courseId) => {
 
 const CourseGrid = ({ courses, onBrowseClick }) => {
   const courseList = Array.isArray(courses) ? courses : [];
+  const { streak } = useStudy();
+  const activityByCourse = streak?.activityByCourse || {};
+
+  const getCourseProgress = (course) => {
+    const courseId = String(course?.id || '');
+    const courseName = String(course?.name || '');
+    const safeKey = (value) => value.replaceAll('.', '_').replaceAll('/', '_').replaceAll('\\\\', '_').slice(0, 120);
+    const activity = activityByCourse[safeKey(courseId)] ||
+      activityByCourse[safeKey(courseName)] ||
+      Object.values(activityByCourse).find((item) =>
+        String(item?.courseId || '') === courseId ||
+        String(item?.courseName || '') === courseName
+      );
+    const viewed = Math.max(0, Number(activity?.viewed) || 0);
+    const total = Math.max(0, Number(course?.documentCount ?? course?.resourceCount) || 0);
+    if (!viewed || !total) return null;
+    return Math.min(100, Math.round((viewed / total) * 100));
+  };
 
   return (
     <section className="md-section md-courses-section py-12 px-4 sm:px-6" aria-labelledby="courses-title">
@@ -86,11 +105,44 @@ const CourseGrid = ({ courses, onBrowseClick }) => {
                       {course.description || `${course.unitCount || 0} study units across ${course.semesters || 0} semesters`}
                     </p>
 
-                    <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-dark-muted mb-5" aria-label={course.stats || ''}>
-                      <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                      <span>{course.stats}</span>
+                    {(() => {
+                      const progress = getCourseProgress(course);
+                      return progress !== null ? (
+                        <div className="mb-4" aria-label={`Course progress: ${progress}%`}>
+                          <div className="flex justify-between text-xs mb-1">
+                            <span className="text-gray-500 dark:text-dark-muted">Progress</span>
+                            <span className="font-medium text-gray-900 dark:text-dark-text">{progress}%</span>
+                          </div>
+                          <div
+                            className="w-full h-1.5 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden"
+                            role="progressbar"
+                            aria-valuenow={progress}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-label={`Course progress ${progress}%`}
+                          >
+                            <div className="h-full bg-emerald-500 dark:bg-emerald-400 transition-[width] duration-300" style={{ width: `${progress}%` }} />
+                          </div>
+                        </div>
+                      ) : null;
+                    })()}
+
+                    <div className="flex flex-wrap gap-2 mb-5" aria-label="Course details">
+                      {(course.level || course.qualification || course.award) && (
+                        <span className="px-2.5 py-1 rounded text-[10px] font-medium bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 uppercase tracking-wider">
+                          {course.level || course.qualification || course.award}
+                        </span>
+                      )}
+                      {(course.duration || course.durationText || Number(course.semesters) > 0) && (
+                        <span className="px-2.5 py-1 rounded text-[10px] font-medium bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 uppercase tracking-wider">
+                          {course.duration || course.durationText || `${course.semesters} Semesters`}
+                        </span>
+                      )}
+                      {(Number(course.documentCount ?? course.resourceCount) > 0) && (
+                        <span className="px-2.5 py-1 rounded text-[10px] font-medium bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 uppercase tracking-wider">
+                          {Number(course.documentCount ?? course.resourceCount)} Materials
+                        </span>
+                      )}
                     </div>
 
                     <button
