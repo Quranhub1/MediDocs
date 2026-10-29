@@ -1380,7 +1380,7 @@ const escapeXml = (value) => String(value || '')
 
 const generateSitemapXml = async () => {
   const now = new Date().toISOString();
-  const base = 'https://medidocs.onrender.com';
+  const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\/$/, '');
   const staticUrls = [
     { loc: '/', lastmod: now, changefreq: 'daily', priority: '1.0' },
     { loc: '/courses', lastmod: now, changefreq: 'weekly', priority: '0.9' },
