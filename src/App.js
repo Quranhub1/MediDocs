@@ -157,8 +157,24 @@ function AppContent() {
   const [aiInitialPrompt, setAiInitialPrompt] = useState('');
   const [pwaInstallPrompt, setPwaInstallPrompt] = useState(null);
   const [showInstallHelp, setShowInstallHelp] = useState(false);
-  const [isStandalone, setIsStandalone] = useState(false);
-  const [installPromptSeen, setInstallPromptSeen] = useState(false);
+  const [isStandalone, setIsStandalone] = useState(() => {
+    try {
+      return (
+        window.matchMedia?.('(display-mode: standalone)').matches ||
+        window.navigator.standalone === true ||
+        localStorage.getItem(PWA_INSTALLED_KEY) === 'true'
+      );
+    } catch {
+      return false;
+    }
+  });
+  const [installPromptSeen, setInstallPromptSeen] = useState(() => {
+    try {
+      return localStorage.getItem(PWA_PROMPT_SHOWN_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     const standalone =
