@@ -2,7 +2,7 @@ services:
   - type: web
     name: medidocs
     runtime: node
-    repo: git@github.com:Quranhub1/MediDocs.git
+    repo: https://github.com/Quranhub1/MediDocs
     branch: main
     buildCommand: npm install && npm run build
     startCommand: node server.js
