@@ -30,22 +30,28 @@ const LimitReachedModal = ({ show, onClose, onChoosePlan, viewedCount }) => {
           </p>
 
           <div className="space-y-3 mb-6">
-            {Object.entries(SUBSCRIPTION_PLANS).map(([key, plan]) => (
-              <button
-                key={key}
-                onClick={() => onChoosePlan(key)}
-                className="w-full flex items-center justify-between px-4 py-3 rounded-xl border-2 border-gray-200 hover:border-emerald-500 hover:bg-emerald-50 transition-all text-left"
-              >
-                <div>
-                  <div className="font-bold text-gray-800">{plan.label} Access</div>
-                  <div className="text-xs text-gray-500">Full document library</div>
-                </div>
-                <div className="text-right">
-                  <div className="font-bold text-emerald-700">UGX {plan.amount.toLocaleString()}</div>
-                  <div className="text-xs text-gray-500">{plan.duration} days</div>
-                </div>
-              </button>
-            ))}
+            {Object.entries(SUBSCRIPTION_PLANS).map(([key, plan]) => {
+              const isPopular = Boolean(plan.popular);
+              let durationLabel = `${plan.duration} days`;
+              if (plan.duration === 91) durationLabel = '13 weeks';
+              if (plan.duration === 180) durationLabel = '6 months';
+              if (plan.duration === 365) durationLabel = '12 months';
+              return (
+                <button
+                  key={key}
+                  onClick={() => onChoosePlan(key)}
+                  className={`w-full flex items-center justify-between px-4 py-3 rounded-xl border-2 ${isPopular ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 hover:border-emerald-500 hover:bg-emerald-50'} transition-all text-left`}
+                >
+                  <div className="flex flex-col">
+                    <div className="flex items-center gap-2 mb-1">
+                      <div className="font-bold text-gray-800">{plan.label} Access</div>
+                      {isPopular && <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-[10px] font-black text-white uppercase">Most popular</span>}
+                    </div>
+                    <div className="text-xs text-gray-500">Full document library · UGX {plan.amount.toLocaleString()} · {durationLabel}</div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
           <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 mb-5 text-sm text-emerald-800">

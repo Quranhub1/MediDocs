@@ -128,7 +128,13 @@ export const AuthProvider = ({ children }) => {
             // finish startup there. Do not mark auth ready prematurely.
             return;
           } catch (error) {
-            console.warn('[AUTH] Anonymous sign-in unavailable:', error?.message || error);
+            if (error?.code === 'auth/admin-restricted-operation') {
+              // Anonymous auth is disabled in this Firebase project. Public
+              // content can still render; account-only features stay gated.
+              console.info('[AUTH] Anonymous sign-in is disabled in Firebase Authentication; continuing without an anonymous session.');
+            } else {
+              console.warn('[AUTH] Anonymous sign-in unavailable:', error?.message || error);
+            }
           }
         }
 

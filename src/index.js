@@ -6,14 +6,13 @@ import ErrorBoundary from './components/ErrorBoundary';
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 
-// Register the service worker so the app shell, static assets and the cached
-// resource index remain usable when connectivity is intermittent.
-if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
+// Service worker registration disabled to prevent ERR_CACHE_MISS on client-side
+// routes (e.g. /articles). The Express server handles all SPA routing via its
+// catch-all route that serves build/index.html.
+if (false && 'serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
       .then((registration) => {
-        // Force a fresh service-worker script check so users are not stuck on
-        // an older cached worker after a production fix.
         registration.update().catch(() => {});
         registration.addEventListener('updatefound', () => {
           const worker = registration.installing;

@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import Loader from './Loader';
+import { BookOpen, Download, ArrowUpRight } from 'lucide-react';
 import LatestDocuments from './LatestDocuments';
 import CourseGrid from './CourseGrid';
 import AboutSection from './AboutSection';
@@ -17,11 +19,12 @@ import AdvancedSearch from './AdvancedSearch';
 import Articles from './Articles';
 import LearningHub from './LearningHub';
 import StudyGroups from './StudyGroups';
-import { useTheme } from '../context/ThemeContext';
 import { useStudy } from '../context/StudyContext';
-import { useBookmarks } from '../context/BookmarkContext';
 import { useToast } from '../context/ToastContext';
-import { fetchLatestDocuments, subscribeToCourses, subscribeToSemesters, subscribeToCourseUnits, subscribeToDocuments } from '../services/FirestoreService';
+import { useAuth } from '../context/AuthContext';
+import { useViewLimit } from '../hooks/useViewLimit';
+import PaymentModal from './PaymentModal';
+import { fetchLatestDocuments, subscribeToCourses, subscribeToSemesters, subscribeToCourseUnits, subscribeToDocuments, generateAndSaveDocumentThumbnail, fetchSemesters, fetchCourseUnits } from '../services/FirestoreService';
 import { getDocumentUrl, downloadDocument } from '../utils/documentActions';
 
 const getAnalyticsDocumentId = (doc) => {
@@ -37,18 +40,28 @@ const getAnalyticsDocumentId = (doc) => {
 };
 
 const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, onContactClick, onAIChatClick, setView }) => {
-  const { theme } = useTheme();
   const { recordDocumentView, recordDocumentDownload, recordDocumentProgress } = useStudy();
   const { addToast } = useToast();
+  const { isAuthenticated, isAdmin, isBanned, refreshUserProfile } = useAuth();
+  const { limitReached, hasViewed, recordView, isSubscriber, FREE_VIEW_LIMIT } = useViewLimit(userProfile);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [selectedPaymentPlan, setSelectedPaymentPlan] = useState('monthly');
   const [courses, setCourses] = useState([]);
   const [latestDocuments, setLatestDocuments] = useState([]);
+  const [resourceRefreshKey, setResourceRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [subLoading, setSubLoading] = useState(false);
+  const [subLoadError, setSubLoadError] = useState('');
+  const [semestersRetryKey, setSemestersRetryKey] = useState(0);
   const [selectedCourse, setSelectedCourse] = useState(null);
   const [selectedSemester, setSelectedSemester] = useState(null);
   const [selectedUnit, setSelectedUnit] = useState(null);
   const [semesters, setSemesters] = useState([]);
   const [courseUnits, setCourseUnits] = useState([]);
+const [totalCourses, setTotalCourses] = useState(0);
+const [totalSemesters, setTotalSemesters] = useState(0);
+const [totalCourseUnits, setTotalCourseUnits] = useState(0);
+const [statsLoading, setStatsLoading] = useState(true);
   const [documents, setDocuments] = useState([]);
   const [selectedDocument, setSelectedDocument] = useState(null);
   const [showReader, setShowReader] = useState(false);
@@ -60,26 +73,21 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   const [showLearningHub, setShowLearningHub] = useState(false);
   const [showStudyGroups, setShowStudyGroups] = useState(false);
   const [loadError, setLoadError] = useState(null);
-  const hasLoadedResourcesRef = useRef(false);
 
-  // Keep the homepage lightweight: the old implementation loaded all 3,000+ documents
-  // through a collectionGroup listener even though the homepage only needs 10.
-  // Firestore already has persistent local caching enabled, so use the small server
-  // index here and let the selected unit load its own documents.
   useEffect(() => {
-    if (!user) {
-      setCourses([]);
-      setLatestDocuments([]);
-      setLoading(false);
-      return undefined;
-    }
-
     let mounted = true;
     setLoading(true);
     setLoadError(null);
 
-    void fetchLatestDocuments(10).then((result) => {
-      if (!mounted || !result?.success) return;
+    // Explicit retries bypass browser/server homepage caches where safe.
+    void fetchLatestDocuments(10, resourceRefreshKey > 0).then((result) => {
+      if (!mounted) return;
+      if (!result?.success) {
+        console.error('[RESOURCES] Latest documents could not be loaded:', result?.error || 'Unknown resource index error');
+        setLoadError(result?.error || 'Latest documents are temporarily unavailable');
+        setLoading(false);
+        return;
+      }
       const resources = (result.data || []).filter((item) => item?.status !== 'deleted');
       setLatestDocuments(resources.slice(0, 10));
       setLoading(false);
@@ -87,21 +95,65 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
     }).catch((error) => {
       if (!mounted) return;
       console.error('[RESOURCES] Lightweight index failed:', error);
-      setLoadError(error?.message || 'Unable to load resources');
+      setLoadError(error?.message || 'Latest documents are temporarily unavailable');
       setLoading(false);
     });
 
-    const unsubscribeCourses = subscribeToCourses((nextCourses) => {
-      if (!mounted) return;
-      setCourses(nextCourses || []);
-    }, (error) => console.error('[REALTIME] MainContent courses:', error));
-
     return () => {
       mounted = false;
-      unsubscribeCourses();
     };
-  }, [user]);
+  }, [resourceRefreshKey]);
 
+  useEffect(() => {
+    // Keep the course listener stable; retrying latest documents should not
+    // create extra Firestore listeners or reads.
+    return subscribeToCourses((nextCourses) => {
+      setCourses(nextCourses || []);
+    }, (error) => console.error('[REALTIME] MainContent courses:', error));
+  }, []);
+
+  useEffect(() => {
+    setTotalCourses(courses.length);
+  }, [courses]);
+
+  // Count total semesters and course units across all courses for homepage stat cards.
+  // Mirrors the navigation hierarchy: course → semester → course unit.
+  useEffect(() => {
+    let active = true;
+    let totalSems = 0;
+    let totalUnits = 0;
+
+    const loadCounts = async () => {
+      setStatsLoading(true);
+      try {
+        for (const course of courses) {
+          if (!active) break;
+          const semResult = await fetchSemesters(course.id);
+          if (semResult?.success) {
+            totalSems += semResult.data.length;
+            for (const sem of semResult.data) {
+              if (!active) break;
+              const unitResult = await fetchCourseUnits(course.id, sem.id);
+              if (unitResult?.success) {
+                totalUnits += unitResult.data.length;
+              }
+            }
+          }
+        }
+        if (active) {
+          setTotalSemesters(totalSems);
+          setTotalCourseUnits(totalUnits);
+          setStatsLoading(false);
+        }
+      } catch (error) {
+        console.error('[STATS] Failed to load course hierarchy counts:', error);
+        if (active) setStatsLoading(false);
+      }
+    };
+
+    void loadCounts();
+    return () => { active = false; };
+  }, [courses]);
 
   useEffect(() => {
     // Preserve the selected hierarchy across browser reloads. The previous
@@ -137,33 +189,60 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   }, [selectedCourse, selectedSemester, selectedUnit, semesters, courseUnits, documents]);
 
   const handleCourseClick = (course) => {
+    // Selecting a course must always enter its semester list, never leave a
+    // previously opened document reader on top of the navigation view.
+    setShowReader(false);
+    setSelectedDocument(null);
     setSelectedCourse(course);
     setSelectedSemester(null);
     setSelectedUnit(null);
     setSemesters([]);
     setCourseUnits([]);
     setDocuments([]);
+    setSubLoadError('');
     setSubLoading(true);
     setView('semesters');
   };
 
   useEffect(() => {
     if (!selectedCourse?.id) return undefined;
+    let active = true;
     setSemesters([]);
+    setSubLoadError('');
     setSubLoading(true);
+
+    // Never leave the semester screen spinning forever if Firestore does not
+    // deliver an initial snapshot (for example, due to configuration/network issues).
+    const timeoutId = window.setTimeout(() => {
+      if (!active) return;
+      setSubLoading(false);
+      setSubLoadError('Semesters are taking too long to load. Check your connection and try again.');
+    }, 12000);
+
     const unsubscribe = subscribeToSemesters(
       selectedCourse.id,
       (items) => {
+        if (!active) return;
+        window.clearTimeout(timeoutId);
         setSemesters(items);
         setSubLoading(false);
+        setSubLoadError('');
       },
       (error) => {
+        if (!active) return;
+        window.clearTimeout(timeoutId);
         console.error('[REALTIME] Semesters:', error);
         setSubLoading(false);
+        setSubLoadError('Could not load semesters. Please retry. If the problem continues, the course data service may be unavailable.');
       }
     );
-    return unsubscribe;
-  }, [selectedCourse?.id]);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, [selectedCourse?.id, semestersRetryKey]);
 
   const handleSemesterClick = (semester) => {
     setSelectedSemester(semester);
@@ -221,7 +300,42 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   }, [selectedCourse?.id, selectedSemester?.id, selectedUnit?.id]);
 
 
+  const hasFullDocumentAccess = isAdmin || isSubscriber;
+
+  const canAccessDocument = (doc) => {
+    if (!isAuthenticated || !user || user.isAnonymous) {
+      addToast('Please log in or create an account before opening or downloading documents.', 'info');
+      onLoginClick?.();
+      return false;
+    }
+    if (isBanned || userProfile?.banned) {
+      addToast('This account cannot access documents. Please contact support.', 'error');
+      return false;
+    }
+
+    const isPremium = String(doc?.status || '').toLowerCase() === 'premium';
+    if (!hasFullDocumentAccess && isPremium) {
+      setSelectedPaymentPlan('monthly');
+      setShowPaymentModal(true);
+      addToast('An active subscription is required for premium documents.', 'info');
+      return false;
+    }
+
+    if (!hasFullDocumentAccess && limitReached && !hasViewed(doc?.id)) {
+      setSelectedPaymentPlan('monthly');
+      setShowPaymentModal(true);
+      addToast(`Your ${FREE_VIEW_LIMIT} free document views have been used. Choose a plan to continue.`, 'info');
+      return false;
+    }
+
+    if (!hasFullDocumentAccess && doc?.id && !hasViewed(doc.id)) {
+      recordView(doc.id);
+    }
+    return true;
+  };
+
   const handleReadOnline = (doc) => {
+    if (!canAccessDocument(doc)) return;
     const documentId = getAnalyticsDocumentId(doc);
     setSelectedDocument(doc);
     void recordDocumentView(documentId, {
@@ -232,23 +346,68 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       courseName: doc?.courseName || selectedCourse?.name || null
     });
     setShowReader(true);
+    // Generate and persist the thumbnail on first view without delaying the reader.
+    // Update the visible document collections when the Cloudinary URL is saved.
+    void generateAndSaveDocumentThumbnail(doc).then((result) => {
+      if (!result?.success || !result.thumbnailUrl) return;
+
+      const matchesDocument = (item) => {
+        if (!item) return false;
+        if (doc.fullPath && item.fullPath) return doc.fullPath === item.fullPath;
+        return item.id === doc.id &&
+          item.courseId === doc.courseId &&
+          item.semesterId === doc.semesterId &&
+          item.unitId === doc.unitId;
+      };
+      const withThumbnail = (item) => matchesDocument(item)
+        ? { ...item, thumbnailUrl: result.thumbnailUrl }
+        : item;
+
+      setLatestDocuments((current) => current.map(withThumbnail));
+      setDocuments((current) => current.map(withThumbnail));
+      setSelectedDocument((current) => current && matchesDocument(current)
+        ? { ...current, thumbnailUrl: result.thumbnailUrl }
+        : current);
+    }).catch((error) => {
+      console.warn('[THUMBNAIL] First-open generation failed:', error?.message || error);
+    });
   };
+
+  const handleReadOnlineRef = useRef(handleReadOnline);
+  handleReadOnlineRef.current = handleReadOnline;
 
   // Keep legacy document-action fallbacks inside the same MediDocs reader.
   useEffect(() => {
     const handleInAppReadRequest = (event) => {
       if (event?.detail && typeof event.detail === 'object') {
-        handleReadOnline(event.detail);
+        handleReadOnlineRef.current(event.detail);
       }
     };
     window.addEventListener('medidocs:read-document', handleInAppReadRequest);
     return () => window.removeEventListener('medidocs:read-document', handleInAppReadRequest);
-  }, [handleReadOnline]);
+  }, []);
+
+  useEffect(() => {
+    const handleDocumentActionError = (event) => {
+      if (event?.detail && typeof event.detail === 'object') {
+        const { action, message } = event.detail || {};
+        addToast(message || `Unable to ${action} this document.`, 'error');
+      }
+    };
+    window.addEventListener('medidocs:document-action-error', handleDocumentActionError);
+    return () => window.removeEventListener('medidocs:document-action-error', handleDocumentActionError);
+  }, [addToast]);
 
   const handleDownload = async (doc) => {
+    if (!canAccessDocument(doc)) return;
+    const url = getDocumentUrl(doc);
+    if (!url) {
+      addToast('No download link available for this document', 'error');
+      return;
+    }
+
     const documentId = getAnalyticsDocumentId(doc);
     // A download is its own activity. Do not also count it as a read.
-    // Using the same canonical ID as Read Online keeps per-document stats aligned.
     void recordDocumentDownload(documentId, {
       title: doc?.title || null,
       courseId: doc?.courseId || selectedCourse?.id || null,
@@ -256,12 +415,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       unitId: doc?.unitId || selectedUnit?.id || null,
       courseName: doc?.courseName || selectedCourse?.name || null
     });
-    const url = getDocumentUrl(doc);
-    if (!url) {
-      addToast('No download link available for this document', 'error');
-      return;
-    }
-    console.info('[MainContent] download', { id: doc?.id || null, title: doc?.title || null, url });
+    console.info('[MainContent] download', { id: doc?.id || null, title: doc?.title || null });
     await downloadDocument(doc);
   };
 
@@ -282,26 +436,38 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   };
 
   if (loading) {
-    return <div className="min-h-[60vh] flex items-center justify-center"><div className="text-center"><div className="animate-spin rounded-full h-10 w-10 border-b-2 border-emerald-500 mb-4 mx-auto"></div><p className="text-gray-500">Loading...</p></div></div>;
+    return <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-dark-bg"><div className="flex flex-col items-center gap-3"><Loader className="text-emerald-500" label="Loading MediDocs" /><p className="text-gray-500">Loading...</p></div></div>;
   }
 
-  if (loadError) {
-    return <div className="min-h-[60vh] flex items-center justify-center"><div className="text-center max-w-md mx-auto p-8"><div className="text-red-500 text-5xl mb-4">⚠️</div><h2 className="text-2xl font-bold text-gray-800 mb-4">Connection Issue</h2><p className="text-gray-600 mb-6">We couldn't load your content. This might be due to a temporary network issue.</p><button onClick={() => window.location.reload()} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600 transition-colors">Try Again</button></div></div>;
-  }
-
+  // Resource-index failures must not take the entire homepage offline. The
+  // document carousel renders from the last-known-good browser cache when quota
+  // is exhausted, while the rest of the site remains usable.
   if (view === 'home') {
     return (
       <div>
         <HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} onViewChange={setView} />
         <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} />
-        {!user && <div className="max-w-2xl mx-auto px-4 py-8 text-center"><p className="text-gray-600 mb-4">Login to access all documents</p><button onClick={onLoginClick} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600 transition-colors">Login</button></div>}
-        {user && <><StatsSection /><div className="space-y-0"><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} /><CourseGrid courses={courses} onBrowseClick={handleCourseClick} /></div></>}
+        {loadError && <div role="status" className="mx-auto my-4 max-w-5xl rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"><p>{loadError}</p><button type="button" className="mt-2 font-semibold underline" onClick={() => setResourceRefreshKey((key) => key + 1)}>Retry loading documents</button></div>}
+        <StatsSection totalCourses={totalCourses} totalSemesters={totalSemesters} totalCourseUnits={totalCourseUnits} statsLoading={statsLoading} />
+        {!isAuthenticated && (
+          <div className="max-w-2xl mx-auto px-4 py-8 text-center">
+            <p className="text-gray-600 mb-4">Browse study materials freely. Log in or create a free account to open or download documents. Premium materials require an active subscription.</p>
+            <div className="flex flex-col sm:flex-row gap-3 justify-center">
+              <button onClick={onLoginClick} className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-semibold hover:bg-emerald-700 transition-colors">Login to access documents</button>
+              <button onClick={onRegisterClick} className="px-6 py-3 bg-white text-emerald-700 border border-emerald-600 rounded-xl font-semibold hover:bg-emerald-50 transition-colors">Create free account</button>
+            </div>
+          </div>
+        )}
+        <PaymentModal show={showPaymentModal} selectedPlan={selectedPaymentPlan} onClose={() => setShowPaymentModal(false)} onPaymentSuccess={async () => { await refreshUserProfile?.(); }} />
       </div>
     );
   }
 
-  if (!user) {
-    return <div className="min-h-[60vh] flex items-center justify-center bg-gray-50"><div className="text-center max-w-md mx-auto p-8"><div className="w-20 h-20 mx-auto bg-emerald-100 rounded-full flex items-center justify-center mb-6"><svg className="w-10 h-10 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg></div><h2 className="text-2xl font-bold text-gray-800 mb-4">Login Required</h2><p className="text-gray-600 mb-6">Please login or create an account to access our medical education resources and documents.</p><div className="flex gap-4 justify-center"><button onClick={onLoginClick} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600 transition-colors">Login</button><button onClick={onRegisterClick} className="px-6 py-3 bg-white text-emerald-600 border-2 border-emerald-500 rounded-xl font-medium hover:bg-emerald-50 transition-colors">Register</button></div></div></div>;
+  // Keep informational and course-discovery pages available to visitors and
+  // crawlers. Authentication remains required for personal study workflows.
+  const publicViews = new Set(['courses', 'about', 'contact', 'privacy']);
+  if (!user && !publicViews.has(view)) {
+    return <div className="min-h-[60vh] flex items-center justify-center bg-gray-50 dark:bg-dark-bg"><div className="text-center max-w-md mx-auto p-8"><div className="w-20 h-20 mx-auto bg-emerald-100 dark:bg-emerald-900/30 rounded-full flex items-center justify-center mb-6"><svg className="w-10 h-10 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6H6v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg></div><h2 className="text-2xl font-bold text-gray-800 dark:text-dark-text mb-4">Login Required</h2><p className="text-gray-600 dark:text-dark-muted mb-6">Please log in or create an account to access this study feature. You can browse MediDocs, read about the platform, and review our privacy policy without an account.</p><div className="flex gap-4 justify-center"><button onClick={onLoginClick} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600 transition-colors">Login</button><button onClick={onRegisterClick} className="px-6 py-3 bg-white text-emerald-600 border-2 border-emerald-500 rounded-xl font-medium hover:bg-emerald-50 transition-colors">Register</button></div></div></div>;
   }
 
   let content;
@@ -357,13 +523,13 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       );
       break;
     case 'semesters':
-      content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-gray-900 dark:to-gray-800 min-h-screen py-8"><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={() => { setSelectedCourse(null); setView && setView('courses'); }} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Courses</button><h2 className="text-3xl font-bold text-gray-800 dark:text-dark-text mb-6">{selectedCourse?.name || 'Select a Course'}</h2>{subLoading ? <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500"></div></div> : <div className="grid grid-cols-1 gap-6">{semesters.map((semester) => <div key={semester.id} onClick={() => handleSemesterClick(semester)} className="bg-gradient-to-br from-emerald-400 to-teal-500 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl hover:scale-105 cursor-pointer transition-all duration-300 border border-emerald-300"><h3 className="text-2xl font-bold text-white">{semester.name || semester.id}</h3><p className="text-emerald-100 text-base mt-2">Click to view course units</p></div>)}{semesters.length === 0 && <p className="text-gray-500">No semesters found for this course.</p>}</div>}</div></div></div>;
+      content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-gray-900 dark:to-gray-800 min-h-screen py-8"><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={() => { setSelectedCourse(null); setView && setView('courses'); }} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Courses</button><h2 className="text-3xl font-bold text-gray-800 dark:text-dark-text mb-6">{selectedCourse?.name || 'Select a Course'}</h2>{subLoading ? <div className="flex justify-center py-8"><Loader className="text-emerald-500" label="Loading course content" /></div> : subLoadError ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-center dark:border-amber-900 dark:bg-amber-950/30"><p className="text-amber-800 dark:text-amber-200">{subLoadError}</p><button type="button" onClick={() => setSemestersRetryKey((key) => key + 1)} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700">Retry loading semesters</button></div> : <div className="grid grid-cols-1 gap-6">{semesters.map((semester) => <div key={semester.id} onClick={() => handleSemesterClick(semester)} className="bg-gradient-to-br from-emerald-400 to-teal-500 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl hover:scale-105 cursor-pointer transition-all duration-300 border border-emerald-300"><h3 className="text-2xl font-bold text-white">{semester.name || semester.id}</h3><p className="text-emerald-100 text-base mt-2">Click to view course units</p></div>)}{semesters.length === 0 && <p className="text-gray-500">No semesters found for this course.</p>}</div>}</div></div></div>;
       break;
     case 'courseunits':
-      content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-gray-900 dark:to-gray-800 min-h-screen py-8"><DocumentCarousel documents={documents} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} /><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={goBack} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Semesters</button><h2 className="text-3xl font-bold text-gray-800 dark:text-dark-text mb-6">{selectedSemester?.name || 'Select a Semester'}</h2>{subLoading ? <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500"></div></div> : <div className="grid grid-cols-1 gap-6">{courseUnits.map((unit) => <div key={unit.id} onClick={() => handleUnitClick(unit)} className="bg-gradient-to-br from-emerald-400 to-teal-500 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl hover:scale-105 cursor-pointer transition-all duration-300 border border-emerald-300"><h3 className="text-2xl font-bold text-white">{unit.name || unit.id}</h3><p className="text-emerald-100 text-base mt-2">Click to view documents</p></div>)}{courseUnits.length === 0 && <p className="text-gray-500">No course units found for this semester.</p>}</div>}</div></div></div>;
+      content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-gray-900 dark:to-gray-800 min-h-screen py-8"><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={goBack} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Semesters</button><h2 className="text-3xl font-bold text-gray-800 dark:text-dark-text mb-6">{selectedSemester?.name || 'Select a Semester'}</h2>{subLoading ? <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500"></div></div> : <div className="grid grid-cols-1 gap-6">{courseUnits.map((unit) => <div key={unit.id} onClick={() => handleUnitClick(unit)} className="bg-gradient-to-br from-emerald-400 to-teal-500 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl hover:scale-105 cursor-pointer transition-all duration-300 border border-emerald-300"><h3 className="text-2xl font-bold text-white">{unit.name || unit.id}</h3><p className="text-emerald-100 text-base mt-2">Click to view documents</p></div>)}{courseUnits.length === 0 && <p className="text-gray-500">No course units found for this semester.</p>}</div>}</div></div></div>;
       break;
     case 'documents':
-      content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-gray-900 dark:to-gray-800 min-h-screen py-8"><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={goBack} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Course Units</button><h2 className="text-3xl font-bold text-gray-800 dark:text-dark-text mb-6">{selectedUnit?.name || 'Documents'}</h2>{subLoading ? <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500"></div></div> : <div className="grid grid-cols-1 gap-8">{documents.map((doc) => <div key={doc.id} className="bg-gradient-to-br from-emerald-500 to-teal-600 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl transition-all border border-emerald-400"><h3 className="text-2xl font-bold text-white mb-3">{doc.title || doc.id}</h3><p className="text-emerald-100 text-base mb-6">{doc.description || 'No description'}</p><div className="flex flex-wrap gap-3"><button onClick={() => handleReadOnline(doc)} className="px-6 py-3 bg-white text-emerald-600 rounded-xl text-base font-medium hover:bg-emerald-50">Read Online</button><button onClick={() => handleDownload(doc)} className="px-6 py-3 bg-emerald-800 text-white rounded-xl text-base font-medium hover:bg-emerald-900">Download</button></div></div>)}{documents.length === 0 && <p className="text-gray-500">No documents found for this course unit.</p>}</div>}</div></div></div>;
+      content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-gray-900 dark:to-gray-800 min-h-screen py-8"><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={goBack} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Course Units</button><h2 className="text-3xl font-bold text-gray-800 dark:text-dark-text mb-6">{selectedUnit?.name || 'Documents'}</h2>{subLoading ? <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500"></div></div> : <div className="grid grid-cols-1 gap-8">{documents.map((doc) => <div key={doc.id} className="bg-gradient-to-br from-emerald-500 to-teal-600 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl transition-all border border-emerald-400"><h3 className="text-2xl font-bold text-white mb-3">{doc.title || doc.id}</h3><p className="text-emerald-100 text-base mb-6">{doc.description || 'No description'}</p><div className="flex flex-col gap-3 sm:flex-row"><button onClick={() => handleReadOnline(doc)} data-disabled={!getDocumentUrl(doc)} aria-disabled={!getDocumentUrl(doc)} className="group relative isolate inline-flex min-h-12 items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 px-5 py-3 font-bold text-white shadow-lg shadow-emerald-950/15 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-emerald-950/25 active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-emerald-600 data-[disabled='true']:pointer-events-none data-[disabled='true']:opacity-45"><span className="absolute inset-0 -z-10 translate-x-[-120%] skew-x-[-18deg] bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 group-hover:translate-x-[120%]" aria-hidden="true" /><BookOpen className="h-5 w-5 transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110" aria-hidden="true" /><span>Read Online</span><ArrowUpRight className="h-4 w-4 opacity-70 transition-all duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" aria-hidden="true" /></button><button onClick={() => handleDownload(doc)} data-disabled={!getDocumentUrl(doc)} aria-disabled={!getDocumentUrl(doc)} className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/50 bg-emerald-950/25 px-5 py-3 font-bold text-white shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:bg-emerald-950/40 hover:shadow-lg active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-emerald-600 data-[disabled='true']:pointer-events-none data-[disabled='true']:opacity-45"><Download className="h-5 w-5 transition-transform duration-300 group-hover:translate-y-0.5 group-hover:scale-110" aria-hidden="true" /><span>Download</span></button></div></div>)}{documents.length === 0 && <p className="text-gray-500">No documents found for this course unit.</p>}</div>}</div></div></div>;
       break;
     case 'about':
       content = <AboutSection />;
@@ -378,13 +544,14 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
       content = <PrivacySection />;
       break;
     default:
-      content = <div className="space-y-0"><HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} /><StatsSection /><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} /><CourseGrid courses={courses} onBrowseClick={handleCourseClick} /></div>;
+      content = <div className="space-y-0"><HeroSection user={user} onLoginClick={onLoginClick} /><StatsSection totalCourses={totalCourses} totalSemesters={totalSemesters} totalCourseUnits={totalCourseUnits} statsLoading={statsLoading} />{loadError && <div role="status" className="mx-auto my-4 max-w-5xl rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"><p>{loadError}</p><button type="button" className="mt-2 font-semibold underline" onClick={() => setResourceRefreshKey((key) => key + 1)}>Retry loading documents</button></div>}<DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /></div>;
       break;
   }
 
   return (
     <>
       {content}
+      <PaymentModal show={showPaymentModal} selectedPlan={selectedPaymentPlan} onClose={() => setShowPaymentModal(false)} onPaymentSuccess={async () => { await refreshUserProfile?.(); }} />
       {showReader && selectedDocument && <DocumentReader
         document={selectedDocument}
         onProgress={(seconds, progressPercent) => {

@@ -1,13 +1,65 @@
 import React from 'react';
 
-const StatsSection = () => {
+const StatCard = ({ label, sublabel, value, tone, icon }) => {
+  const toneClasses = {
+    emerald: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900/30',
+    teal: 'bg-teal-500/10 text-teal-700 dark:text-teal-400 border-teal-200 dark:border-teal-900/30',
+    blue: 'bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-900/30',
+    amber: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-900/30',
+    emeraldDark: 'bg-emerald-600 text-white border-emerald-500',
+  }[tone] || toneClasses.emerald;
+
+  return (
+    <div className="md-dashboard-card bg-white dark:bg-dark-card rounded-2xl border border-gray-200 dark:border-dark-border p-5 sm:p-6 hover:shadow-lg transition-all">
+      <div className="flex items-center justify-between mb-4">
+        <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${toneClasses}`} aria-hidden="true">
+          {icon}
+        </div>
+      </div>
+      <div className="flex items-baseline gap-1 mb-2">
+        <span className="text-3xl font-black text-gray-900 dark:text-dark-text">{value}</span>
+      </div>
+      <h3 className="font-semibold text-gray-900 dark:text-dark-text mb-1">{label}</h3>
+      <p className="text-sm text-gray-500 dark:text-dark-muted">{sublabel}</p>
+    </div>
+  );
+};
+
+const StatsSection = ({ totalCourses = 0, totalSemesters = 0, totalCourseUnits = 0, statsLoading = false }) => {
   return (
     <section className="py-12 sm:py-16 px-4 bg-white dark:bg-dark-bg transition-colors duration-300">
       <div className="max-w-7xl mx-auto">
-        <h2 className="text-3xl font-bold text-center text-gray-800 dark:text-dark-text mb-4">Why Choose MediDocs?</h2>
-        <p className="text-center text-gray-600 dark:text-dark-muted mb-10 max-w-2xl mx-auto">We provide the best medical education resources for Ugandan students</p>
+        <h2 className="text-3xl font-bold text-center text-gray-800 dark:text-dark-text mb-4">MediDocs at a Glance</h2>
+        <p className="text-center text-gray-600 dark:text-dark-muted mb-10 max-w-2xl mx-auto">Medical education resources built for Ugandan students</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-          {[['Expert Content','Carefully curated materials by experienced medical educators','📋'],['Affordable Access','One-time payment for unlimited access to all resources','💳'],['AI-Powered','Get instant answers with our intelligent AI assistant','🤖'],['24/7 Support','Dedicated support team ready to help anytime','🛟']].map(([title,text,icon]) => <div key={title} className="md-dashboard-card text-center p-5 sm:p-6 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-gray-800 dark:to-gray-900 rounded-2xl border border-emerald-100 dark:border-dark-border hover:shadow-lg"><div className="w-14 h-14 mx-auto bg-gradient-to-br from-emerald-500 to-teal-600 rounded-xl flex items-center justify-center mb-4 shadow-md text-2xl" aria-hidden="true">{icon}</div><h3 className="text-lg font-semibold text-gray-800 dark:text-dark-text mb-2">{title}</h3><p className="text-gray-600 dark:text-dark-muted text-sm">{text}</p></div>)}
+          <StatCard
+            label="Main Categories"
+            sublabel="Courses"
+            value={statsLoading ? '--' : totalCourses}
+            tone="emerald"
+            icon="📂"
+          />
+          <StatCard
+            label="Academic Periods"
+            sublabel="Semesters"
+            value={statsLoading ? '--' : totalSemesters}
+            tone="teal"
+            icon="📅"
+          />
+          <StatCard
+            label="Subject Modules"
+            sublabel="Course Units"
+            value={statsLoading ? '--' : totalCourseUnits}
+            tone="blue"
+            icon="📘"
+          />
+          <StatCard
+            label="Study Materials"
+            sublabel="Documents & Resources"
+            value={statsLoading ? '--' : totalCourses + totalSemesters + totalCourseUnits}
+            tone="amber"
+            icon="📄"
+          />
         </div>
       </div>
     </section>

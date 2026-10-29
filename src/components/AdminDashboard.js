@@ -7,8 +7,6 @@ import {
   deleteStorageFile,
   createStorageFolder,
   declinePayment,
-  updateSubscriptionExpiry,
-  getExpiringSubscriptions,
   lockExpiredSubscriptions,
   getSubscriptionCountdown,
   SUBSCRIPTION_PLANS,
@@ -27,7 +25,7 @@ import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 
 const AdminDashboard = ({ user, onViewChange }) => {
-  const { createUser, banUser } = useAuth();
+  const { createUser, banUser, currentUser } = useAuth();
   const [activeTab, setActiveTab] = useState(() => {
     try {
       return localStorage.getItem('medidocs_admin_tab') || 'overview';
@@ -42,12 +40,128 @@ const AdminDashboard = ({ user, onViewChange }) => {
       localStorage.setItem('medidocs_admin_tab', tabId);
     } catch {}
   };
+
+  const seedThumbnails = async () => {
+    if (!currentUser) {
+      setSeedError('You must be signed in to seed thumbnails.');
+      return;
+    }
+    try {
+      setSeedLoading(true);
+      setSeedResult(null);
+      setSeedError(null);
+
+      const token = await currentUser.getIdToken();
+      const response = await fetch('/api/admin/seed-thumbnails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const responseText = await response.text();
+      let data;
+
+      try {
+        data = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        const contentType = response.headers.get('content-type') || '';
+        if (contentType.includes('text/html') || /^\s*<!doctype html|^\s*<html/i.test(responseText)) {
+          throw new Error(
+            `Thumbnail API returned an HTML page instead of JSON (HTTP ${response.status}). The server route may be missing or the app may be pointing at the wrong backend. Please retry after the latest server deployment is live.`
+          );
+        }
+        throw new Error(`Thumbnail API returned an invalid response (HTTP ${response.status}).`);
+      }
+
+      if (!response.ok) {
+      }
+
+      if (!response.ok) {
+        setSeedError(data.error || `Request failed with status ${response.status}`);
+        return;
+      }
+
+      if (data.skipped) {
+        setSeedResult({
+          message: data.reason || 'Thumbnail seeding already completed.',
+          processed: data.processed,
+          skipped: data.skipped,
+          failed: data.failed,
+          total: data.total,
+        });
+      } else {
+        setSeedResult({
+          message: `Thumbnail seeding complete! ${data.processed} thumbnails created, ${data.skipped} already existed, ${data.failed} failed.`,
+          processed: data.processed,
+          skipped: data.skipped,
+          failed: data.failed,
+          total: data.total,
+          remaining: data.remaining,
+          errors: data.errors,
+        });
+      }
+    } catch (error) {
+      setSeedError(error?.message || 'Thumbnail seeding failed.');
+    } finally {
+      setSeedLoading(false);
+    }
+  };
+
+  const seedUHPAB = async () => {
+    if (!currentUser) {
+      setUhpabError('You must be signed in to seed UHPAB courses.');
+      return;
+    }
+    try {
+      setUhpabLoading(true);
+      setUhpabResult(null);
+      setUhpabError(null);
+
+      const token = await currentUser.getIdToken();
+      const response = await fetch('/api/admin/seed-uhpab', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setUhpabError(data.error || `Request failed with status ${response.status}`);
+        return;
+      }
+
+      setUhpabResult({
+        message: data.success ? `UHPAB seeding complete! ${data.coursesCreated} courses created, ${data.coursesSkipped} already existed, ${data.documentsCreated} sample documents created, ${data.documentsSkipped} already existed.` : data.error || 'UHPAB seeding failed.',
+        coursesCreated: data.coursesCreated || 0,
+        coursesSkipped: data.coursesSkipped || 0,
+        semestersCreated: data.semestersCreated || 0,
+        semestersSkipped: data.semestersSkipped || 0,
+        unitsCreated: data.unitsCreated || 0,
+        unitsSkipped: data.unitsSkipped || 0,
+        documentsCreated: data.documentsCreated || 0,
+        documentsSkipped: data.documentsSkipped || 0,
+        total: data.totalCourses || 0,
+        errors: data.errors,
+      });
+    } catch (error) {
+      setUhpabError(error?.message || 'UHPAB seeding failed.');
+    } finally {
+      setUhpabLoading(false);
+    }
+  };
+
   const [documents, setDocuments] = useState([]);
   const [users, setUsers] = useState([]);
   const [payments, setPayments] = useState([]);
   const [courses, setCourses] = useState([]);
   const [semesters, setSemesters] = useState([]);
   const [units, setUnits] = useState([]);
+  const [structureCounts, setStructureCounts] = useState({ totalCourses: null, totalSemesters: null, totalUnits: null });
   const [stats, setStats] = useState({
     totalDocuments: 0,
     totalUsers: 0,
@@ -58,7 +172,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
     totalSemesters: 0,
     totalUnits: 0
   });
-  const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [paystackPublicKey, setPaystackPublicKey] = useState('');
@@ -130,16 +243,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [storageFolder, setStorageFolder] = useState('');
   const [storageMessage, setStorageMessage] = useState('');
   const [newFolderName, setNewFolderName] = useState('');
-  const [creatingFolder, setCreatingFolder] = useState(false);
-  const [articleLoading, setArticleLoading] = useState(false);
-  const [articleResult, setArticleResult] = useState(null);
-  const [articleError, setArticleError] = useState(null);
-  const [flashcardLoading, setFlashcardLoading] = useState(false);
-  const [flashcardResult, setFlashcardResult] = useState(null);
-  const [flashcardError, setFlashcardError] = useState(null);
-  const [quizLoading, setQuizLoading] = useState(false);
-  const [quizResult, setQuizResult] = useState(null);
-  const [quizError, setQuizError] = useState(null);
+  const [creatingFolder, setCreatingFolder] = useState('');
+  const [seedLoading, setSeedLoading] = useState(false);
+  const [seedResult, setSeedResult] = useState(null);
+  const [seedError, setSeedError] = useState(null);
   const [uhpabLoading, setUhpabLoading] = useState(false);
   const [uhpabResult, setUhpabResult] = useState(null);
   const [uhpabError, setUhpabError] = useState(null);
@@ -149,8 +256,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const isAdmin = user?.phone === ADMIN_PHONE ||
     (user?.email && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase());
 
-  // Admin data is live. Each listener performs one initial Firestore read and then
-  // receives only changes. No localStorage/API cache is used for dashboard data.
+  // Resource totals are cached locally so a temporary Firestore quota outage
+  // never turns known course structure into misleading zero counts.
+  const RESOURCE_COUNTS_CACHE_KEY = 'medidocs_admin_resource_counts_v1';
+
   const loadData = useCallback(async () => {
     console.info('[REALTIME] Admin dashboard refresh is listener-driven; no manual reload required.');
   }, []);
@@ -160,6 +269,17 @@ const AdminDashboard = ({ user, onViewChange }) => {
 
     setLoading(true);
     let mounted = true;
+
+    try {
+      const cachedCounts = JSON.parse(localStorage.getItem(RESOURCE_COUNTS_CACHE_KEY) || 'null');
+      if (cachedCounts && ['totalCourses', 'totalSemesters', 'totalUnits'].every((key) =>
+        Number.isFinite(cachedCounts[key]) && cachedCounts[key] >= 0
+      )) {
+        setStructureCounts(cachedCounts);
+      }
+    } catch (cacheError) {
+      console.info('[CACHE] Admin resource counts unavailable:', cacheError?.message || cacheError);
+    }
 
     // Admin resource data is served through the server-side Firebase Admin SDK.
     // This avoids client-side collection-group permission failures and removes a
@@ -179,6 +299,19 @@ const AdminDashboard = ({ user, onViewChange }) => {
           fullPath: item.fullPath || ''
         })) : [];
         setDocuments(allDocs);
+        const nextStructureCounts = {
+          totalCourses: Number.isFinite(Number(result.totalCourses)) ? Number(result.totalCourses) : null,
+          totalSemesters: Number.isFinite(Number(result.totalSemesters)) ? Number(result.totalSemesters) : null,
+          totalUnits: Number.isFinite(Number(result.totalUnits)) ? Number(result.totalUnits) : null
+        };
+        setStructureCounts(nextStructureCounts);
+        if (Object.values(nextStructureCounts).every((count) => Number.isFinite(count) && count >= 0)) {
+          try {
+            localStorage.setItem(RESOURCE_COUNTS_CACHE_KEY, JSON.stringify(nextStructureCounts));
+          } catch (cacheError) {
+            console.info('[CACHE] Could not persist admin resource counts:', cacheError?.message || cacheError);
+          }
+        }
 
         const courseMap = new Map();
         const semesterMap = new Map();
@@ -217,10 +350,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
       } catch (error) {
         if (mounted) {
           console.warn('[REALTIME] Admin resource index unavailable:', error?.message || error);
-          setDocuments([]);
-          setCourses([]);
-          setSemesters([]);
-          setUnits([]);
+          // Keep the last successful snapshot on screen. Empty arrays here
+          // incorrectly reported 0 courses/semesters/units during quota outages.
         }
       }
     };
@@ -321,7 +452,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     setCreatingFolder(false);
   };
 
-  const loadConfig = async () => {
+  const loadConfig = useCallback(async () => {
     try {
       const token = await user.getIdToken();
       const response = await fetch('/api/config/paystack', {
@@ -334,7 +465,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
     } catch (error) {
       console.error('Error loading config:', error);
     }
-  };
+  }, [user]);
+
+  useEffect(() => {
+    if (activeTab === 'settings' && isAdmin) void loadConfig();
+  }, [activeTab, isAdmin, loadConfig]);
 
   const saveConfig = async (e) => {
     e.preventDefault();
@@ -613,6 +748,22 @@ const AdminDashboard = ({ user, onViewChange }) => {
         if (uploadResult.success) {
           thumbnailUrl = uploadResult.url;
         }
+      } else if (!thumbnailUrl) {
+        // Auto-generate a thumbnail for documents without one
+        try {
+          const thumbResult = await generateThumbnail(newDoc.documentFile, {
+            title: newDoc.title.trim(),
+            courseId: newDoc.courseId,
+          });
+          if (thumbResult.success && thumbResult.file) {
+            const uploadResult = await uploadThumbnail(thumbResult.file);
+            if (uploadResult.success) {
+              thumbnailUrl = uploadResult.url;
+            }
+          }
+        } catch (thumbError) {
+          console.warn('[AdminDashboard] Auto-thumbnail generation failed:', thumbError);
+        }
       }
 
       const documentsRef = collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${newDoc.unitId}/documents`);
@@ -662,234 +813,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
       alert('Failed to add document: ' + error.message);
     } finally {
       setAddingDoc(false);
-    }
-  };
-
-  const seedThumbnails = async () => {
-    if (!currentUser) {
-      setSeedError('You must be signed in to seed thumbnails.');
-      return;
-    }
-    try {
-      setSeedLoading(true);
-      setSeedResult(null);
-      setSeedError(null);
-
-      const token = await currentUser.getIdToken();
-      const response = await fetch('/api/admin/seed-thumbnails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-
-      const responseText = await response.text();
-      let data;
-      try {
-        data = responseText ? JSON.parse(responseText) : {};
-      } catch {
-        const contentType = response.headers.get('content-type') || '';
-        if (contentType.includes('text/html') || /^\s*<!doctype html|^\s*<html/i.test(responseText)) {
-          throw new Error(
-            `Thumbnail API returned an HTML page instead of JSON (HTTP ${response.status}). The server route may be missing or the app may be pointing at the wrong backend. Please retry after the latest server deployment is live.`
-          );
-        }
-        throw new Error(`Thumbnail API returned an invalid response (HTTP ${response.status}).`);
-      }
-
-      if (!response.ok) {
-        setSeedError(data.error || `Request failed with status ${response.status}`);
-        return;
-      }
-
-      if (data.skipped) {
-        setSeedResult({
-          message: data.reason || 'Thumbnail seeding already completed.',
-          processed: data.processed,
-          skipped: data.skipped,
-          failed: data.failed,
-          total: data.total,
-        });
-      } else {
-        setSeedResult({
-          message: `Thumbnail seeding complete! ${data.processed} thumbnails created, ${data.skipped} already existed, ${data.failed} failed.`,
-          processed: data.processed,
-          skipped: data.skipped,
-          failed: data.failed,
-          total: data.total,
-          remaining: data.remaining,
-          errors: data.errors,
-        });
-      }
-    } catch (error) {
-      setSeedError(error?.message || 'Thumbnail seeding failed.');
-    } finally {
-      setSeedLoading(false);
-    }
-  };
-
-  const seedArticles = async () => {
-    if (!currentUser) {
-      setArticleError('You must be signed in to generate articles.');
-      return;
-    }
-    try {
-      setArticleLoading(true);
-      setArticleResult(null);
-      setArticleError(null);
-
-      const token = await currentUser.getIdToken();
-      const response = await fetch('/api/admin/generate-articles', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        setArticleError(data.error || `Request failed with status ${response.status}`);
-        return;
-      }
-
-      setArticleResult({
-        message: data.success ? `Articles generated! ${data.generated} created, ${data.deleted} old articles removed.` : data.error || 'Article generation failed.',
-        generated: data.generated || 0,
-        deleted: data.deleted || 0,
-        total: data.total || 0,
-        articles: data.articles,
-      });
-    } catch (error) {
-      setArticleError(error?.message || 'Article generation failed.');
-    } finally {
-      setArticleLoading(false);
-    }
-  };
-
-  const seedFlashcards = async () => {
-    if (!currentUser) {
-      setFlashcardError('You must be signed in to generate flashcards.');
-      return;
-    }
-    try {
-      setFlashcardLoading(true);
-      setFlashcardResult(null);
-      setFlashcardError(null);
-
-      const token = await currentUser.getIdToken();
-      const response = await fetch('/api/admin/generate-flashcards', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        setFlashcardError(data.error || `Request failed with status ${response.status}`);
-        return;
-      }
-
-      setFlashcardResult({
-        message: data.success ? `Flashcards generated! ${data.generated} created, ${data.deleted} old cards removed.` : data.error || 'Flashcard generation failed.',
-        generated: data.generated || 0,
-        deleted: data.deleted || 0,
-        total: data.total || 0,
-      });
-    } catch (error) {
-      setFlashcardError(error?.message || 'Flashcard generation failed.');
-    } finally {
-      setFlashcardLoading(false);
-    }
-  };
-
-  const seedQuizzes = async () => {
-    if (!currentUser) {
-      setQuizError('You must be signed in to generate quizzes.');
-      return;
-    }
-    try {
-      setQuizLoading(true);
-      setQuizResult(null);
-      setQuizError(null);
-
-      const token = await currentUser.getIdToken();
-      const response = await fetch('/api/admin/generate-quizzes', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        setQuizError(data.error || `Request failed with status ${response.status}`);
-        return;
-      }
-
-      setQuizResult({
-        message: data.success ? `Quizzes generated! ${data.generated} created, ${data.deleted} old quizzes removed.` : data.error || 'Quiz generation failed.',
-        generated: data.generated || 0,
-        deleted: data.deleted || 0,
-        total: data.total || 0,
-      });
-    } catch (error) {
-      setQuizError(error?.message || 'Quiz generation failed.');
-    } finally {
-      setQuizLoading(false);
-    }
-  };
-
-  const seedUHPAB = async () => {
-    if (!currentUser) {
-      setUhpabError('You must be signed in to seed UHPAB courses.');
-      return;
-    }
-    try {
-      setUhpabLoading(true);
-      setUhpabResult(null);
-      setUhpabError(null);
-
-      const token = await currentUser.getIdToken();
-      const response = await fetch('/api/admin/seed-uhpab', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        setUhpabError(data.error || `Request failed with status ${response.status}`);
-        return;
-      }
-
-      setUhpabResult({
-        message: data.success ? `UHPAB seeding complete! ${data.coursesCreated} courses created, ${data.coursesSkipped} already existed, ${data.documentsCreated} sample documents created, ${data.documentsSkipped} already existed.` : data.error || 'UHPAB seeding failed.',
-        coursesCreated: data.coursesCreated || 0,
-        coursesSkipped: data.coursesSkipped || 0,
-        semestersCreated: data.semestersCreated || 0,
-        semestersSkipped: data.semestersSkipped || 0,
-        unitsCreated: data.unitsCreated || 0,
-        unitsSkipped: data.unitsSkipped || 0,
-        documentsCreated: data.documentsCreated || 0,
-        documentsSkipped: data.documentsSkipped || 0,
-        total: data.totalCourses || 0,
-        errors: data.errors,
-      });
-    } catch (error) {
-      setUhpabError(error?.message || 'UHPAB seeding failed.');
-    } finally {
-      setUhpabLoading(false);
     }
   };
 
@@ -1052,11 +975,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
       totalPayments: payments.length,
       latestDocuments: latestDocs,
       premiumDocuments: premiumDocs,
-      totalCourses: courses.length,
-      totalSemesters: semesters.length,
-      totalUnits: units.length
+      totalCourses: structureCounts.totalCourses ?? courses.length,
+      totalSemesters: structureCounts.totalSemesters ?? semesters.length,
+      totalUnits: structureCounts.totalUnits ?? units.length
     });
-  }, [documents, users, payments, courses, semesters, units]);
+  }, [documents, users, payments, courses, semesters, units, structureCounts]);
 
   const filteredDocuments = documents.filter(doc =>
     doc.title?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -1270,7 +1193,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                             <p className="text-sm text-gray-500">Main categories</p>
                           </div>
                         </div>
-                        <span className="text-2xl font-bold text-gray-900">{stats.totalCourses}</span>
+                        <span className="text-2xl font-bold text-gray-900">{structureCounts.totalCourses ?? (courses.length || "—")}</span>
                       </div>
                       <div className="flex items-center justify-between p-4 bg-white rounded-xl border border-gray-100">
                         <div className="flex items-center gap-3">
@@ -1284,7 +1207,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                             <p className="text-sm text-gray-500">Academic periods</p>
                           </div>
                         </div>
-                        <span className="text-2xl font-bold text-gray-900">{stats.totalSemesters}</span>
+                        <span className="text-2xl font-bold text-gray-900">{structureCounts.totalSemesters ?? (semesters.length || "—")}</span>
                       </div>
                       <div className="flex items-center justify-between p-4 bg-white rounded-xl border border-gray-100">
                         <div className="flex items-center gap-3">
@@ -1298,7 +1221,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                             <p className="text-sm text-gray-500">Subject modules</p>
                           </div>
                         </div>
-                        <span className="text-2xl font-bold text-gray-900">{stats.totalUnits}</span>
+                        <span className="text-2xl font-bold text-gray-900">{structureCounts.totalUnits ?? (units.length || "—")}</span>
                       </div>
                     </div>
                   </div>
@@ -1349,6 +1272,25 @@ const AdminDashboard = ({ user, onViewChange }) => {
                         </div>
                       </button>
                       <button
+                        onClick={seedThumbnails}
+                        disabled={seedLoading}
+                        className={`w-full flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-100 hover:border-emerald-300 hover:shadow-sm transition-all text-left ${seedLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      >
+                        <div className="w-10 h-10 bg-amber-100 rounded-lg flex items-center justify-center">
+                          <svg className="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                          </svg>
+                        </div>
+                        <div>
+                          <p className="font-medium text-gray-900">
+                            {seedLoading ? 'Generating Thumbnails...' : 'Generate Thumbnails'}
+                          </p>
+                          <p className="text-sm text-gray-500">
+                            {seedLoading ? 'Creating thumbnails for all documents...' : 'Create missing thumbnails for all documents'}
+                          </p>
+                        </div>
+                      </button>
+                      <button
                         onClick={seedUHPAB}
                         disabled={uhpabLoading}
                         className={`w-full flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-100 hover:border-emerald-300 hover:shadow-sm transition-all text-left ${uhpabLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
@@ -1371,6 +1313,52 @@ const AdminDashboard = ({ user, onViewChange }) => {
                   </div>
                 </div>
 
+                {(seedResult || seedError) && (
+                  <div className="bg-white rounded-xl shadow-md p-6 mb-6 border">
+                    {seedResult && seedResult.message && (
+                      <div className="bg-emerald-50 border border-emerald-100 rounded-lg p-4">
+                        <h4 className="font-semibold text-emerald-900 mb-2">Thumbnail Seeding Complete</h4>
+                        <p className="text-emerald-800 text-sm mb-3">{seedResult.message}</p>
+                        <div className="flex gap-4 text-xs text-emerald-700">
+                          <span>Processed: <span className="font-bold">{seedResult.processed}</span></span>
+                          <span>Skipped: <span className="font-bold">{seedResult.skipped}</span></span>
+                          <span>Failed: <span className="font-bold">{seedResult.failed}</span></span>
+                          <span>Total: <span className="font-bold">{seedResult.total}</span></span>
+                        </div>
+                        {seedResult.remaining && seedResult.remaining > 0 && (
+                          <div className="mt-2 p-3 bg-amber-50 border border-amber-100 rounded-lg">
+                            <p className="text-xs font-medium text-amber-800 mb-2">
+                              {seedResult.remaining} documents still need thumbnails. Click "Generate Thumbnails" again to process the next batch.
+                            </p>
+                            <button
+                              onClick={seedThumbnails}
+                              disabled={seedLoading}
+                              className="w-full px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
+                            >
+                              Continue Seeding
+                            </button>
+                          </div>
+                        )}
+                        {seedResult.errors && seedResult.errors.length > 0 && (
+                          <div className="mt-3">
+                            <p className="text-xs font-medium text-emerald-900 mb-1">Errors:</p>
+                            <ul className="text-xs text-emerald-600 list-disc list-inside space-y-1">
+                              {seedResult.errors.map((e, i) => (
+                                <li key={i}>{e.docId}: {e.error}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {seedError && (
+                      <div className="bg-red-50 border border-red-100 rounded-lg p-4">
+                        <h4 className="font-semibold text-red-900 mb-2">Thumbnail Seeding Error</h4>
+                        <p className="text-red-800 text-sm">{seedError}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
                 {uhpabResult || uhpabError && (
                   <div className="bg-white rounded-xl shadow-md p-6 mb-6 border">
                     {uhpabResult && uhpabResult.message && (
@@ -1662,6 +1650,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Or upload document</label>
                         <input ref={fileInputRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" onChange={(e) => setNewDoc({ ...newDoc, documentFile: e.target.files?.[0] || null })} className="w-full text-sm" />
+                        <label className="block mt-3 text-sm font-medium text-gray-700">Optional thumbnail image</label>
+                        <input type="file" accept="image/*" onChange={handleThumbnailChange} className="w-full text-sm mt-1" />
+                        {thumbnailPreview && <img src={thumbnailPreview} alt="Thumbnail preview" className="mt-2 h-24 w-36 rounded-lg object-cover border" />}
                         <p className="text-xs text-gray-500 mt-1">If a file is selected, it will be uploaded and its Storage URL will be saved automatically.</p>
                       </div>
                       <div>
@@ -1852,7 +1843,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
                                   <option value="" disabled>Approve</option>
                                   <option value="weekly">Weekly</option>
                                   <option value="monthly">Monthly</option>
-                                  <option value="yearly">Yearly</option>
+                                  <option value="quarterly">Quarterly (13 weeks)</option>
+                                  <option value="semester">Semester (6 months)</option>
+                                  <option value="yearly">Annual (12 months)</option>
                                 </select>
                               )}
                               <button

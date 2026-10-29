@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import WebViewer from '@pdftron/webviewer';
 import { useTheme } from '../context/ThemeContext';
 import { downloadDocument, getDocumentContentUrl, getDocumentFileName, getDocumentHostName, getDocumentUrl, isCloudDocumentUrl, isValidDocumentUrl } from '../utils/documentActions';
@@ -43,7 +43,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
   // Icedrive signed-URL/streaming incompatibilities for public shares.
   const useIcedriveEmbed = provider === 'icedrive.net' || provider.endsWith('.icedrive.net') || provider === 'icedrive.io' || provider.endsWith('.icedrive.io');
 
-  const flushProgress = () => {
+  const flushProgress = useCallback(() => {
     if (!sessionStartedRef.current || !onProgress) return;
     const now = Date.now();
     const seconds = Math.max(0, Math.floor((now - sessionStartedRef.current) / 1000));
@@ -51,7 +51,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
     if (delta < 5) return;
     lastProgressFlushRef.current = seconds;
     onProgress(delta, null);
-  };
+  }, [onProgress]);
 
   useEffect(() => {
     sessionStartedRef.current = Date.now();
@@ -73,7 +73,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
       flushProgress();
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [doc, onProgress]);
+  }, [doc, onProgress, flushProgress]);
 
   useEffect(() => {
     setIsFullscreen(Boolean(document.fullscreenElement));
@@ -184,7 +184,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
           await instance.UI.loadDocument(sourceToLoad, {
             filename: fileName || 'document'
           });
-        } else if (!cancelled && !contentError) {
+        } else if (!cancelled) {
           setContentError(
             filePath
               ? 'This document does not have a usable file source.'
@@ -216,7 +216,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
       }
       storageBlob = null;
     };
-  }, [doc, filePath, fileName, provider, cloudSource, contentUrl, validUrl, theme]);
+  }, [doc, filePath, fileName, provider, cloudSource, contentUrl, validUrl, theme, useIcedriveEmbed]);
 
   const toggleFullscreen = async () => {
     try {

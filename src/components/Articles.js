@@ -1,11 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import {
-  collection,
-  getDocs,
-  query,
-  orderBy,
-  onSnapshot,
-} from 'firebase/firestore';
+import { collection, getDocs, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import AdUnit from './AdUnit';
 
@@ -13,6 +7,7 @@ const Articles = () => {
   const [articles, setArticles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     if (!db) {
@@ -21,29 +16,84 @@ const Articles = () => {
       return;
     }
 
+    setLoading(true);
+    setError(null);
+
+    // Read the collection without orderBy so legacy articles missing createdAt
+    // are not silently omitted by Firestore's ordered-query semantics.
     const articlesRef = collection(db, 'articles');
-    const articlesQuery = query(articlesRef, orderBy('createdAt', 'desc'));
+    let active = true;
+    const normalizeArticles = (snapshot) => {
+      const data = snapshot.docs.map((articleDoc) => ({
+        ...articleDoc.data(),
+        id: articleDoc.id,
+      }));
 
-    const unsubscribe = onSnapshot(
-      articlesQuery,
-      (snapshot) => {
-        const data = snapshot.docs.map((doc) => ({
-          id: doc.id,
-          ...doc.data(),
-        }));
-        setArticles(data);
-        setLoading(false);
-        setError(null);
-      },
-      (err) => {
-        console.error('[ARTICLES] Listener failed:', err);
-        setLoading(false);
-        setError('Unable to load articles.');
-      }
-    );
+      const toMillis = (value) => {
+        if (!value) return 0;
+        if (typeof value.toDate === 'function') return value.toDate().getTime();
+        if (typeof value === 'number') return value;
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+      };
 
-    return unsubscribe;
-  }, []);
+      return data.sort((a, b) =>
+        toMillis(b.createdAt || b.publishedAt || b.updatedAt) -
+        toMillis(a.createdAt || a.publishedAt || a.updatedAt)
+      );
+    };
+
+    const handleLoadError = (err) => {
+      console.error('[ARTICLES] Firestore read failed:', {
+        code: err?.code,
+        message: err?.message,
+        error: err,
+      });
+      if (!active) return;
+      setLoading(false);
+      setError(
+        err?.code === 'permission-denied'
+          ? 'Firestore denied access to the articles collection. Confirm that the deployed rules allow public reads and that the app uses the intended Firebase project.'
+          : err?.code === 'unavailable'
+            ? 'The articles service is temporarily unavailable. Check your connection and try again.'
+            : 'We could not retrieve articles from the database. Please try again.'
+      );
+    };
+
+    let unsubscribe = () => {};
+    try {
+      unsubscribe = onSnapshot(
+        articlesRef,
+        (snapshot) => {
+          if (!active) return;
+          setArticles(normalizeArticles(snapshot));
+          setLoading(false);
+          setError(null);
+        },
+        async (listenerError) => {
+          // If the realtime listener fails, attempt a one-time read. This lets
+          // the tab still display articles when only snapshot listening fails.
+          console.warn('[ARTICLES] Realtime listener failed; trying one-time read.', listenerError);
+          try {
+            const snapshot = await getDocs(articlesRef);
+            if (!active) return;
+            setArticles(normalizeArticles(snapshot));
+            setLoading(false);
+            setError(null);
+          } catch (readError) {
+            handleLoadError(readError || listenerError);
+          }
+        }
+      );
+    } catch (err) {
+      handleLoadError(err);
+    }
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [retryCount]);
 
   if (loading) {
     return (
@@ -63,7 +113,7 @@ const Articles = () => {
           <div className="text-red-500 text-5xl mb-4">⚠️</div>
           <h2 className="text-2xl font-bold text-gray-800 mb-4">Unable to load articles</h2>
           <p className="text-gray-600 mb-6">{error}</p>
-          <button onClick={() => window.location.reload()} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600">
+          <button onClick={() => { setLoading(true); setRetryCount((count) => count + 1); }} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600">
             Try Again
           </button>
         </div>

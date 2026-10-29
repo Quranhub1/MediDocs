@@ -1,11 +1,13 @@
 import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import DynamicImage from './DynamicImage';
 import { readOnline, downloadDocument, getDocumentUrl } from '../utils/documentActions';
+import { BookOpen, Download, ArrowUpRight } from 'lucide-react';
 import { useViewLimit } from '../hooks/useViewLimit';
 import { useAuth } from '../context/AuthContext';
 import LimitReachedModal from './LimitReachedModal';
 import PaymentModal from './PaymentModal';
 
-const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDocument, onDownloadDocument }) => {
+const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDocument, onDownloadDocument, onLoginClick, onRetry }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [showLimitModal, setShowLimitModal] = useState(false);
@@ -13,7 +15,7 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
   const [selectedPlan, setSelectedPlan] = useState(null);
 
   const { viewedCount, limitReached, hasViewed, recordView, isSubscriber, FREE_VIEW_LIMIT } = useViewLimit(userProfile);
-  const { refreshUserProfile } = useAuth();
+  const { refreshUserProfile, isAuthenticated } = useAuth();
 
   const getFileTypeIcon = (filePath) => {
     if (!filePath) return '📄';
@@ -67,6 +69,10 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
   }, [displayDocuments.length, isPaused, goToNext]);
 
   const handleReadOnline = (doc) => {
+    if (!isAuthenticated || !user || user.isAnonymous) {
+      onLoginClick?.();
+      return;
+    }
     if (!isSubscriber) {
       const isPremium = doc.status === 'premium';
       if (isPremium) {
@@ -83,6 +89,10 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
   };
 
   const handleDownload = (doc) => {
+    if (!isAuthenticated || !user || user.isAnonymous) {
+      onLoginClick?.();
+      return;
+    }
     if (!isSubscriber) {
       const isPremium = doc.status === 'premium';
       if (isPremium) {
@@ -118,8 +128,9 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
             <p className="text-gray-600 max-w-xl mx-auto">Stay updated with the newest study materials added to our platform</p>
           </div>
           <div className="text-center py-8">
-            <p className="text-gray-500">No latest documents available at the moment.</p>
-            <p className="text-gray-400 text-sm mt-2">Check back soon for new study materials!</p>
+            <p className="text-gray-500">We couldn't find latest study materials to display.</p>
+            <p className="text-gray-400 text-sm mt-2">Try loading the study materials again.</p>
+            <button type="button" onClick={onRetry} className="mt-5 inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-3 text-sm font-semibold text-white shadow-md transition hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">Retry loading documents</button>
           </div>
         </div>
       </section>
@@ -134,10 +145,13 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
         <div className="text-center mb-10">
           <h2 className="text-3xl font-bold text-gray-800 mb-3">Latest Documents</h2>
           <p className="text-gray-600 max-w-xl mx-auto">Stay updated with the newest study materials added to our platform</p>
-          {!isSubscriber && (
+          {isAuthenticated && !isSubscriber && (
             <p className="text-sm text-emerald-700 mt-2 font-medium">
               Free views remaining: {remainingViews} of {FREE_VIEW_LIMIT}
             </p>
+          )}
+          {!isAuthenticated && (
+            <p className="text-sm text-gray-500 mt-2">Preview study materials now. Log in to read or download.</p>
           )}
         </div>
 
@@ -151,7 +165,7 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
                     <div className="bg-white rounded-2xl shadow-lg hover:shadow-2xl transition-all duration-500 border border-gray-100 overflow-hidden mx-auto max-w-3xl">
                       <div className="relative h-48 bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50 overflow-hidden">
                         {getThumbnailUrl(doc) ? (
-                          <img src={getThumbnailUrl(doc)} alt={doc.title} className="w-full h-full object-cover" loading="lazy" />
+                          <DynamicImage src={getThumbnailUrl(doc)} alt={doc.title || 'Study document thumbnail'} className="w-full h-full" imageStyle={{ objectFit: 'cover' }} />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-emerald-100 to-teal-100">
                             <span className="text-6xl">{getFileTypeIcon(doc.filePath)}</span>
@@ -173,11 +187,15 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
                           <span className="px-2 py-1 bg-teal-50 text-teal-700 text-xs rounded-lg">{doc.semesterId?.toUpperCase()}</span>
                         </div>
                         <div className="flex flex-col gap-3">
-                          <button onClick={() => handleReadOnline(doc)} disabled={!getDocumentUrl(doc)} className="w-full px-4 py-3.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white text-base font-semibold rounded-xl transition-all duration-200 shadow-md disabled:opacity-40 disabled:cursor-not-allowed">
-                            Read Online
+                          <button onClick={() => handleReadOnline(doc)} onPointerDown={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()} data-disabled={!getDocumentUrl(doc)} aria-disabled={!getDocumentUrl(doc)} className="group relative isolate flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 px-4 py-3.5 text-base font-bold text-white shadow-lg shadow-emerald-900/15 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-emerald-900/25 active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 data-[disabled='true']:pointer-events-none data-[disabled='true']:opacity-45 data-[disabled='true']:shadow-none">
+                            <span className="absolute inset-0 -z-10 translate-x-[-120%] skew-x-[-18deg] bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 group-hover:translate-x-[120%]" aria-hidden="true" />
+                            <BookOpen className="h-5 w-5 transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110" aria-hidden="true" />
+                            <span>Read Online</span>
+                            <ArrowUpRight className="h-4 w-4 opacity-70 transition-all duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" aria-hidden="true" />
                           </button>
-                          <button onClick={() => handleDownload(doc)} disabled={!getDocumentUrl(doc)} className="w-full px-4 py-3.5 bg-white border-2 border-emerald-500 text-emerald-600 hover:bg-emerald-50 text-base font-semibold rounded-xl transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed">
-                            Download
+                          <button onClick={() => handleDownload(doc)} onPointerDown={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()} data-disabled={!getDocumentUrl(doc)} aria-disabled={!getDocumentUrl(doc)} className="group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl border border-emerald-200 bg-white px-4 py-3.5 text-base font-bold text-emerald-800 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-400 hover:bg-emerald-50 hover:shadow-lg active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 data-[disabled='true']:pointer-events-none data-[disabled='true']:opacity-45 data-[disabled='true']:shadow-none dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/50">
+                            <Download className="h-5 w-5 transition-transform duration-300 group-hover:translate-y-0.5 group-hover:scale-110" aria-hidden="true" />
+                            <span>Download</span>
                           </button>
                         </div>
                       </div>

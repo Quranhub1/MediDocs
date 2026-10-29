@@ -97,7 +97,7 @@ const AdaptiveQuiz = ({ courseId, unitId, onClose }) => {
 
     void loadProgress();
     return () => { cancelled = true; };
-  }, [currentUser, isAuthenticated, availableQuizzes]);
+  }, [currentUser, isAuthenticated, availableQuizzes, weekKey]);
 
   const choose = (questionId, value) => {
     if (!submitted && !saving) {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Mail, Phone, MapPin } from 'lucide-react';
 import './App.css';
 import Header from './components/Header';
 import Sidebar from './components/Sidebar';
@@ -25,7 +26,7 @@ import { AnomalyProvider, useAnomaly } from './context/AnomalyContext';
 const PWA_PROMPT_SHOWN_KEY = 'medidocs_pwa_install_prompt_shown_v1';
 const PWA_INSTALLED_KEY = 'medidocs_pwa_installed_v1';
 const VIEW_STORAGE_KEY = 'medidocs_current_view';
-const VALID_VIEWS = new Set(['home', 'courses', 'about', 'contact', 'privacy', 'profile', 'admin', 'semesters', 'courseunits', 'documents', 'articles']);
+const VALID_VIEWS = new Set(['home', 'courses', 'about', 'contact', 'privacy', 'profile', 'admin', 'semesters', 'courseunits', 'documents']);
 
 const SITE_URL = 'https://medidocs.onrender.com';
 
@@ -38,11 +39,6 @@ const VIEW_META = {
   courses: {
     title: 'Courses & Study Tools | MediDocs Uganda',
     description: 'Browse medical, nursing, laboratory, and clinical medicine courses with study tools, quizzes, flashcards, and notes for Ugandan students.',
-    type: 'website',
-  },
-  articles: {
-    title: 'Medical Articles | MediDocs Uganda',
-    description: 'Read medical education articles, clinical guides, and study resources written for Ugandan medical and nursing students.',
     type: 'website',
   },
   about: {
@@ -457,54 +453,53 @@ function AppContent() {
             userProfile={userProfile}
           />
 
-          <footer className="hidden lg:block bg-gradient-to-r from-emerald-600 to-teal-700 text-white py-8 px-4">
-            <div className="max-w-7xl mx-auto">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                <div>
-                  <h4 className="font-bold text-lg mb-4">MediDocs Uganda</h4>
-                  <p className="text-emerald-100 text-sm">
-                    Your trusted medical education platform for Ugandan students.
-                  </p>
+          <footer className="md-footer relative overflow-hidden px-4 sm:px-6 py-6 sm:py-7 text-white">
+            <div className="md-footer-orb md-footer-orb-one" aria-hidden="true" />
+            <div className="md-footer-orb md-footer-orb-two" aria-hidden="true" />
+            <div className="relative mx-auto max-w-7xl md-footer-enter">
+              <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+                <div className="flex items-center gap-3">
+                  <span className="md-footer-logo flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-lg font-black text-white" aria-hidden="true">M</span>
+                  <div className="min-w-0">
+                    <p className="text-base font-extrabold tracking-tight text-white">MediDocs <span className="text-emerald-300">Uganda</span></p>
+                    <p className="text-xs text-slate-300">Medical learning, made easier.</p>
+                  </div>
                 </div>
 
-                <div>
-                  <h4 className="font-bold text-lg mb-4">Quick Links</h4>
-                  <ul className="space-y-2 text-sm text-emerald-100">
-                    <li>
-                      <button onClick={() => handleViewChange('home')} className="touch-target hover:text-white">
-                        Home
-                      </button>
-                    </li>
-                    <li>
-                      <button onClick={() => handleViewChange('courses')} className="touch-target hover:text-white">
-                        Courses
-                      </button>
-                    </li>
-                    <li>
-                      <button onClick={() => handleViewChange('about')} className="touch-target hover:text-white">
-                        About Us
-                      </button>
-                    </li>
-                    <li>
-                      <button onClick={() => handleViewChange('contact')} className="touch-target hover:text-white">
-                        Contact
-                      </button>
-                    </li>
-                  </ul>
-                </div>
+                <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+                  <button onClick={() => handleViewChange('home')} className="md-footer-link">Home</button>
+                  <button onClick={() => handleViewChange('courses')} className="md-footer-link">Courses</button>
+                  <button onClick={() => handleViewChange('about')} className="md-footer-link">About</button>
+                  <button onClick={() => handleViewChange('contact')} className="md-footer-link">Contact</button>
+                  <button onClick={() => handleViewChange('privacy')} className="md-footer-link">Privacy</button>
+                </nav>
 
                 <div>
                   <h4 className="font-bold text-lg mb-4">Contact</h4>
-                  <ul className="space-y-2 text-sm text-emerald-100">
-                    <li>Email: kaigwaakram123@gmail.com</li>
-                    <li>Phone: +256 749 846 848</li>
-                    <li>Kampala, Uganda</li>
+                  <ul className="space-y-3 text-sm">
+                    <li className="flex items-center gap-3">
+                      <Mail className="w-5 h-5 text-emerald-400 shrink-0" aria-hidden="true" />
+                      <span className="text-emerald-100">kaigwaakram123@gmail.com</span>
+                    </li>
+                    <li className="flex items-center gap-3">
+                      <svg className="w-5 h-5 text-green-500 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.08 0C5.5 0 .14 5.35.14 11.94c0 2.1.55 4.16 1.6 5.98L.04 24l6.23-1.63a11.9 11.9 0 0 0 5.8 1.48h.01c6.58 0 11.94-5.36 11.94-11.94 0-3.19-1.24-6.19-3.5-8.43ZM12.08 21.8h-.01a9.9 9.9 0 0 1-5.04-1.38l-.36-.21-3.7.97.99-3.6-.24-.37a9.88 9.88 0 0 1-1.52-5.27c0-5.46 4.44-9.9 9.9-9.9a9.82 9.82 0 0 1 7 2.9 9.82 9.82 0 0 1 2.9 7c0 5.46-4.45 9.9-9.92 9.9Zm5.43-7.42c-.3-.15-1.77-.87-2.04-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.95 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.47-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.49s1.07 2.89 1.22 3.09c.15.2 2.1 3.2 5.08 4.49.71.31 1.27.49 1.7.63.71.23 1.35.2 1.86.12.57-.08 1.77-.72 2.02-1.42.25-.7.25-1.3.17-1.42-.07-.13-.27-.2-.57-.35Z"/></svg>
+                      <span className="text-emerald-100">Chat on WhatsApp</span>
+                    </li>
+                    <li className="flex items-center gap-3">
+                      <Phone className="w-5 h-5 text-amber-500 shrink-0" aria-hidden="true" />
+                      <span className="text-emerald-100">+256 749 846 848</span>
+                    </li>
+                    <li className="flex items-center gap-3">
+                      <MapPin className="w-5 h-5 text-slate-400 shrink-0" aria-hidden="true" />
+                      <span className="text-emerald-100">Kampala, Uganda</span>
+                    </li>
                   </ul>
                 </div>
               </div>
 
-              <div className="mt-8 pt-4 border-t border-emerald-500 text-center text-sm text-emerald-200">
-                2026 MediDocs Uganda. All rights reserved.
+              <div className="mt-5 flex flex-col gap-2 border-t border-white/10 pt-4 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
+                <p>© {new Date().getFullYear()} MediDocs Uganda. All rights reserved.</p>
+                <p className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" /> Built for your learning journey.</p>
               </div>
             </div>
           </footer>

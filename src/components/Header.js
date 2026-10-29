@@ -29,7 +29,6 @@ const Header = ({ user, userProfile, onLoginClick, onRegisterClick, onLogoutClic
     { id: 'home', label: 'Home', icon: 'home' },
     { id: 'courses', label: 'Courses', icon: 'courses' },
     { id: 'about', label: 'About', icon: 'about' },
-    { id: 'articles', label: 'Articles', icon: 'articles' },
     { id: 'contact', label: 'Contact', icon: 'contact' },
     { id: 'privacy', label: 'Privacy', icon: 'privacy' }
   ];

@@ -1,5 +1,6 @@
 import {
   collection,
+  collectionGroup,
   getDocs,
   getDocsFromCache,
   onSnapshot,
@@ -13,9 +14,11 @@ import { escapeHtml } from '../utils/documentActions';
 
 // Subscription plans configuration
 export const SUBSCRIPTION_PLANS = {
-  weekly: { amount: 5000, label: 'Weekly', duration: 7 },
-  monthly: { amount: 10000, label: 'Monthly', duration: 30 },
-  yearly: { amount: 50000, label: 'Yearly', duration: 365 }
+  weekly: { amount: 5000, label: 'Weekly · 7 days', duration: 7 },
+  monthly: { amount: 10000, label: 'Monthly · 30 days', duration: 30, popular: true },
+  quarterly: { amount: 25000, label: 'Quarterly · 13 weeks', duration: 91 },
+  semester: { amount: 30000, label: 'Semester · 6 months', duration: 180 },
+  yearly: { amount: 100000, label: 'Annual · 12 months', duration: 365 }
 };
 
 // Helper to convert Firestore Timestamp to Date
@@ -85,16 +88,56 @@ export const subscribeToAllResources = (onData, onError) => {
   };
 };
 
+const semestersCacheKey = (courseId) => `medidocs_semesters_v1:${courseId}`;
+
+const normalizeSemesters = (docs) => docs.map((item) => {
+  const data = typeof item.data === 'function' ? item.data() : item;
+  return {
+    id: item.id,
+    ...data,
+    name: data.name || item.id,
+    createdAtDate: convertTimestamp(data.createdAt) || convertTimestamp(data.createdAtDate)
+  };
+});
+
+const readCachedSemesters = (courseId) => {
+  try {
+    const cached = JSON.parse(localStorage.getItem(semestersCacheKey(courseId)) || 'null');
+    return Array.isArray(cached) ? cached : [];
+  } catch (error) {
+    console.info('[CACHE] Semester cache unavailable:', error?.message || error);
+    return [];
+  }
+};
+
+const writeCachedSemesters = (courseId, semesters) => {
+  try {
+    localStorage.setItem(semestersCacheKey(courseId), JSON.stringify(semesters));
+  } catch (error) {
+    console.info('[CACHE] Could not persist semesters:', error?.message || error);
+  }
+};
+
 export const subscribeToSemesters = (courseId, onData, onError) => {
-  if (!db || !courseId) return () => {};
+  if (!db || !courseId) {
+    const error = new Error(!db ? 'Firestore is not configured' : 'A course ID is required to load semesters');
+    console.error('[REALTIME] Cannot subscribe to semesters:', error.message);
+    if (onError) onError(error);
+    return () => {};
+  }
+
+  // Render the last-known semesters synchronously so returning users do not
+  // wait for a network round trip. The live listener refreshes this cache.
+  const cachedSemesters = readCachedSemesters(courseId);
+  if (cachedSemesters.length) onData(cachedSemesters);
+
   return onSnapshot(
     collection(db, `RESOURCES_STUDYPEDIA/${courseId}/semesters`),
-    (snapshot) => onData(snapshot.docs.map((item) => ({
-      id: item.id,
-      ...item.data(),
-      name: item.data().name || item.id,
-      createdAtDate: convertTimestamp(item.data().createdAt)
-    }))),
+    (snapshot) => {
+      const semesters = normalizeSemesters(snapshot.docs);
+      writeCachedSemesters(courseId, semesters);
+      onData(semesters);
+    },
     (error) => {
       console.error('[REALTIME] Semesters listener failed:', error);
       if (onError) onError(error);
@@ -153,30 +196,135 @@ export const subscribeToDocuments = (courseId, semesterId, unitId, onData, onErr
 // Latest resources follow Studypedia's collec// Latest resources are served from the backend resource index. This keeps the
 // homepage independent of collection-group Firestore permissions and avoids a
 // collection-group read against the entire documents hierarchy.
-export const fetchLatestDocuments = async (maxItems = 10) => {
+const fetchLatestDocumentsFromFirestore = async (maxItems = 10) => {
+  if (!db) throw new Error('Firestore is not configured');
+
+  const documentsQuery = collectionGroup(db, 'documents');
+  let snapshot = null;
+
+  // During backend/API outages, use local cache only. A network collection-group
+  // query here would repeat the expensive read that may have caused Firestore
+  // RESOURCE_EXHAUSTED and amplify the outage on every homepage load.
   try {
-    const result = await fetchResourceIndexFromApi(maxItems, false);
-    if (!result?.success) {
-      return {
-        success: false,
-        error: result?.error || 'Resource index unavailable',
-        data: []
-      };
+    const cached = await getDocsFromCache(documentsQuery);
+    if (!cached.empty) snapshot = cached;
+  } catch {
+    // No local cache is available; return an empty result without network reads.
+  }
+
+  if (!snapshot) return [];
+
+  const data = snapshot.docs.map((item) => {
+    const parts = item.ref.path.split('/');
+    const raw = item.data() || {};
+    const createdAtDate = convertTimestamp(raw.createdAt);
+    return {
+      id: item.id,
+      ...raw,
+      courseId: raw.courseId || parts[1] || '',
+      semesterId: raw.semesterId || parts[3] || '',
+      unitId: raw.unitId || (parts[5] === 'courseunits' ? parts[6] : ''),
+      fullPath: item.ref.path,
+      status: raw.status || 'free',
+      createdAtDate
+    };
+  }).filter((item) => item.status !== 'deleted');
+
+  data.sort((a, b) => {
+    if (String(a.time || '').toLowerCase() === 'latest' && String(b.time || '').toLowerCase() !== 'latest') return -1;
+    if (String(a.time || '').toLowerCase() !== 'latest' && String(b.time || '').toLowerCase() === 'latest') return 1;
+    return (b.createdAtDate?.getTime?.() || 0) - (a.createdAtDate?.getTime?.() || 0);
+  });
+
+  return data.slice(0, Math.max(1, Math.min(50, Number(maxItems) || 10)));
+};
+
+const LATEST_DOCUMENTS_CACHE_KEY = 'medidocs_latest_documents_v1';
+
+const normalizeLatestDocuments = (items, maxItems) => (Array.isArray(items) ? items : [])
+  .map((item) => ({
+    ...item,
+    status: item.status || 'free',
+    createdAtDate: convertTimestamp(item.createdAt) || convertTimestamp(item.createdAtDate)
+  }))
+  .filter((item) => item.status !== 'deleted')
+  .slice(0, Math.max(1, Math.min(50, Number(maxItems) || 10)));
+
+const readCachedLatestDocuments = (maxItems) => {
+  try {
+    // This dedicated last-known-good cache survives API errors, Firestore quota
+    // exhaustion, and browser restarts. Do not expire it during an outage.
+    const stored = JSON.parse(localStorage.getItem(LATEST_DOCUMENTS_CACHE_KEY) || 'null');
+    if (Array.isArray(stored?.data) && stored.data.length > 0) {
+      return normalizeLatestDocuments(stored.data, maxItems);
     }
 
-    const data = (result.data || [])
-      .map((item) => ({
-        ...item,
-        status: item.status || 'free',
-        createdAtDate: convertTimestamp(item.createdAt)
-      }))
-      .filter((item) => item.status !== 'deleted')
-      .slice(0, Math.max(1, Math.min(50, Number(maxItems) || 10)));
-
-    return { success: true, data };
+    // Migrate previously cached full resource indexes into the dedicated cache.
+    const legacy = JSON.parse(localStorage.getItem('medidocs_resource_index_v1') || 'null');
+    if (Array.isArray(legacy?.data?.data) && legacy.data.data.length > 0) {
+      const data = normalizeLatestDocuments(legacy.data.data, 50);
+      localStorage.setItem(LATEST_DOCUMENTS_CACHE_KEY, JSON.stringify({ cachedAt: legacy.cachedAt || Date.now(), data }));
+      return normalizeLatestDocuments(data, maxItems);
+    }
   } catch (error) {
-    console.error('[REALTIME] Failed to load latest documents:', error);
-    return { success: false, error: error.message, data: [] };
+    console.info('[CACHE] Latest documents cache unavailable:', error?.message || error);
+  }
+  return [];
+};
+
+export const fetchLatestDocuments = async (maxItems = 10, forceRefresh = false) => {
+  try {
+    const result = await fetchResourceIndexFromApi(maxItems, forceRefresh);
+    if (result?.success && Array.isArray(result.data)) {
+      const data = normalizeLatestDocuments(result.data, maxItems);
+      if (data.length > 0) {
+        try {
+          // Save a durable last-known-good snapshot before returning it to the UI.
+          const previous = readCachedLatestDocuments(50);
+          const cacheData = normalizeLatestDocuments(
+            [...data, ...previous.filter((cached) => !data.some((fresh) =>
+              (fresh.fullPath && cached.fullPath && fresh.fullPath === cached.fullPath) ||
+              (fresh.id && cached.id === fresh.id && fresh.courseId === cached.courseId &&
+                fresh.semesterId === cached.semesterId && fresh.unitId === cached.unitId)
+            ))],
+            50
+          );
+          localStorage.setItem(LATEST_DOCUMENTS_CACHE_KEY, JSON.stringify({ cachedAt: Date.now(), data: cacheData }));
+        } catch (cacheError) {
+          console.info('[CACHE] Could not persist latest documents:', cacheError?.message || cacheError);
+        }
+        return { success: true, data };
+      }
+    }
+
+    // Prefer the last-known-good index over another Firestore query. During
+    // RESOURCE_EXHAUSTED incidents this avoids multiplying reads and keeps the
+    // homepage populated with documents already fetched by this browser.
+    const cachedData = readCachedLatestDocuments(maxItems);
+    if (cachedData.length > 0) return { success: true, data: cachedData, stale: true, fallback: 'local-cache' };
+
+    // Firestore's local SDK cache is the final fallback; never issue an extra
+    // network collection-group scan just because the backend index failed.
+    const fallbackData = await fetchLatestDocumentsFromFirestore(maxItems);
+    if (fallbackData.length > 0) return { success: true, data: fallbackData, fallback: true };
+
+    if (result?.success) return { success: true, data: [] };
+    return {
+      success: false,
+      error: result?.error || 'Resource index unavailable; no previously cached documents are available',
+      data: []
+    };
+  } catch (error) {
+    console.error('[REALTIME] Latest-document index failed; using cached documents:', error);
+    const cachedData = readCachedLatestDocuments(maxItems);
+    if (cachedData.length > 0) return { success: true, data: cachedData, stale: true, fallback: 'local-cache' };
+    try {
+      const fallbackData = await fetchLatestDocumentsFromFirestore(maxItems);
+      if (fallbackData.length > 0) return { success: true, data: fallbackData, fallback: true };
+    } catch (fallbackError) {
+      console.error('[REALTIME] Latest-document Firestore cache fallback failed:', fallbackError);
+    }
+    return { success: false, error: error?.message || 'Resource index unavailable', data: [] };
   }
 };
 
@@ -213,39 +361,50 @@ const getCachedCollection = async (path, forceRefresh = false) => {
 };
 
 const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) => {
+  let localStaleCache = null;
   if (!forceRefresh) {
-    if (resourceIndexCache && Date.now() - resourceIndexCacheAt < RESOURCE_INDEX_CACHE_MS) {
+    if (resourceIndexCache && Date.now() - resourceIndexCacheAt < RESOURCE_INDEX_CACHE_MS && (!resourceIndexCache.partial || maxItems <= 50)) {
       return { ...resourceIndexCache, data: resourceIndexCache.data.slice(0, maxItems) };
     }
     try {
       const stored = localStorage.getItem('medidocs_resource_index_v1');
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (parsed?.cachedAt && Date.now() - parsed.cachedAt < RESOURCE_INDEX_CACHE_MS && parsed?.data) {
-          resourceIndexCache = parsed.data;
-          resourceIndexCacheAt = parsed.cachedAt;
-          return { ...parsed.data, data: (parsed.data.data || []).slice(0, maxItems), cached: true };
+        if (parsed?.data?.success && Array.isArray(parsed.data.data) && (!parsed.data.partial || maxItems <= 50)) {
+          localStaleCache = parsed.data;
+          if (parsed.cachedAt && Date.now() - parsed.cachedAt < RESOURCE_INDEX_CACHE_MS) {
+            resourceIndexCache = parsed.data;
+            resourceIndexCacheAt = parsed.cachedAt;
+            return { ...parsed.data, data: parsed.data.data.slice(0, maxItems), cached: true };
+          }
         }
       }
     } catch (error) {
       console.info('[CACHE] Resource index local cache unavailable');
     }
   }
+  const getStaleCache = () => {
+    if (resourceIndexCache?.success && Array.isArray(resourceIndexCache.data) && (!resourceIndexCache.partial || maxItems <= 50)) {
+      return { ...resourceIndexCache, stale: true, data: resourceIndexCache.data.slice(0, maxItems) };
+    }
+    if (localStaleCache?.success && Array.isArray(localStaleCache.data) && (!localStaleCache.partial || maxItems <= 50)) {
+      resourceIndexCache = localStaleCache;
+      return { ...localStaleCache, stale: true, cached: true, data: localStaleCache.data.slice(0, maxItems) };
+    }
+    return null;
+  };
   if (!forceRefresh && resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
-    return resourceIndexCache
-      ? { ...resourceIndexCache, stale: true, data: resourceIndexCache.data.slice(0, maxItems) }
-      : { success: false, quotaExceeded: true, error: resourceIndexFailureError || 'Resource index temporarily unavailable', data: [], courseCounts: [], totalDocuments: 0 };
+    return getStaleCache() || { success: false, quotaExceeded: true, error: resourceIndexFailureError || 'Resource index temporarily unavailable', data: [], courseCounts: [], totalDocuments: 0 };
   }
   try {
-    const response = await fetch(`/api/resources/index?limit=${Math.max(1, Math.min(10000, Number(maxItems) || 50))}`);
+    const response = await fetch(`/api/resources/index?limit=${Math.max(1, Math.min(10000, Number(maxItems) || 50))}${forceRefresh ? '&refresh=1' : ''}`, { cache: forceRefresh ? 'no-store' : 'default' });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.success) {
       const error = new Error(result.error || `Resource index request failed: ${response.status}`);
       if (response.status === 429 || response.status === 503 || result.quotaExceeded) {
         resourceIndexFailureAt = Date.now();
         resourceIndexFailureError = result.error || 'Firestore quota temporarily exceeded';
-        if (resourceIndexCache) return { ...resourceIndexCache, stale: true, data: resourceIndexCache.data.slice(0, maxItems) };
-        return { success: false, quotaExceeded: true, error: resourceIndexFailureError, data: [], courseCounts: [], totalDocuments: 0 };
+        return getStaleCache() || { success: false, quotaExceeded: true, error: resourceIndexFailureError, data: [], courseCounts: [], totalDocuments: 0 };
       }
       throw error;
     }
@@ -254,23 +413,18 @@ const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) =>
     resourceIndexCache = result;
     resourceIndexCacheAt = Date.now();
     try {
-      localStorage.setItem('medidocs_resource_index_v1', JSON.stringify({
-        cachedAt: resourceIndexCacheAt,
-        data: result
-      }));
+      localStorage.setItem('medidocs_resource_index_v1', JSON.stringify({ cachedAt: resourceIndexCacheAt, data: result }));
     } catch (error) {
       console.info('[CACHE] Resource index too large for local storage');
     }
     return { ...result, data: (result.data || []).slice(0, maxItems) };
   } catch (error) {
     console.warn('[RESOURCES] Server index unavailable:', error.message);
-    return resourceIndexCache
-      ? { ...resourceIndexCache, stale: true, data: resourceIndexCache.data.slice(0, maxItems) }
-      : { success: false, error: error.message, data: [], courseCounts: [], totalDocuments: 0 };
+    return getStaleCache() || { success: false, error: error.message, data: [], courseCounts: [], totalDocuments: 0 };
   }
 };
 
-const RESOURCE_COUNT_CACHE_KEY = 'medidocs_resource_count_v1';
+const RESOURCE_COUNT_CACHE_KEY = 'medidocs_resource_count_v2';
 const RESOURCE_COUNT_CACHE_MS = 30 * 60 * 1000;
 
 export const fetchTotalResourceCount = async (forceRefresh = false) => {
@@ -283,26 +437,66 @@ export const fetchTotalResourceCount = async (forceRefresh = false) => {
     } catch {}
   }
   try {
-    const response = await fetch('/api/resources/count');
+    const response = await fetch('/api/resources/count', {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: forceRefresh ? 'no-store' : 'default'
+    });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.success) {
-      return { success: false, totalDocuments: 0, quotaExceeded: Boolean(result.quotaExceeded), error: result.error || 'Resource count unavailable' };
+    if (response.ok && result.success && Number.isFinite(Number(result.totalDocuments))) {
+      const totalDocuments = Number(result.totalDocuments) || 0;
+      try {
+        localStorage.setItem(RESOURCE_COUNT_CACHE_KEY, JSON.stringify({ cachedAt: Date.now(), totalDocuments }));
+      } catch {}
+      return { success: true, totalDocuments };
     }
-    const totalDocuments = Number(result.totalDocuments) || 0;
+
+    // The aggregate count query can be rejected when the Firestore quota is
+    // exhausted. Fall back to the resource index, which may already be cached
+    // by the server or browser, rather than leaving the homepage card blank.
     try {
-      localStorage.setItem(RESOURCE_COUNT_CACHE_KEY, JSON.stringify({ cachedAt: Date.now(), totalDocuments }));
+      const indexResult = await fetchResourceIndexFromApi(1, forceRefresh);
+      if (indexResult?.success && !indexResult.partial && Number.isFinite(Number(indexResult.totalDocuments))) {
+        const totalDocuments = Number(indexResult.totalDocuments) || 0;
+        try {
+          localStorage.setItem(RESOURCE_COUNT_CACHE_KEY, JSON.stringify({ cachedAt: Date.now(), totalDocuments }));
+        } catch {}
+        return { success: true, totalDocuments, fallback: 'resource-index' };
+      }
     } catch {}
-    return { success: true, totalDocuments };
+
+    try {
+      const indexCache = JSON.parse(localStorage.getItem('medidocs_resource_index_v1') || 'null');
+      const totalDocuments = Number(indexCache?.data?.totalDocuments);
+      if (indexCache?.data?.success && !indexCache.data.partial && Number.isFinite(totalDocuments) && totalDocuments >= 0) {
+        return { success: true, totalDocuments, cached: true, fallback: 'local-resource-index' };
+      }
+    } catch {}
+
+    return { success: false, totalDocuments: 0, quotaExceeded: Boolean(result.quotaExceeded), error: result.error || 'Resource count unavailable' };
   } catch (error) {
+    // Network failures use the same index fallback as quota failures.
+    try {
+      const indexResult = await fetchResourceIndexFromApi(1, forceRefresh);
+      if (indexResult?.success && !indexResult.partial && Number.isFinite(Number(indexResult.totalDocuments))) {
+        return { success: true, totalDocuments: Number(indexResult.totalDocuments) || 0, fallback: 'resource-index' };
+      }
+    } catch {}
+    try {
+      const indexCache = JSON.parse(localStorage.getItem('medidocs_resource_index_v1') || 'null');
+      const totalDocuments = Number(indexCache?.data?.totalDocuments);
+      if (indexCache?.data?.success && !indexCache.data.partial && Number.isFinite(totalDocuments) && totalDocuments >= 0) {
+        return { success: true, totalDocuments, cached: true, fallback: 'local-resource-index' };
+      }
+    } catch {}
     return { success: false, totalDocuments: 0, error: error?.message || 'Resource count unavailable' };
   }
 };
 
-const USER_COUNT_CACHE_KEY = 'medidocs_user_count_v1';
+const USER_COUNT_CACHE_KEY = 'medidocs_user_count_v2';
 const USER_COUNT_CACHE_MS = 30 * 60 * 1000;
 
 export const fetchTotalUsersCount = async (forceRefresh = false) => {
-  if (!db) return { success: false, totalUsers: 0, error: 'Firestore is not configured' };
   if (!forceRefresh) {
     try {
       const stored = JSON.parse(localStorage.getItem(USER_COUNT_CACHE_KEY) || 'null');
@@ -311,16 +505,40 @@ export const fetchTotalUsersCount = async (forceRefresh = false) => {
       }
     } catch {}
   }
+
+  // User profiles are private. Fetch only the aggregate count from the server
+  // rather than issuing a client-side Firestore aggregation over /users.
   try {
-    const { collection, count, getCountFromServer } = await import('firebase/firestore');
-    const snapshot = await getCountFromServer(collection(db, 'users'));
-    const totalUsers = snapshot.data().count;
+    const response = await fetch('/api/users/count', {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: forceRefresh ? 'no-store' : 'default'
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) {
+      return {
+        success: false,
+        totalUsers: 0,
+        error: result.error || 'User count unavailable'
+      };
+    }
+
+    const totalUsers = Number(result.totalUsers) || 0;
     try {
-      localStorage.setItem(USER_COUNT_CACHE_KEY, JSON.stringify({ cachedAt: Date.now(), totalUsers }));
+      localStorage.setItem(USER_COUNT_CACHE_KEY, JSON.stringify({
+        cachedAt: Date.now(),
+        totalUsers
+      }));
     } catch {}
     return { success: true, totalUsers };
   } catch (error) {
-    return { success: false, totalUsers: 0, error: error?.message || 'User count unavailable' };
+    // Never fail on quota - return last cached value instead of 0
+    let lastCached = 0;
+    try {
+      const stored = JSON.parse(localStorage.getItem(USER_COUNT_CACHE_KEY) || 'null');
+      if (stored?.cachedAt) lastCached = Number(stored.totalUsers) || 0;
+    } catch {}
+    return { success: true, totalUsers: lastCached, cached: true, warning: error?.message || 'User count unavailable' };
   }
 };
 
@@ -580,20 +798,111 @@ export const approveUserSubscription = async (userId, plan, expiryDate) => {
   }
 };
 
-// Upload thumbnail to Firebase Storage
+// Upload thumbnail to Cloudinary (free tier, no Blaze plan required)
 export const uploadThumbnail = async (file, path = 'thumbnails') => {
   try {
-    const { ref, uploadBytes, getDownloadURL } = await import('firebase/storage');
-    const { storage } = await import('../firebase');
-    
-    const fileName = `${path}/${Date.now()}_${file.name}`;
-    const storageRef = ref(storage, fileName);
-    await uploadBytes(storageRef, file);
-    const downloadURL = await getDownloadURL(storageRef);
-    return { success: true, url: downloadURL };
+    const cloudName = process.env.REACT_APP_CLOUDINARY_CLOUD_NAME;
+    const uploadPreset = process.env.REACT_APP_CLOUDINARY_UPLOAD_PRESET;
+    if (!cloudName || !uploadPreset) {
+      return { success: false, error: 'Cloudinary is not configured (missing CLOUDINARY_CLOUD_NAME or UPLOAD_PRESET)' };
+    }
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('upload_preset', uploadPreset);
+    formData.append('folder', path);
+
+    const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
+      method: 'POST',
+      body: formData,
+    });
+
+    const responseText = await response.text();
+    let data = {};
+    try {
+      data = responseText ? JSON.parse(responseText) : {};
+    } catch {
+      return { success: false, error: 'Cloudinary returned an unexpected response' };
+    }
+
+    if (!response.ok || !data.secure_url) {
+      return { success: false, error: data.error?.message || `Cloudinary upload failed (HTTP ${response.status})` };
+    }
+
+    return { success: true, url: data.secure_url };
   } catch (error) {
-    console.error('Error uploading thumbnail:', error);
-    return { success: false, error: error.message };
+    console.error('Error uploading thumbnail to Cloudinary:', error);
+    return { success: false, error: error?.message || 'unknown error' };
+  }
+};
+
+// Generate and save a thumbnail for a document on first view.
+// Thumbnail bytes are uploaded to Cloudinary; the server persists the URL with
+// Firebase Admin because client Firestore rules correctly reserve resource writes for admins.
+export const generateAndSaveDocumentThumbnail = async (doc) => {
+  let temporaryObjectUrl = null;
+  try {
+    if (!doc || doc.thumbnailUrl) return { success: false, skipped: true, reason: 'already has thumbnail' };
+    if (!doc.fileUrl) return { success: false, error: 'no file URL' };
+
+    const { generateThumbnail, generateTextThumbnail } = await import('../utils/thumbnailGenerator');
+
+    let thumbResult;
+    if (doc.documentFile) {
+      thumbResult = await generateThumbnail(doc.documentFile, {
+        title: doc.title || 'Document',
+        courseId: doc.courseId,
+      });
+    } else {
+      // Existing remote files have no browser File object, so create a branded document card.
+      let ext = '';
+      try {
+        ext = new URL(doc.fileUrl, window.location.origin).pathname.split('.').pop().toLowerCase();
+      } catch {
+        ext = String(doc.fileType || '').toLowerCase();
+      }
+      const fileTypeLabel = ext === 'pdf' ? 'pdf' : ext === 'doc' || ext === 'docx' ? 'doc' : ext || 'doc';
+      thumbResult = await generateTextThumbnail({
+        title: doc.title || 'Document',
+        courseId: doc.courseId,
+        fileType: fileTypeLabel,
+      });
+    }
+
+    if (!thumbResult?.success || !thumbResult.file) {
+      return { success: false, error: thumbResult?.error || 'thumbnail generation failed' };
+    }
+    temporaryObjectUrl = thumbResult.url || null;
+
+    const uploadResult = await uploadThumbnail(thumbResult.file);
+    if (!uploadResult.success || !uploadResult.url) {
+      return { success: false, error: uploadResult.error || 'thumbnail upload failed' };
+    }
+
+    const docRefPath = doc.fullPath ||
+      `RESOURCES_STUDYPEDIA/${doc.courseId}/semesters/${doc.semesterId}/courseunits/${doc.unitId}/documents/${doc.id}`;
+    if (!docRefPath) {
+      return { success: false, error: 'Document is missing its Firestore path metadata' };
+    }
+
+    const response = await fetch('/api/resources/thumbnail', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ documentPath: docRefPath, thumbnailUrl: uploadResult.url }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success || !result.thumbnailUrl) {
+      return { success: false, error: result.error || `Failed to save thumbnail metadata (HTTP ${response.status})` };
+    }
+
+    return { success: true, thumbnailUrl: result.thumbnailUrl, skipped: Boolean(result.skipped) };
+  } catch (error) {
+    console.error('[THUMBNAIL] generateAndSaveDocumentThumbnail failed:', error?.message || error);
+    return { success: false, error: error?.message || 'unknown error' };
+  } finally {
+    if (temporaryObjectUrl && temporaryObjectUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(temporaryObjectUrl);
+    }
   }
 };
 
