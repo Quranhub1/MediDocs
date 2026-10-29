@@ -1,0 +1,1411 @@
+
+=== DMHN — Diploma in Mental Health Nursing (6 semesters) ===
+
+  Semester 1: 5 units
+    • DMHN-S1-U1 — Introduction to Mental Health Nursing
+    • DMHN-S1-U2 — Psychiatric Nursing Basics
+    • DMHN-S1-U3 — Mental Health Assessment
+    • DMHN-S1-U4 — Therapeutic Communication
+    • DMHN-S1-U5 — Psychiatric Disorders I
+
+  Semester 2: 5 units
+    • DMHN-S2-U1 — Psychiatric Disorders II
+    • DMHN-S2-U2 — Substance Abuse Nursing
+    • DMHN-S2-U3 — Child & Adolescent Mental Health
+    • DMHN-S2-U4 — Geriatric Mental Health
+    • DMHN-S2-U5 — Clinical Practicum I
+
+  Semester 3: 5 units
+    • DMHN-S3-U1 — Community Mental Health Nursing
+    • DMHN-S3-U2 — Psychopharmacology
+    • DMHN-S3-U3 — Psychotherapy Basics
+    • DMHN-S3-U4 — Community Outreach
+    • DMHN-S3-U5 — Clinical Practicum II
+
+  Semester 4: 5 units
+    • DMHN-S4-U1 — Advanced Psychiatric Nursing
+    • DMHN-S4-U2 — Rehabilitation Nursing
+    • DMHN-S4-U3 — Forensic Psychiatry
+    • DMHN-S4-U4 — Family Therapy
+    • DMHN-S4-U5 — Clinical Practicum III
+
+  Semester 5: 5 units
+    • DMHN-S5-U1 — Advanced Psychiatric Care
+    • DMHN-S5-U2 — Community Mental Health Outreach
+    • DMHN-S5-U3 — Mental Health Policy
+    • DMHN-S5-U4 — Clinical Practicum IV
+    • DMHN-S5-U5 — Clinical Practicum III
+
+  Semester 6: 5 units
+    • DMHN-S6-U1 — Mental Health Nursing Leadership
+    • DMHN-S6-U2 — Research in Mental Health Nursing
+    • DMHN-S6-U3 — Final Mental Health Practicum
+    • DMHN-S6-U4 — Comprehensive Psychiatric Review
+    • DMHN-S6-U5 — Final Psychiatric Nursing Assessment
+
+=== DN — Diploma in Nursing (6 semesters) ===
+
+  Semester 1: 5 units
+    • DN-S1-U1 — Fundamentals of Nursing I
+    • DN-S1-U2 — Anatomy & Physiology I
+    • DN-S1-U3 — Microbiology I
+    • DN-S1-U4 — English for Nurses
+    • DN-S1-U5 — Professional Ethics I
+
+  Semester 2: 5 units
+    • DN-S2-U1 — Fundamentals of Nursing II
+    • DN-S2-U2 — Anatomy & Physiology II
+    • DN-S2-U3 — Microbiology II
+    • DN-S2-U4 — Medical Surgical Nursing I
+    • DN-S2-U5 — Professional Ethics II
+
+  Semester 3: 5 units
+    • DN-S3-U1 — Medical Surgical Nursing II
+    • DN-S3-U2 — Maternal Health Nursing
+    • DN-S3-U3 — Child Health Nursing
+    • DN-S3-U4 — Mental Health Nursing
+    • DN-S3-U5 — Clinical Practicum I
+
+  Semester 4: 5 units
+    • DN-S4-U1 — Community Health Nursing I
+    • DN-S4-U2 — Emergency Nursing
+    • DN-S4-U3 — Geriatric Nursing
+    • DN-S4-U4 — Nursing Leadership
+    • DN-S4-U5 — Clinical Practicum II
+
+  Semester 5: 5 units
+    • DN-S5-U1 — Community Health Nursing II
+    • DN-S5-U2 — Reproductive Health
+    • DN-S5-U3 — Palliative Care
+    • DN-S5-U4 — Health Education
+    • DN-S5-U5 — Clinical Practicum III
+
+  Semester 6: 5 units
+    • DN-S6-U1 — Nursing Administration
+    • DN-S6-U2 — Research Methods in Nursing
+    • DN-S6-U3 — Final Clinical Practicum
+    • DN-S6-U4 — Comprehensive Nursing Review
+    • DN-S6-U5 — Final Nursing Assessment
+
+=== DM — Diploma in Midwifery (6 semesters) ===
+
+  Semester 1: 5 units
+    • DM-S1-U1 — Fundamentals of Midwifery
+    • DM-S1-U2 — Reproductive Anatomy & Physiology
+    • DM-S1-U3 — Embryology
+    • DM-S1-U4 — Basic Nursing Skills
+    • DM-S1-U5 — Professional Ethics
+
+  Semester 2: 5 units
+    • DM-S2-U1 — Antenatal Care I
+    • CM-S2-U2 — Intrapartum Care I
+    • CM-S2-U3 — Postnatal Care I
+    • CM-S2-U4 — Newborn Care I
+    • CM-S2-U5 — Family Planning Basics
+
+  Semester 3: 5 units
+    • CM-S3-U1 — High-Risk Pregnancy
+    • CM-S3-U2 — Intrapartum Care II
+    • CM-S3-U3 — Postnatal Care II
+    • CM-S3-U4 — Newborn Care II
+    • CM-S3-U5 — Clinical Practicum I
+
+  Semester 4: 5 units
+    • CM-S4-U1 — Family Planning
+    • CM-S4-U2 — Sexual & Reproductive Health
+    • CM-S4-U3 — Midwifery Emergencies
+    • CM-S4-U4 — Community Midwifery
+    • CM-S4-U5 — Clinical Practicum II
+
+  Semester 5: 5 units
+    • CM-S5-U1 — Advanced Midwifery
+    • CM-S5-U2 — Gynaecological Nursing
+    • CM-S5-U3 — Infection Control in Midwifery
+    • CM-S5-U4 — Health Education in Midwifery
+    • CM-S5-U5 — Clinical Practicum III
+
+  Semester 6: 5 units
+    • CM-S6-U1 — Midwifery Administration
+    • CM-S6-U2 — Research Methods in Midwifery
+    • CM-S6-U3 — Final Midwifery Practicum
+    • CM-S6-U4 — Comprehensive Midwifery Review
+    • CM-S6-U5 — Final Midwifery Assessment
+
+=== DCCN — Diploma in Critical Care Nursing (6 semesters) ===
+
+  Semester 1: 5 units
+    • DCCN-S1-U1 — Introduction to Critical Care Nursing
+    • DCCN-S1-U2 — Critical Care Anatomy & Physiology
+    • DCCN-S1-U3 — Critical Care Equipment
+    • DCCN-S1-U4 — Patient Assessment
+    • DCCN-S1-U5 — Professional Ethics
+
+  Semester 2: 5 units
+    • DCCN-S2-U1 — Cardiac Emergencies
+    • DCCN-S2-U2 — Respiratory Emergencies
+    • DCCN-S2-U3 — Neurological Emergencies
+    • DCCN-S2-U4 — Trauma Care
+    • DCCN-S2-U5 — Clinical Practicum I
+
+  Semester 3: 5 units
+    • DCCN-S3-U1 — Ventilator Management
+    • DCCN-S3-U2 — Hemodynamic Monitoring
+    • DCCN-S3-U3 — Shock Management
+    • DCCN-S3-U4 — Sedation & Analgesia
+    • DCCN-S3-U5 — Clinical Practicum II
+
+  Semester 4: 5 units
+    • DCCN-S4-U1 — Advanced Cardiac Life Support
+    • DCCN-S4-U2 — Pediatric Critical Care
+    • DCCN-S4-U3 — Neonatal Emergencies
+    • DCCN-S4-U4 — Infection Control in ICU
+    • DCCN-S4-U5 — Clinical Practicum III
+
+  Semester 5: 5 units
+    • DCCN-S5-U1 — Advanced Cardiac Monitoring
+    • DCCN-S5-U2 — Mechanical Ventilation Advanced
+    • DCCN-S5-U3 — CRRT Principles
+    • DCCN-S5-U4 — ECMO Basics
+    • DCCN-S5-U5 — Clinical Practicum IV
+
+  Semester 6: 5 units
+    • DCCN-S6-U1 — Critical Care Leadership
+    • DCCN-S6-U2 — Research in Critical Care
+    • DCCN-S6-U3 — Final Critical Care Practicum
+    • DCCN-S6-U4 — Comprehensive Critical Care Review
+    • DCCN-S6-U5 — Final Critical Care Assessment
+
+=== DCM — Diploma in Clinical Medicine and Community Health (6 semesters) ===
+
+  Semester 1: 5 units
+    • DCM-S1-U1 — Human Anatomy I
+    • DCM-S1-U2 — Human Physiology I
+    • DCM-S1-U3 — Medical Terminology
+    • DCM-S1-U4 — First Aid & Emergency Care
+    • DCM-S1-U5 — Introduction to Clinical Medicine
+
+  Semester 2: 5 units
+    • DCM-S2-U1 — Human Anatomy II
+    • DCM-S2-U2 — Human Physiology II
+    • DCM-S2-U3 — Biochemistry I
+    • DCM-S2-U4 — Medical Sociology
+    • DCM-S2-U5 — Introduction to Public Health
+
+  Semester 3: 5 units
+    • DCM-S3-U1 — Pathology I
+    • DCM-S3-U2 — Pharmacology I
+    • DCM-S3-U3 — Microbiology I
+    • DCM-S3-U4 — Community Health I
+    • DCM-S3-U5 — Clinical Practice I
+
+  Semester 4: 5 units
+    • DCM-S4-U1 — Pathology II
+    • DCM-S4-U2 — Pharmacology II
+    • DCM-S4-U3 — Microbiology II
+    • DCM-S4-U4 — Community Health II
+    • DCM-S4-U5 — Clinical Practice II
+
+  Semester 5: 5 units
+    • DCM-S5-U1 — Internal Medicine
+    • DCM-S5-U2 — Surgery I
+    • DCM-S5-U3 — Obstetrics & Gynaecology
+    • DCM-S5-U4 — Paediatrics
+    • DCM-S5-U5 — Clinical Rotation I
+
+  Semester 6: 5 units
+    • DCM-S6-U1 — Surgery II
+    • DCM-S6-U2 — Psychiatry
+    • DCM-S6-U3 — Dermatology
+    • DCM-S6-U4 — Clinical Rotation II
+    • DCM-S6-U5 — Final Clinical Assessment
+
+=== DCO — Diploma in Clinical Ophthalmology (6 semesters) ===
+
+  Semester 1: 5 units
+    • DCO-S1-U1 — Introduction to Clinical Ophthalmology
+    • DCO-S1-U2 — Ocular Anatomy & Physiology
+    • DCO-S1-U3 — Visual Acuity Testing
+    • DCO-S1-U4 — Ophthalmic Instruments I
+    • DCO-S1-U5 — Basic Refraction
+
+  Semester 2: 5 units
+    • DCO-S2-U1 — Refraction II
+    • DCO-S2-U2 — Cataract Management
+    • DCO-S2-U3 — Glaucoma Management
+    • DCO-S2-U4 — Retinal Diseases
+    • DCO-S2-U5 — Clinical Practicum I
+
+  Semester 3: 5 units
+    • DCO-S3-U1 — Pediatric Ophthalmology
+    • DCO-S3-U2 — Ocular Trauma
+    • DCO-S3-U3 — Corneal Diseases
+    • DCO-S3-U4 — Ophthalmic Pharmacology
+    • DCO-S3-U5 — Clinical Practicum II
+
+  Semester 4: 5 units
+    • DCO-S4-U1 — Advanced Cataract Surgery Assistance
+    • DCO-S4-U2 — Advanced Glaucoma Management
+    • DCO-S4-U3 — Advanced Retinal Diseases
+    • DCO-S4-U4 — Community Eye Health
+    • DCO-S4-U5 — Clinical Practicum III
+
+  Semester 5: 5 units
+    • DCO-S5-U1 — Ocular Oncology
+    • DCO-S5-U2 — Uveitis Management
+    • DCO-S5-U3 — Orbital Diseases
+    • DCO-S5-U4 — Clinical Practicum IV
+    • DCO-S5-U5 — Advanced Clinical Skills
+
+  Semester 6: 5 units
+    • DCO-S6-U1 — Ophthalmology Leadership
+    • DCO-S6-U2 — Research in Ophthalmology
+    • DCO-S6-U3 — Final Ophthalmology Practicum
+    • DCO-S6-U4 — Comprehensive Ophthalmology Review
+    • DCO-S6-U5 — Final Ophthalmology Assessment
+
+=== DCP — Diploma in Clinical Psychiatry (6 semesters) ===
+
+  Semester 1: 5 units
+    • DCP-S1-U1 — Introduction to Clinical Psychiatry
+    • DCP-S1-U2 — Psychiatric Anatomy & Physiology
+    • DCP-S1-U3 — Psychiatric Assessment
+    • DCP-S1-U4 — Therapeutic Communication
+    • DCP-S1-U5 — Common Psychiatric Disorders I
+
+  Semester 2: 5 units
+    • DCP-S2-U1 — Common Psychiatric Disorders II
+    • DCP-S2-U2 — Psychopharmacology I
+    • DCP-S2-U3 — Child & Adolescent Psychiatry
+    • DCP-S2-U4 — Geriatric Psychiatry
+    • DCP-S2-U5 — Crisis Intervention
+
+  Semester 3: 5 units
+    • DCP-S3-U1 — Community Psychiatry Nursing
+    • DCP-S3-U2 — Advanced Psychopharmacology
+    • DCP-S3-U3 — Psychotherapy Basics
+    • DCP-S3-U4 — Community Outreach
+    • DCP-S3-U5 — Clinical Practicum II
+
+  Semester 4: 5 units
+    • DCP-S4-U1 — Advanced Psychiatric Nursing
+    • DCP-S4-U2 — Rehabilitation Nursing
+    • DCP-S4-U3 — Forensic Psychiatry
+    • DCP-S4-U4 — Community Mental Health
+    • DCP-S4-U5 — Clinical Practicum III
+
+  Semester 5: 5 units
+    • DCP-S5-U1 — Addiction Psychiatry
+    • DCP-S5-U2 — Eating Disorders
+    • DCP-S5-U3 — Personality Disorders
+    • DCP-S5-U4 — Trauma-Informed Care
+    • DCP-S5-U5 — Clinical Practicum V
+
+  Semester 6: 5 units
+    • DCP-S6-U1 — Psychiatric Nursing Leadership
+    • DCP-S6-U2 — Research in Psychiatric Nursing
+    • DCP-S6-U3 — Final Psychiatry Practicum
+    • DCP-S6-U4 — Comprehensive Psychiatric Review
+    • DCP-S6-U5 — Final Psychiatry Assessment
+
+=== DDT — Diploma in Dental Technology (6 semesters) ===
+
+  Semester 1: 5 units
+    • DDT-S1-U1 — Introduction to Dental Technology
+    • DDT-S1-U2 — Dental Anatomy & Physiology
+    • DDT-S1-U3 — Dental Materials I
+    • DDT-S1-U4 — Laboratory Safety
+    • DDT-S1-U5 — Basic Laboratory Techniques
+
+  Semester 2: 5 units
+    • DDT-S2-U1 — Complete Denture Construction I
+    • DDT-S2-U2 — Partial Denture Construction I
+    • DDT-S2-U3 — Dental Materials II
+    • DDT-S2-U4 — Orthodontic Appliances I
+    • DDT-S2-U5 — Clinical Practicum I
+
+  Semester 3: 5 units
+    • DDT-S3-U1 — Complete Denture Construction II
+    • DDT-S3-U2 — Partial Denture Construction II
+    • DDT-S3-U3 — Orthodontic Appliances II
+    • DDT-S3-U4 — Crown & Bridge Work I
+    • DDT-S3-U5 — Clinical Practicum II
+
+  Semester 4: 5 units
+    • DDT-S4-U1 — Complete Denture Construction III
+    • DDT-S4-U2 — Partial Denture Construction III
+    • DDT-S4-U3 — Crown & Bridge Work II
+    • DDT-S4-U4 — Implant Prosthodontics
+    • DDT-S4-U5 — Clinical Practicum III
+
+  Semester 5: 5 units
+    • DDT-S5-U1 — Advanced Complete Dentures
+    • DDT-S5-U2 — Advanced Partial Dentures
+    • DDT-S5-U3 — Advanced Crown & Bridge
+    • DDT-S5-U4 — Maxillofacial Prosthetics
+    • DDT-S5-U5 — Clinical Practicum IV
+
+  Semester 6: 5 units
+    • DDT-S6-U1 — Dental Laboratory Management
+    • DDT-S6-U2 — Research in Dental Technology
+    • DDT-S6-U3 — Final Dental Lab Practicum
+    • DDT-S6-U4 — Comprehensive Dental Lab Review
+    • DDT-S6-U5 — Final Dental Lab Assessment
+
+=== ORD — Diploma in Ear, Nose, Throat, Head & Neck Surgery (6 semesters) ===
+
+  Semester 1: 5 units
+    • ORD-S1-U1 — Introduction to ENT Nursing
+    • ORD-S1-U2 — ENT Anatomy & Physiology
+    • ORD-S1-U3 — ENT Assessment
+    • ORD-S1-U4 — ENT Instruments
+    • ORD-S1-U5 — Patient Positioning in ENT
+
+  Semester 2: 5 units
+    • ORD-S2-U1 — Ear Disorders
+    • ORD-S2-U2 — Nasal Disorders
+    • ORD-S2-U3 — Throat Disorders
+    • ORD-S2-U4 — ENT Medications
+    • ORD-S2-U5 — Clinical Practicum I
+
+  Semester 3: 5 units
+    • ORD-S3-U1 — ENT Surgical Assistance
+    • ORD-S3-U2 — Hearing Tests
+    • DOR-S3-U3 — Balance Disorders
+    • ORD-S3-U4 — Speech & Language Disorders
+    • ORD-S3-U5 — Clinical Practicum II
+
+  Semester 4: 5 units
+    • ORD-S4-U1 — Advanced ENT Nursing
+    • ORD-S4-U2 — ENT Emergencies
+    • ORD-S4-U3 — ENT Equipment Maintenance
+    • ORD-S4-U4 — Final Practicum
+    • ORD-S4-U5 — Final Assessment
+
+  Semester 5: 5 units
+    • ORD-S5-U1 — Advanced Ear Surgery Assistance
+    • ORD-S5-U2 — Advanced Nose Surgery Assistance
+    • ORD-S5-U3 — Advanced Throat Surgery Assistance
+    • ORD-S5-U4 — Clinical Practicum III
+    • ORD-S5-U5 — Advanced Clinical Skills
+
+  Semester 6: 5 units
+    • ORD-S6-U1 — ENT Nursing Leadership
+    • ORD-S6-U2 — Research in ENT Nursing
+    • ORD-S6-U3 — Final ENT Practicum
+    • ORD-S6-U4 — Comprehensive ENT Review
+    • ORD-S6-U5 — Final ENT Assessment
+
+=== MLT — Diploma in Medical Laboratory Technology (6 semesters) ===
+
+  Semester 1: 5 units
+    • MLT-S1-U1 — Basic Laboratory Techniques
+    • MLT-S1-U2 — Clinical Chemistry I
+    • MLT-S1-U3 — Haematology I
+    • MLT-S1-U4 — Medical Microbiology I
+    • MLT-S1-U5 — Laboratory Safety
+
+  Semester 2: 5 units
+    • MLT-S2-U1 — Clinical Chemistry II
+    • MLT-S2-U2 — Haematology II
+    • MLT-S2-U3 — Medical Microbiology II
+    • MLT-S2-U4 — Parasitology I
+    • MLT-S2-U5 — Serology I
+
+  Semester 3: 5 units
+    • MLT-S3-U1 — Clinical Chemistry III
+    • MLT-S3-U2 — Haematology III
+    • MLT-S3-U3 — Medical Microbiology III
+    • MLT-S3-U4 — Parasitology II
+    • MLT-S3-U5 — Serology II
+
+  Semester 4: 5 units
+    • MLT-S4-U1 — Histopathology I
+    • MLT-S4-U2 — Cytology I
+    • MLT-S4-U3 — Immunology I
+    • MLT-S4-U4 — Blood Transfusion I
+    • MLT-S4-U5 — Quality Control I
+
+  Semester 5: 5 units
+    • MLT-S5-U1 — Histopathology II
+    • MLT-S5-U2 — Cytology II
+    • MLT-S5-U3 — Immunology II
+    • MLT-S5-U4 — Blood Transfusion II
+    • MLT-S5-U5 — Quality Control II
+
+  Semester 6: 5 units
+    • MLT-S6-U1 — Molecular Diagnostics
+    • MLT-S6-U2 — Advanced Microbiology
+    • MLT-S6-U3 — Advanced Haematology
+    • MLT-S6-U4 — Laboratory Management
+    • MLT-S6-U5 — Final Lab Practicum
+
+=== DMR — Diploma in Medical Radiography (6 semesters) ===
+
+  Semester 1: 5 units
+    • DMR-S1-U1 — Introduction to Medical Radiography
+    • DMR-S1-U2 — Radiation Physics
+    • DMR-S1-U3 — Radiation Protection
+    • DMR-S1-U4 — Radiographic Equipment I
+    • DMR-S1-U5 — Patient Positioning I
+
+  Semester 2: 5 units
+    • DMR-S2-U1 — Radiographic Positioning II
+    • DMR-S2-U2 — Image Processing
+    • DMR-S2-U3 — Radiation Biology
+    • DMR-S2-U4 — Contrast Media
+    • DMR-S2-U5 — Clinical Practicum I
+
+  Semester 3: 5 units
+    • DMR-S3-U1 — Special Radiographic Procedures
+    • DMR-S3-U2 — CT Basics
+    • DMR-S3-U3 — MRI Basics
+    • DMR-S3-U4 — Ultrasound Basics
+    • DMR-S3-U5 — Clinical Practicum II
+
+  Semester 4: 5 units
+    • DMR-S4-U1 — Advanced Radiographic Techniques
+    • DMR-S4-U2 — Quality Assurance in Radiography
+    • DMR-S4-U3 — Radiation Safety Officer Training
+    • DMR-S4-U4 — Final Practicum
+    • DMR-S4-U5 — Final Assessment
+
+  Semester 5: 5 units
+    • DMR-S5-U1 — Advanced CT
+    • DMR-S5-U2 — Advanced MRI
+    • DMR-S5-U3 — Advanced Ultrasound
+    • DMR-S5-U4 — Clinical Practicum III
+    • DMR-S5-U5 — Advanced Clinical Skills
+
+  Semester 6: 5 units
+    • DMR-S6-U1 — Radiography Leadership
+    • DMR-S6-U2 — Research in Radiography
+    • DMR-S6-U3 — Final Radiography Practicum
+    • DMR-S6-U4 — Comprehensive Radiography Review
+    • DMR-S6-U5 — Final Radiography Assessment
+
+=== DEC — Diploma in Emergency Care (6 semesters) ===
+
+  Semester 1: 5 units
+    • DEC-S1-U1 — Introduction to Emergency Care
+    • DEC-S1-U2 — Basic Life Support
+    • DEC-S1-U3 — Trauma Assessment
+    • DEC-S1-U4 — Airway Management
+    • DEC-S1-U5 — CPR & Resuscitation
+
+  Semester 2: 5 units
+    • DEC-S2-U1 — Trauma Management
+    • DEC-S2-U2 — Medical Emergencies
+    • DEC-S2-U3 — Paediatric Emergencies
+    • DEC-S2-U4 — Obstetric Emergencies
+    • DEC-S2-U5 — Ambulance Operations
+
+  Semester 3: 5 units
+    • DEC-S3-U1 — Disaster Management
+    • DEC-S3-U2 — Mass Casualty Incidents
+    • DEC-S3-U3 — Pre-hospital Care
+    • DEC-S3-U4 — Clinical Practicum I
+    • DEC-S3-U5 — Emergency Department Rotation
+
+  Semester 4: 5 units
+    • DEC-S4-U1 — Advanced Life Support
+    • DEC-S4-U2 — Critical Care Transport
+    • DEC-S4-U3 — Disaster Response
+    • DEC-S4-U4 — Final Practicum
+    • DEC-S4-U5 — Final Assessment
+
+  Semester 5: 5 units
+    • DEC-S5-U1 — Advanced Trauma Care
+    • DEC-S5-U2 — Advanced Cardiac Life Support
+    • DEC-S5-U3 — Advanced Pediatric Emergency Care
+    • DEC-S5-U4 — Clinical Practicum III
+    • DEC-S5-U5 — Advanced Clinical Skills
+
+  Semester 6: 5 units
+    • DEC-S6-U1 — Emergency Care Leadership
+    • DEC-S6-U2 — Research in Emergency Care
+    • DEC-S6-U3 — Final Emergency Care Practicum
+    • DEC-S6-U4 — Comprehensive Emergency Care Review
+    • DEC-S6-U5 — Final Emergency Care Assessment
+
+=== MER — Diploma in Medical Records and Health Informatics (6 semesters) ===
+
+  Semester 1: 5 units
+    • MER-S1-U1 — Introduction to Medical Records
+    • MER-S1-U2 — Health Information Systems
+    • MER-S1-U3 — Medical Terminology
+    • MER-S1-U4 — Patient Registration
+    • MER-S1-U5 — Record Keeping Basics
+
+  Semester 2: 5 units
+    • MER-S2-U1 — Medical Coding
+    • MER-S2-U2 — Health Information Management
+    • MER-S2-U3 — Records Retrieval
+    • MER-S2-U4 — Data Quality
+    • MER-S2-U5 — Electronic Health Records
+
+  Semester 3: 5 units
+    • MER-S3-U1 — Health Statistics
+    • MER-S3-U2 — Medical Coding II
+    • MER-S3-U3 — Data Analysis
+    • MER-S3-U4 — Health Information Policy
+    • MER-S3-U5 — Clinical Practicum I
+
+  Semester 4: 5 units
+    • MER-S4-U1 — Advanced Health Information
+    • MER-S4-U2 — Records Management
+    • MER-S4-U3 — Health Information Systems Implementation
+    • MER-S4-U4 — Final Practicum
+    • MER-S4-U5 — Final Assessment
+
+  Semester 5: 5 units
+    • MER-S5-U1 — Advanced Medical Coding
+    • MER-S5-U2 — Health Data Analytics
+    • MER-S5-U3 — Electronic Health Records Implementation
+    • MER-S5-U4 — Clinical Practicum III
+    • MER-S5-U5 — Advanced Clinical Skills
+
+  Semester 6: 5 units
+    • MER-S6-U1 — Health Information Leadership
+    • MER-S6-U2 — Research in Health Information
+    • MER-S6-U3 — Final Health Info Practicum
+    • MER-S6-U4 — Comprehensive Health Info Review
+    • MER-S6-U5 — Final Health Info Assessment
+
+=== DOT — Diploma in Occupational Therapy (6 semesters) ===
+
+  Semester 1: 5 units
+    • DOT-S1-U1 — Introduction to Occupational Therapy
+    • DOT-S1-U2 — Anatomy & Physiology for OT
+    • DOT-S1-U3 — Occupational Performance
+    • DOT-S1-U4 — Therapeutic Activities
+    • DOT-S1-U5 — Assistive Devices I
+
+  Semester 2: 5 units
+    • DOT-S2-U1 — Paediatric Occupational Therapy
+    • DOT-S2-U2 — Geriatric Occupational Therapy
+    • DOT-S2-U3 — Hand Therapy
+    • DOT-S2-U4 — Splinting
+    • DOT-S2-U5 — Clinical Practicum I
+
+  Semester 3: 5 units
+    • DOT-S3-U1 — Mental Health Occupational Therapy
+    • DOT-S3-U2 — Physical Disability OT
+    • DOT-S3-U3 — Sensory Integration
+    • DOT-S3-U4 — Community OT
+    • DOT-S3-U5 — Clinical Practicum II
+
+  Semester 4: 5 units
+    • DOT-S4-U1 — Advanced OT Techniques
+    • DOT-S4-U2 — Home Modifications
+    • DOT-S4-U3 — Work Rehabilitation
+    • DOT-S4-U4 — Final Practicum
+    • DOT-S4-U5 — Final Assessment
+
+  Semester 5: 5 units
+    • DOT-S5-U1 — Advanced OT Techniques
+    • DOT-S5-U2 — Advanced Paediatric OT
+    • DOT-S5-U3 — Advanced Geriatric OT
+    • DOT-S5-U4 — Clinical Practicum III
+    • DOT-S5-U5 — Advanced Clinical Skills
+
+  Semester 6: 5 units
+    • DOT-S6-U1 — OT Leadership
+    • DOT-S6-U2 — Research in OT
+    • DOT-S6-U3 — Final OT Practicum
+    • DOT-S6-U4 — Comprehensive OT Review
+    • DOT-S6-U5 — Final OT Assessment
+
+=== OPM — Diploma in Orthopaedic Medicine (6 semesters) ===
+
+  Semester 1: 5 units
+    • OPM-S1-U1 — Introduction to Clinical Medicine
+    • OPM-S1-U2 — Anatomy & Physiology for Orthopaedics
+    • OPM-S1-U3 — Orthopaedic Anatomy
+    • OPM-S1-U4 — Fracture Management Basics
+    • OPM-S1-U5 — Orthopaedic Instruments
+
+  Semester 2: 5 units
+    • OPM-S2-U1 — Fracture Management II
+    • OPM-S2-U2 — Joint Disorders
+    • OPM-S2-U3 — Soft Tissue Injuries
+    • OPM-S2-U4 — Casting & Splinting
+    • OPM-S2-U5 — Clinical Practicum I
+
+  Semester 3: 5 units
+    • OPM-S3-U1 — Spinal Disorders
+    • OPM-S3-U2 — Joint Replacement Assistance
+    • OPM-S3-U3 — Sports Injuries
+    • OPM-S3-U4 — Rehabilitation Principles
+    • OPM-S3-U5 — Clinical Practicum II
+
+  Semester 4: 5 units
+    • OPM-S4-U1 — Advanced Orthopaedic Care
+    • OPM-S4-U2 — Amputation Care
+    • OPM-S4-U3 — Orthopaedic Equipment
+    • OPM-S4-U4 — Final Practicum
+    • OPM-S4-U5 — Final Assessment
+
+  Semester 5: 5 units
+    • OPM-S5-U1 — Advanced Fracture Management
+    • OPM-S5-U2 — Advanced Joint Replacement Assistance
+    • OPM-S5-U3 — Advanced Spinal Care
+    • OPM-S5-U4 — Clinical Practicum III
+    • OPM-S5-U5 — Advanced Clinical Skills
+
+  Semester 6: 5 units
+    • OPM-S6-U1 — Orthopaedic Nursing Leadership
+    • OPM-S6-U2 — Research in Orthopaedics
+    • OPM-S6-U3 — Final Orthopaedic Practicum
+    • OPM-S6-U4 — Comprehensive Orthopaedic Review
+    • OPM-S6-U5 — Final Orthopaedic Assessment
+
+=== OTD — Diploma in Orthopaedic Technology (6 semesters) ===
+
+  Semester 1: 5 units
+    • OTD-S1-U1 — Introduction to Orthopaedic Technology
+    • OTD-S1-U2 — Orthopaedic Materials
+    • OTD-S1-U3 — Casting Techniques I
+    • OTD-S1-U4 — Splinting I
+    • OTD-S1-U5 — Orthopaedic Workshop Safety
+
+  Semester 2: 5 units
+    • OTD-S2-U1 — Casting Techniques II
+    • OTD-S2-U2 — Splinting II
+    • OTD-S2-U3 — Brace Fabrication
+    • OTD-S2-U4 — Orthotic Design
+    • OTD-S2-U5 — Clinical Practicum I
+
+  Semester 3: 5 units
+    • OTD-S3-U1 — Advanced Casting
+    • OTD-S3-U2 — Advanced Splinting
+    • OTD-S3-U3 — Custom Orthotics
+    • OTD-S3-U4 — Prosthetic Basics
+    • OTD-S3-U5 — Clinical Practicum II
+
+  Semester 4: 5 units
+    • OTD-S4-U1 — Advanced Orthopaedic Technology
+    • OTD-S4-U2 — Orthopaedic Equipment Maintenance
+    • OTD-S4-U3 — Quality Control
+    • OTD-S4-U4 — Final Practicum
+    • OTD-S4-U5 — Final Assessment
+
+  Semester 5: 5 units
+    • OTD-S5-U1 — Complex Casting
+    • OTD-S5-U2 — Complex Splinting
+    • OTD-S5-U3 — Custom Prosthetics
+    • OTD-S5-U4 — Clinical Practicum III
+    • OTD-S5-U5 — Advanced Clinical Skills
+
+  Semester 6: 5 units
+    • OTD-S6-U1 — Orthopaedic Technology Leadership
+    • OTD-S6-U2 — Research in Orthopaedic Technology
+    • OTD-S6-U3 — Final Orthopaedic Tech Practicum
+    • OTD-S6-U4 — Comprehensive Orthopaedic Tech Review
+    • OTD-S6-U5 — Final Orthopaedic Tech Assessment
+
+=== PHA — Diploma in Pharmacy (6 semesters) ===
+
+  Semester 1: 5 units
+    • PHA-S1-U1 — Pharmaceutical Chemistry I
+    • PHA-S1-U2 — Pharmacognosy I
+    • PHA-S1-U3 — Pharmaceutical Calculations
+    • PHA-S1-U4 — Dispensing Practice I
+    • PHA-S1-U5 — Anatomy & Physiology
+
+  Semester 2: 5 units
+    • PHA-S2-U1 — Pharmaceutical Chemistry II
+    • PHA-S2-U2 — Pharmacognosy II
+    • PHA-S2-U3 — Dispensing Practice II
+    • PHA-S2-U4 — Pharmacy Law & Ethics
+    • PHA-S2-U5 — Community Pharmacy Practice
+
+  Semester 3: 5 units
+    • PHA-S3-U1 — Pharmacology I
+    • PHA-S3-U2 — Pharmaceutics I
+    • PHA-S3-U3 — Clinical Pharmacy I
+    • PHA-S3-U4 — Hospital Pharmacy
+    • PHA-S3-U5 — Pharmacy Practice I
+
+  Semester 4: 5 units
+    • PHA-S4-U1 — Pharmacology II
+    • PHA-S4-U2 — Pharmaceutics II
+    • PHA-S4-U3 — Clinical Pharmacy II
+    • PHA-S4-U4 — Industrial Pharmacy
+    • PHA-S4-U5 — Pharmacy Practice II
+
+  Semester 5: 5 units
+    • PHA-S5-U1 — Pharmacology III
+    • PHA-S5-U2 — Pharmaceutics III
+    • PHA-S5-U3 — Clinical Pharmacy III
+    • PHA-S5-U4 — Drug Information
+    • PHA-S5-U5 — Pharmacy Management
+
+  Semester 6: 5 units
+    • PHA-S6-U1 — Pharmacology IV
+    • PHA-S6-U2 — Industrial Pharmacy II
+    • PHA-S6-U3 — Clinical Pharmacy III
+    • PHA-S6-U4 — Pharmacy Project
+    • PHA-S6-U5 — Final Pharmacy Assessment
+
+=== DPT — Diploma in Physiotherapy (6 semesters) ===
+
+  Semester 1: 5 units
+    • DPT-S1-U1 — Human Anatomy I
+    • DPT-S1-U2 — Human Physiology I
+    • DPT-S1-U3 — Kinesiology I
+    • DPT-S1-U4 — Introduction to Physiotherapy
+    • DPT-S1-U5 — Therapeutic Exercise I
+
+  Semester 2: 5 units
+    • DPT-S2-U1 — Human Anatomy II
+    • DPT-S2-U2 — Human Physiology II
+    • DPT-S2-U3 — Kinesiology II
+    • DPT-S2-U4 — Therapeutic Exercise II
+    • DPT-S2-U5 — Electrotherapy I
+
+  Semester 3: 5 units
+    • DPT-S3-U1 — Orthopaedic Physiotherapy I
+    • DPT-S3-U2 — Neurological Physiotherapy I
+    • DPT-S3-U3 — Cardiorespiratory Physiotherapy I
+    • DPT-S3-U4 — Electrotherapy II
+    • DPT-S3-U5 — Clinical Practice I
+
+  Semester 4: 5 units
+    • DPT-S4-U1 — Orthopaedic Physiotherapy II
+    • DPT-S4-U2 — Neurological Physiotherapy II
+    • DPT-S4-U3 — Cardiorespiratory Physiotherapy II
+    • DPT-S4-U4 — Manual Therapy
+    • DPT-S4-U5 — Clinical Practice II
+
+  Semester 5: 4 units
+    • DPT-S5-U1 — Paediatric Physiotherapy
+    • DPT-S5-U2 — Geriatric Physiotherapy
+    • DPT-S5-U3 — Sports Physiotherapy
+    • DPT-S5-U5 — Clinical Practice III
+
+  Semester 6: 5 units
+    • DPT-S6-U1 — Rehabilitation Management
+    • DPT-S6-U2 — Community Based Rehabilitation
+    • DPT-S6-U3 — Physiotherapy Project
+    • DPT-S6-U4 — Final Clinical Assessment
+    • DPT-S6-U5 — Professional Practice
+
+=== PHD — Diploma in Public Health Dentistry (6 semesters) ===
+
+  Semester 1: 5 units
+    • PHD-S1-U1 — Foundations of Dentistry and Oral Health
+    • PHD-S1-U2 — Human Anatomy and Physiology
+    • PHD-S1-U3 — Oral Biology and Dental Anatomy
+    • PHD-S1-U4 — Basic Microbiology and Infection Prevention
+    • PHD-S1-U5 — Communication and Professional Practice
+
+  Semester 2: 5 units
+    • PHD-S2-U1 — Oral Pathology and Oral Medicine
+    • PHD-S2-U2 — Dental Materials and Instruments
+    • PHD-S2-U3 — Preventive Dentistry
+    • PHD-S2-U4 — Dental Radiography and Radiation Safety
+    • PHD-S2-U5 — Preclinical Dental Skills
+
+  Semester 3: 5 units
+    • PHD-S3-U1 — Restorative Dentistry
+    • PHD-S3-U2 — Periodontology
+    • PHD-S3-U3 — Paediatric Oral Health
+    • PHD-S3-U4 — Oral Surgery Principles
+    • PHD-S3-U5 — Clinical Skills Practicum I
+
+  Semester 4: 5 units
+    • PHD-S4-U1 — Dental Public Health and Epidemiology
+    • PHD-S4-U2 — Community Oral Health Promotion
+    • PHD-S4-U3 — Dental Emergencies
+    • PHD-S4-U4 — Clinical Dental Practice I
+    • PHD-S4-U5 — Clinical Skills Practicum II
+
+  Semester 5: 5 units
+    • PHD-S5-U1 — Advanced Preventive and Restorative Care
+    • PHD-S5-U2 — Oral Health Programme Planning
+    • PHD-S5-U3 — Clinical Dental Practice II
+    • PHD-S5-U4 — Research Methods and Audit
+    • PHD-S5-U5 — Community Dental Placement
+
+  Semester 6: 5 units
+    • PHD-S6-U1 — Integrated Dental Care
+    • PHD-S6-U2 — Health Promotion and Programme Evaluation
+    • PHD-S6-U3 — Clinical Dental Practice III
+    • PHD-S6-U4 — Research Project
+    • PHD-S6-U5 — Final Clinical Practicum and Assessment
+
+=== DHP — Diploma in Health Promotion and Education (4 semesters) ===
+
+  Semester 1: 5 units
+    • DHP-S1-U1 — Introduction to Health Promotion
+    • DHP-S1-U2 — Community Health Basics
+    • DHP-S1-U3 — Health Education Methods
+    • DHP-S1-U4 — Communication Skills
+    • DHP-S1-U5 — Community Assessment
+
+  Semester 2: 5 units
+    • DHP-S2-U1 — Health Promotion Campaigns
+    • DHP-S2-U2 — School Health Programs
+    • DHP-S2-U3 — Workplace Health
+    • DHP-S2-U4 — Nutrition Education
+    • DHP-S2-U5 — Clinical Practicum I
+
+  Semester 3: 5 units
+    • DHP-S3-U1 — Advanced Health Promotion
+    • DHP-S3-U2 — Disease Prevention Programs
+    • DHP-S3-U3 — Health Policy Advocacy
+    • DHP-S3-U4 — Community Mobilization
+    • DHP-S3-U5 — Clinical Practicum II
+
+  Semester 4: 5 units
+    • DHP-S4-U1 — Health Promotion Evaluation
+    • DHP-S4-U2 — Program Management
+    • DHP-S4-U3 — Stakeholder Engagement
+    • DHP-S4-U4 — Final Practicum
+    • DHP-S4-U5 — Final Assessment
+
+=== DEH — Diploma in Environmental Health Sciences (4 semesters) ===
+
+  Semester 1: 5 units
+    • DEH-S1-U1 — Introduction to Environmental Health
+    • DEH-S1-U2 — Water Sanitation
+    • DEH-S1-U3 — Food Safety
+    • DEH-S1-U4 — Housing & Health
+    • DEH-S1-U5 — Community Health Basics
+
+  Semester 2: 5 units
+    • DEH-S2-U1 — Vector Control
+    • DEH-S2-U2 — Waste Management
+    • DEH-S2-U3 — Air Pollution
+    • DEH-S2-U4 — Water Quality Testing
+    • DEH-S2-U5 — Food Inspection
+
+  Semester 3: 5 units
+    • DEH-S3-U1 — Environmental Health Inspection
+    • DEH-S3-U2 — Communicable Disease Control
+    • DEH-S3-U3 — Non-communicable Diseases
+    • DEH-S3-U4 — Health Promotion
+    • DEH-S3-U5 — Field Practicum I
+
+  Semester 4: 5 units
+    • DEH-S4-U1 — Occupational Health
+    • DEH-S4-U2 — Climate Change & Health
+    • DEH-S4-U3 — Environmental Health Policy
+    • DEH-S4-U4 — Final Practicum
+    • DEH-S4-U5 — Final Assessment
+
+=== DMHNE — Diploma in Mental Health Nursing-Extension (3 semesters) ===
+
+  Semester 1: 5 units
+    • DMHNE-S1-U1 — Advanced Mental Health Nursing
+    • DMHNE-S1-U2 — Advanced Psychiatric Assessment
+    • DMHNE-S1-U3 — Advanced Psychopharmacology
+    • DMHNE-S1-U4 — Crisis Intervention
+    • DMHNE-S1-U5 — Community Mental Health
+
+  Semester 2: 5 units
+    • DMHNE-S2-U1 — Advanced Psychiatric Disorders
+    • DMHNE-S2-U2 — Substance Abuse Advanced
+    • DMHNE-S2-U3 — Child & Adolescent Mental Health Advanced
+    • DMHNE-S2-U4 — Geriatric Mental Health Advanced
+    • DMHNE-S2-U5 — Clinical Practicum I
+
+  Semester 3: 5 units
+    • DMHNE-S3-U1 — Advanced Psychiatric Care
+    • DMHNE-S3-U2 — Mental Health Policy
+    • DMHNE-S3-U3 — Quality Assurance in Mental Health Nursing
+    • DMHNE-S3-U4 — Final Practicum
+    • DMHNE-S3-U5 — Final Assessment
+
+=== DNE — Diploma in Nursing-Extension (3 semesters) ===
+
+  Semester 1: 5 units
+    • DNE-S1-U1 — Advanced Nursing Practice
+    • DNE-S1-U2 — Advanced Health Assessment
+    • DNE-S1-U3 — Advanced Medical Surgical Nursing
+    • DNE-S1-U4 — Nursing Research Methods
+    • DNE-S1-U5 — Health Policy
+
+  Semester 2: 5 units
+    • DNE-S2-U1 — Advanced Community Health Nursing
+    • DNE-S2-U2 — Advanced Maternal Health
+    • DNE-S2-U3 — Advanced Paediatric Nursing
+    • DNE-S2-U4 — Nursing Education
+    • DNE-S2-U5 — Clinical Practicum
+
+  Semester 3: 5 units
+    • DNE-S3-U1 — Nursing Management
+    • DNE-S3-U2 — Health Systems Management
+    • DNE-S3-U3 — Quality Assurance in Nursing
+    • DNE-S3-U4 — Final Clinical Practicum
+    • DNE-S3-U5 — Final Nursing Assessment
+
+=== DME — Diploma in Midwifery-Extension (3 semesters) ===
+
+  Semester 1: 5 units
+    • DME-S1-U1 — Advanced Midwifery Practice
+    • DME-S1-U2 — Advanced Antenatal Care
+    • DME-S1-U3 — Advanced Intrapartum Care
+    • DME-S1-U4 — Advanced Postnatal Care
+    • DME-S1-U5 — Advanced Newborn Care
+
+  Semester 2: 5 units
+    • DME-S2-U1 — High-Risk Obstetrics
+    • DME-S2-U2 — Neonatal Care
+    • DME-S2-U3 — Family Planning Advanced
+    • DME-S2-U4 — Midwifery Education
+    • DME-S2-U5 — Clinical Practicum
+
+  Semester 3: 5 units
+    • DME-S3-U1 — Midwifery Management
+    • DME-S3-U2 — Reproductive Health Policy
+    • DME-S3-U3 — Quality Assurance in Midwifery
+    • DME-S3-U4 — Final Midwifery Practicum
+    • DME-S3-U5 — Final Midwifery Assessment
+
+=== DPCHN — Diploma in Paediatric and Child Health Nursing (3 semesters) ===
+
+  Semester 1: 5 units
+    • DPCHN-S1-U1 — Advanced Pediatric Nursing
+    • DPCHN-S1-U2 — Child Growth & Development
+    • DPCHN-S1-U3 — Pediatric Assessment
+    • DPCHN-S1-U4 — Immunization
+    • DPCHN-S1-U5 — Child Health Nutrition
+
+  Semester 2: 5 units
+    • DPCHN-S2-U1 — Pediatric Emergencies
+    • DPCHN-S2-U2 — Common Pediatric Diseases
+    • DPCHN-S2-U3 — Neonatal Care
+    • DPCHN-S2-U4 — Adolescent Health
+    • DPCHN-S2-U5 — Clinical Practicum I
+
+  Semester 3: 5 units
+    • DPCHN-S3-U1 — Advanced Pediatric Care
+    • DPCHN-S3-U2 — Child Protection
+    • DPCHN-S3-U3 — Community Pediatric Health
+    • DPCHN-S3-U4 — Final Practicum
+    • DPCHN-S3-U5 — Final Assessment
+
+=== DPHN — Diploma in Public Health Nursing (2 semesters) ===
+
+  Semester 1: 5 units
+    • DPHN-S1-U1 — Introduction to Public Health Nursing
+    • DPHN-S1-U2 — Community Health Assessment
+    • DPHN-S1-U3 — Epidemiology Basics
+    • DPHN-S1-U4 — Health Education
+    • DPHN-S1-U5 — Disease Prevention
+
+  Semester 2: 5 units
+    • DPHN-S2-U1 — Community Health Programs
+    • DPHN-S2-U2 — Maternal & Child Health
+    • DPHN-S2-U3 — Environmental Health
+    • DPHN-S2-U4 — Final Practicum
+    • DPHN-S2-U5 — Final Assessment
+
+=== DAN — Higher Diploma in Anaesthesia (4 semesters) ===
+
+  Semester 1: 5 units
+    • DAN-S1-U1 — Introduction to Anaesthesia
+    • DAN-S1-U2 — Pharmacology of Anesthetics
+    • DAN-S1-U3 — Airway Management
+    • DAN-S1-U4 — Monitoring Techniques
+    • DAN-S1-U5 — Patient Safety
+
+  Semester 2: 5 units
+    • DAN-S2-U1 — General Anesthesia
+    • DAN-S2-U2 — Regional Anesthesia
+    • DAN-S2-U3 — Local Anesthesia
+    • DAN-S2-U4 — Pain Management
+    • DAN-S2-U5 — Clinical Practicum I
+
+  Semester 3: 5 units
+    • DAN-S3-U1 — Critical Care Anesthesia
+    • DAN-S3-U2 — Obstetric Anesthesia
+    • DAN-S3-U3 — Pediatric Anesthesia
+    • DAN-S3-U4 — Cardiac Anesthesia
+    • DAN-S3-U5 — Clinical Practicum II
+
+  Semester 4: 5 units
+    • DAN-S4-U1 — Advanced Anesthesia Techniques
+    • DAN-S4-U2 — Anesthesia Equipment
+    • DAN-S4-U3 — Critical Care Medicine
+    • DAN-S4-U4 — Final Practicum
+    • DAN-S4-U5 — Final Assessment
+
+=== DEA — Higher Diploma in Audiology (4 semesters) ===
+
+  Semester 1: 5 units
+    • DEA-S1-U1 — Introduction to Audiology
+    • DEA-S1-U2 — Ear Anatomy & Physiology
+    • DEA-S1-U3 — Hearing Assessment I
+    • DEA-S1-U4 — Hearing Aids I
+    • DEA-S1-U5 — Balance Disorders
+
+  Semester 2: 5 units
+    • DEA-S2-U1 — Hearing Assessment II
+    • DEA-S2-U2 — Hearing Aids II
+    • DEA-S2-U3 — Cochlear Implants
+    • DEA-S2-U4 — Tinnitus Management
+    • DEA-S2-U5 — Clinical Practicum I
+
+  Semester 3: 5 units
+    • DEA-S3-U1 — Pediatric Audiology
+    • DEA-S3-U2 — Geriatric Audiology
+    • DEA-S3-U3 — Industrial Audiology
+    • DEA-S3-U4 — Community Hearing Programs
+    • DEA-S3-U5 — Clinical Practicum II
+
+  Semester 4: 5 units
+    • DEA-S4-U1 — Advanced Audiology
+    • DEA-S4-U2 — Audiology Equipment
+    • DEA-S4-U3 — Research in Audiology
+    • DEA-S4-U4 — Final Practicum
+    • DEA-S4-U5 — Final Assessment
+
+=== HDP — Higher Diploma in Clinical Psychiatry (Mental Health) (4 semesters) ===
+
+  Semester 1: 5 units
+    • HDP-S1-U1 — Advanced Psychiatric Nursing
+    • HDP-S1-U2 — Advanced Psychiatric Assessment
+    • HDP-S1-U3 — Advanced Psychopharmacology
+    • HDP-S1-U4 — Crisis Intervention
+    • HDP-S1-U5 — Community Mental Health
+
+  Semester 2: 5 units
+    • HDP-S2-U1 — Advanced Psychiatric Disorders
+    • HDP-S2-U2 — Substance Abuse Advanced
+    • HDP-S2-U3 — Child & Adolescent Mental Health Advanced
+    • HDP-S2-U4 — Geriatric Mental Health Advanced
+    • HDP-S2-U5 — Clinical Practicum I
+
+  Semester 3: 5 units
+    • HDP-S3-U1 — Advanced Psychiatric Care
+    • HDP-S3-U2 — Mental Health Policy
+    • HDP-S3-U3 — Quality Assurance in Mental Health Nursing
+    • HDP-S3-U4 — Final Practicum
+    • HDP-S3-U5 — Final Assessment
+
+  Semester 4: 5 units
+    • HDP-S4-U1 — Advanced Psychiatric Care
+    • HDP-S4-U2 — Psychiatric Research
+    • HDP-S4-U3 — Final Psychiatry Practicum
+    • HDP-S4-U4 — Comprehensive Psychiatric Review
+    • HDP-S4-U5 — Final Psychiatry Assessment
+
+=== DOR — Higher Diploma in Ear, Nose, Throat, Head & Neck Surgery (4 semesters) ===
+
+  Semester 1: 5 units
+    • DOR-S1-U1 — Introduction to ENT Nursing
+    • DOR-S1-U2 — ENT Anatomy & Physiology
+    • DOR-S1-U3 — ENT Assessment
+    • DOR-S1-U4 — ENT Instruments
+    • DOR-S1-U5 — Patient Positioning in ENT
+
+  Semester 2: 5 units
+    • DOR-S2-U1 — Ear Disorders
+    • DOR-S2-U2 — Nasal Disorders
+    • DOR-S2-U3 — Throat Disorders
+    • DOR-S2-U4 — ENT Medications
+    • DOR-S2-U5 — Clinical Practicum I
+
+  Semester 3: 5 units
+    • DOR-S3-U1 — ENT Surgical Assistance
+    • DOR-S3-U2 — Hearing Tests
+    • DOR-S3-U3 — Balance Disorders
+    • DOR-S3-U4 — Speech & Language Disorders
+    • DOR-S3-U5 — Clinical Practicum II
+
+  Semester 4: 5 units
+    • DOR-S4-U1 — Advanced ENT Nursing
+    • DOR-S4-U2 — ENT Emergencies
+    • DOR-S4-U3 — ENT Equipment Maintenance
+    • DOR-S4-U4 — Final Practicum
+    • DOR-S4-U5 — Final Assessment
+
+=== HCO — Higher Diploma in Clinical Ophthalmology (2 semesters) ===
+
+  Semester 1: 5 units
+    • HCO-S1-U1 — Advanced Clinical Ophthalmology
+    • HCO-S1-U2 — Advanced Cataract Surgery
+    • HCO-S1-U3 — Advanced Glaucoma
+    • HCO-S1-U4 — Advanced Retinal Diseases
+    • HCO-S1-U5 — Clinical Practicum I
+
+  Semester 2: 5 units
+    • HCO-S2-U1 — Advanced Ophthalmic Surgery
+    • HCO-S2-U2 — Ophthalmology Research
+    • HCO-S2-U3 — Final Ophthalmology Practicum
+    • HCO-S2-U4 — Comprehensive Ophthalmology Review
+    • HCO-S2-U5 — Final Ophthalmology Assessment
+
+=== DLM — Higher Diploma in Health Leadership & Management (2 semesters) ===
+
+  Semester 1: 5 units
+    • DLM-S1-U1 — Introduction to Health Leadership
+    • DLM-S1-U2 — Health Systems Management
+    • DLM-S1-U3 — Health Policy
+    • DLM-S1-U4 — Health Economics
+    • DLM-S1-U5 — Health Law
+
+  Semester 2: 5 units
+    • DLM-S2-U1 — Health Program Management
+    • DLM-S2-U2 — Quality Improvement
+    • DLM-S2-U3 — Performance Management
+    • DLM-S2-U4 — Final Practicum
+    • DLM-S2-U5 — Final Assessment
+
+=== HPE — Higher Diploma in Health Promotion and Education (2 semesters) ===
+
+  Semester 1: 5 units
+    • HPE-S1-U1 — Advanced Health Promotion
+    • HPE-S1-U2 — Health Education Methods
+    • HPE-S1-U3 — Community Mobilization
+    • HPE-S1-U4 — Health Policy Advocacy
+    • HPE-S1-U5 — Program Evaluation
+
+  Semester 2: 5 units
+    • HPE-S2-U1 — Health Communication
+    • HPE-S2-U2 — Social Marketing in Health
+    • HPE-S2-U3 — Program Sustainability
+    • HPE-S2-U4 — Final Practicum
+    • HPE-S2-U5 — Final Assessment
+
+=== CLT — Certificate in Medical Laboratory Techniques (4 semesters) ===
+
+  Semester 1: 5 units
+    • CLT-S1-U1 — Basic Laboratory Techniques
+    • CLT-S1-U2 — Laboratory Safety
+    • CLT-S1-U3 — Specimen Collection & Handling
+    • CLT-S1-U4 — Basic Microscopy
+    • CLT-S1-U5 — Medical Terminology
+
+  Semester 2: 5 units
+    • CLT-S2-U1 — Clinical Chemistry I
+    • CLT-S2-U2 — Haematology I
+    • CLT-S2-U3 — Medical Microbiology I
+    • CLT-S2-U4 — Urinalysis
+    • CLT-S2-U5 — Stool Examination
+
+  Semester 3: 5 units
+    • CLT-S3-U1 — Clinical Chemistry II
+    • CLT-S3-U2 — Haematology II
+    • CLT-S3-U3 — Medical Microbiology II
+    • CLT-S3-U4 — Parasitology I
+    • CLT-S3-U5 — Serology I
+
+  Semester 4: 5 units
+    • CLT-S4-U1 — Blood Transfusion Basics
+    • CLT-S4-U2 — Quality Control
+    • CLT-S4-U3 — Laboratory Management
+    • CLT-S4-U4 — Clinical Practicum
+    • CLT-S4-U5 — Final Laboratory Assessment
+
+=== CTA — Certificate Medical Theatre Techniques (4 semesters) ===
+
+  Semester 1: 5 units
+    • CTA-S1-U1 — Introduction to Theatre Techniques
+    • CTA-S1-U2 — Sterilization & Disinfection
+    • CTA-S1-U3 — Surgical Instruments
+    • CTA-S1-U4 — Patient Positioning
+    • CTA-S1-U5 — Operating Theatre Etiquette
+
+  Semester 2: 5 units
+    • CTA-S2-U1 — Surgical Draping
+    • CTA-S2-U2 — Instrument Processing
+    • CTA-S2-U3 — Anaesthesia Basics
+    • CTA-S2-U4 — Patient Monitoring
+    • CTA-S2-U5 — Emergency Response
+
+  Semester 3: 5 units
+    • CTA-S3-U1 — Surgical Procedures I
+    • CTA-S3-U2 — Wound Care
+    • CTA-S3-U3 — Infection Control
+    • CTA-S3-U4 — Equipment Maintenance
+    • CTA-S3-U5 — Clinical Practicum I
+
+  Semester 4: 5 units
+    • CTA-S4-U1 — Surgical Procedures II
+    • CTA-S4-U2 — Trauma Care
+    • CTA-S4-U3 — Theatre Management
+    • CTA-S4-U4 — Final Practicum
+    • CTA-S4-U5 — Final Assessment
+
+=== CEC — Certificate in Emergency Care (4 semesters) ===
+
+  Semester 1: 5 units
+    • CEC-S1-U1 — Introduction to Emergency Care
+    • CEC-S1-U2 — Basic Life Support
+    • CEC-S1-U3 — Trauma Assessment
+    • CEC-S1-U4 — Airway Management
+    • CEC-S1-U5 — CPR & Resuscitation
+
+  Semester 2: 5 units
+    • CEC-S2-U1 — Trauma Management
+    • CEC-S2-U2 — Medical Emergencies
+    • CEC-S2-U3 — Paediatric Emergencies
+    • CEC-S2-U4 — Obstetric Emergencies
+    • CEC-S2-U5 — Ambulance Operations
+
+  Semester 3: 5 units
+    • CEC-S3-U1 — Disaster Management
+    • CEC-S3-U2 — Mass Casualty Incidents
+    • CEC-S3-U3 — Pre-hospital Care
+    • CEC-S3-U4 — Clinical Practicum I
+    • CEC-S3-U5 — Emergency Department Rotation
+
+  Semester 4: 5 units
+    • CEC-S4-U1 — Advanced Life Support
+    • CEC-S4-U2 — Critical Care Transport
+    • CEC-S4-U3 — Disaster Response
+    • CEC-S4-U4 — Final Practicum
+    • CEC-S4-U5 — Final Assessment
+
+=== CEH — Certificate in Environmental Health Sciences (4 semesters) ===
+
+  Semester 1: 5 units
+    • CEH-S1-U1 — Introduction to Environmental Health
+    • CEH-S1-U2 — Water Sanitation
+    • CEH-S1-U3 — Food Safety
+    • CEH-S1-U4 — Housing & Health
+    • CEH-S1-U5 — Community Health Basics
+
+  Semester 2: 5 units
+    • CEH-S2-U1 — Vector Control
+    • CEH-S2-U2 — Waste Management
+    • CEH-S2-U3 — Air Pollution
+    • CEH-S2-U4 — Water Quality Testing
+    • CEH-S2-U5 — Food Inspection
+
+  Semester 3: 5 units
+    • CEH-S3-U1 — Environmental Health Inspection
+    • CEH-S3-U2 — Communicable Disease Control
+    • CEH-S3-U3 — Non-communicable Diseases
+    • CEH-S3-U4 — Health Promotion
+    • CEH-S3-U5 — Field Practicum I
+
+  Semester 4: 5 units
+    • CEH-S4-U1 — Occupational Health
+    • CEH-S4-U2 — Climate Change & Health
+    • CEH-S4-U3 — Environmental Health Policy
+    • CEH-S4-U4 — Final Practicum
+    • CEH-S4-U5 — Final Assessment
+
+=== CMR — Certificate Medical Records and Health Informatics (4 semesters) ===
+
+  Semester 1: 5 units
+    • CMR-S1-U1 — Introduction to Medical Records
+    • CMR-S1-U2 — Health Information Systems
+    • CMR-S1-U3 — Medical Terminology
+    • CMR-S1-U4 — Patient Registration
+    • CMR-S1-U5 — Record Keeping Basics
+
+  Semester 2: 5 units
+    • CMR-S2-U1 — Medical Coding
+    • CMR-S2-U2 — Health Information Management
+    • CMR-S2-U3 — Records Retrieval
+    • CMR-S2-U4 — Data Quality
+    • CMR-S2-U5 — Electronic Health Records
+
+  Semester 3: 5 units
+    • CMR-S3-U1 — Health Statistics
+    • CMR-S3-U2 — Medical Coding II
+    • CMR-S3-U3 — Data Analysis
+    • CMR-S3-U4 — Health Information Policy
+    • CMR-S3-U5 — Clinical Practicum I
+
+  Semester 4: 5 units
+    • CMR-S4-U1 — Advanced Health Information
+    • CMR-S4-U2 — Records Management
+    • CMR-S4-U3 — Health Information Systems Implementation
+    • CMR-S4-U4 — Final Practicum
+    • CMR-S4-U5 — Final Assessment
+
+=== CN — Certificate in Nursing (4 semesters) ===
+
+  Semester 1: 5 units
+    • CN-S1-U1 — Fundamentals of Nursing I
+    • CN-S1-U2 — Basic Anatomy & Physiology
+    • CN-S1-U3 — Basic Microbiology
+    • CN-S1-U4 — English for Nurses
+    • CN-S1-U5 — Professional Ethics I
+
+  Semester 2: 5 units
+    • CN-S2-U1 — Fundamentals of Nursing II
+    • CN-S2-U2 — Anatomy & Physiology II
+    • CN-S2-U3 — Microbiology II
+    • CN-S2-U4 — Medical Surgical Nursing I
+    • CN-S2-U5 — Professional Ethics II
+
+  Semester 3: 5 units
+    • CN-S3-U1 — Medical Surgical Nursing II
+    • CN-S3-U2 — Maternal Health Nursing
+    • CN-S3-U3 — Child Health Nursing
+    • CN-S3-U4 — Mental Health Nursing
+    • CN-S3-U5 — Clinical Practicum I
+
+  Semester 4: 5 units
+    • CN-S4-U1 — Community Health Nursing I
+    • CN-S4-U2 — Emergency Nursing
+    • CN-S4-U3 — Geriatric Nursing
+    • CN-S4-U4 — Nursing Leadership
+    • CN-S4-U5 — Clinical Practicum II
+
+=== CM — Certificate in Midwifery (4 semesters) ===
+
+  Semester 1: 5 units
+    • CM-S1-U1 — Introduction to Midwifery
+    • CM-S1-U2 — Reproductive Anatomy & Physiology
+    • CM-S1-U3 — Embryology
+    • CM-S1-U4 — Basic Nursing Skills
+    • CM-S1-U5 — Professional Ethics
+
+  Semester 2: 5 units
+    • CM-S2-U1 — Antenatal Care I
+    • CM-S2-U2 — Intrapartum Care I
+    • CM-S2-U3 — Postnatal Care I
+    • CM-S2-U4 — Newborn Care I
+    • CM-S2-U5 — Family Planning Basics
+
+  Semester 3: 5 units
+    • CM-S3-U1 — High-Risk Pregnancy
+    • CM-S3-U2 — Intrapartum Care II
+    • CM-S3-U3 — Postnatal Care II
+    • CM-S3-U4 — Newborn Care II
+    • CM-S3-U5 — Clinical Practicum I
+
+  Semester 4: 5 units
+    • CM-S4-U1 — Family Planning
+    • CM-S4-U2 — Sexual & Reproductive Health
+    • CM-S4-U3 — Midwifery Emergencies
+    • CM-S4-U4 — Community Midwifery
+    • CM-S4-U5 — Clinical Practicum II
+
+=== CMHN — Certificate in Mental Health Nursing (4 semesters) ===
+
+  Semester 1: 5 units
+    • CMHN-S1-U1 — Introduction to Mental Health Nursing
+    • CMHN-S1-U2 — Psychiatric Nursing Basics
+    • CMHN-S1-U3 — Mental Health Assessment
+    • CMHN-S1-U4 — Therapeutic Communication
+    • CMHN-S1-U5 — Psychiatric Disorders I
+
+  Semester 2: 5 units
+    • CMHN-S2-U1 — Psychiatric Disorders II
+    • CMHN-S2-U2 — Substance Abuse Nursing
+    • CMHN-S2-U3 — Child & Adolescent Mental Health
+    • CMHN-S2-U4 — Geriatric Mental Health
+    • CMHN-S2-U5 — Crisis Intervention
+
+  Semester 3: 5 units
+    • CMHN-S3-U1 — Community Mental Health Nursing
+    • CMHN-S3-U2 — Psychopharmacology
+    • CMHN-S3-U3 — Psychotherapy Basics
+    • CMHN-S3-U4 — Community Outreach
+    • CMHN-S3-U5 — Clinical Practicum I
+
+  Semester 4: 5 units
+    • CMHN-S4-U1 — Advanced Psychiatric Nursing
+    • CMHN-S4-U2 — Rehabilitation Nursing
+    • CMHN-S4-U3 — Forensic Psychiatry
+    • CMHN-S4-U4 — Final Practicum
+    • CMHN-S4-U5 — Final Assessment
