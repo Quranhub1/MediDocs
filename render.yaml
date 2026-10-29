@@ -41,3 +41,8 @@ services:
         value: your_app_password
       - key: ADMIN_EMAIL
         value: kaigwaakram123@gmail.com
+      # Public contact details are read at runtime by /api/site-config.
+      - key: SITE_CONTACT_EMAIL
+        sync: false
+      - key: SITE_CONTACT_PHONE
+        sync: false
