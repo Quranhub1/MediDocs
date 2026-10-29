@@ -71,9 +71,16 @@ const CourseGrid = ({ courses, onBrowseClick }) => {
                       </svg>
                     </div>
 
-                    <h3 className="text-base sm:text-lg font-bold text-gray-800 dark:text-dark-text mb-2 leading-snug group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
-                      {course.name}
-                    </h3>
+                    <div className="mb-2">
+                      {(course.code || course.courseCode || course.courseId || course.id) && (
+                        <span className="inline-flex items-center rounded-md bg-blue-50 dark:bg-blue-900/30 px-2 py-1 text-xs font-semibold tracking-wide text-blue-700 dark:text-blue-300 mb-2">
+                          Code: {course.code || course.courseCode || course.courseId || course.id}
+                        </span>
+                      )}
+                      <h3 className="text-base sm:text-lg font-bold text-gray-800 dark:text-dark-text leading-snug group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                        {course.name}
+                      </h3>
+                    </div>
 
                     <p className="text-gray-600 dark:text-dark-muted text-sm mb-4 leading-relaxed">
                       Comprehensive study materials for {String(course.name || '').toLowerCase().includes('certificate') ? 'certificate' : 'diploma'} programs.
