@@ -2483,7 +2483,7 @@ app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
       { code: 'CLT', name: 'Certificate in Medical Laboratory Techniques', semesters: 4 },
       { code: 'CTA', name: 'Certificate in Medical Theatre Techniques', semesters: 4 },
       { code: 'CEC', name: 'Certificate in Emergency Care', semesters: 4 },
-      { code: 'CPH', name: 'Certificate in Pharmacy', semesters: 4 },
+
       { code: 'CEH', name: 'Certificate in Environmental Health Sciences', semesters: 4 },
       { code: 'CMR', name: 'Certificate in Medical Records and Health Informatics', semesters: 4 },
       { code: 'CN', name: 'Certificate in Nursing', semesters: 5 },
