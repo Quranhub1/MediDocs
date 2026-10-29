@@ -18,6 +18,16 @@ const GOOGLE_APPS_SCRIPT_URL = (process.env.GOOGLE_APPS_SCRIPT_URL || '').trim()
 const GOOGLE_APPS_SCRIPT_SECRET = process.env.GOOGLE_APPS_SCRIPT_SECRET || '';
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
 
+// Public contact details are read at runtime so they can change in Render
+// without rebuilding the React bundle.
+app.get('/api/site-config', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+  res.json({
+    email: (process.env.SITE_CONTACT_EMAIL || '').trim(),
+    phone: (process.env.SITE_CONTACT_PHONE || '').trim()
+  });
+});
+
 let paystackConfig = {
   publicKey: process.env.REACT_APP_PAYSTACK_PUBLIC_KEY || '',
   secretKey: PAYSTACK_SECRET_KEY || ''
