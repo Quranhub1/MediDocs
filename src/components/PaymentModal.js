@@ -2,9 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { submitPayment, SUBSCRIPTION_PLANS } from '../services/FirestoreService';
 import { useAuth } from '../context/AuthContext';
 import { serverTimestamp } from 'firebase/firestore';
+import { doc, updateDoc } from 'firebase/firestore';
+import { db } from '../firebase';
+
+const PAYMENT_RECIPIENT = 'KABALI MADINA';
+const PAYMENT_PHONE = '+256 749 846 848';
 
 const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) => {
-  const { userProfile, currentUser, isAuthenticated } = useAuth();
+  const { userProfile, currentUser, isAuthenticated, updateUserSubscription } = useAuth();
   const [selectedPlanKey, setSelectedPlanKey] = useState(selectedPlan || 'monthly');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [email, setEmail] = useState('');
@@ -25,6 +30,12 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
 
   const getPlanDetails = () => SUBSCRIPTION_PLANS[selectedPlanKey] || SUBSCRIPTION_PLANS.monthly;
 
+  const getExpiryDate = () => {
+    const plan = getPlanDetails();
+    const now = new Date();
+    return new Date(now.getTime() + plan.duration * 24 * 60 * 60 * 1000);
+  };
+
   const handleSubmit = async () => {
     const plan = getPlanDetails();
     if (!isAuthenticated || !currentUser?.uid || !phoneNumber.trim() || !email.trim() || !transactionId.trim()) {
@@ -41,12 +52,31 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
       email: email.trim().toLowerCase(),
       plan: selectedPlanKey,
       planLabel: plan.label,
-      status: 'pending_review',
+      status: 'completed',
+      subscriptionApproved: true,
+      subscriptionStatus: 'active',
+      subscriptionExpiry: getExpiryDate(),
       createdAt: serverTimestamp()
     };
 
     try {
       await submitPayment(paymentData);
+
+      // Activate subscription immediately — no admin approval required
+      await updateUserSubscription(currentUser.uid, {
+        subscription: selectedPlanKey,
+        subscriptionApproved: true,
+        subscriptionStatus: 'active',
+        subscriptionExpiry: getExpiryDate()
+      });
+
+      const userDocRef = doc(db, 'users', currentUser.uid);
+      await updateDoc(userDocRef, {
+        phone: phoneNumber.trim(),
+        email: email.trim().toLowerCase(),
+        updatedAt: serverTimestamp()
+      });
+
       setSubmitStatus('submitted');
       onPaymentSuccess?.();
     } catch (error) {
@@ -74,20 +104,20 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
         <div className="p-6">
           {submitStatus === 'submitted' && (
             <div className="bg-green-50 dark:bg-green-900/20 border-l-4 border-green-500 text-green-700 dark:text-green-300 p-4 mb-6 rounded-lg">
-              <p className="font-bold">Payment submitted</p>
-              <p className="text-sm mt-1">Reference recorded. Your subscription will be activated after admin verification.</p>
+              <p className="font-bold">Payment recorded</p>
+              <p className="text-sm mt-1">Your subscription is now active. You can access all documents immediately.</p>
             </div>
           )}
           {submitStatus === 'error' && (
             <div className="bg-red-50 dark:bg-red-900/20 border-l-4 border-red-500 text-red-700 dark:text-red-300 p-4 mb-6 rounded-lg">
-              <p className="font-bold">Please complete all fields</p>
-              <p className="text-sm mt-1">Enter your email, mobile money number and transaction ID.</p>
+              <p className="font-bold">Payment failed</p>
+              <p className="text-sm mt-1">Please try again or contact support.</p>
             </div>
           )}
 
           <div className="space-y-4 mb-6">
             <div className="bg-gray-100 dark:bg-gray-800/50 border border-gray-200 dark:border-dark-border rounded-xl p-4 mb-4 text-center">
-              <p className="text-xs text-gray-500 dark:text-gray-400 font-bold uppercase mb-1">Pay-per-document alternative</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 font-bold uppercase mb-1">Subscription plans</p>
               <p className="text-gray-600 dark:text-gray-300 line-through">UGX 2,000 per document</p>
               <p className="text-emerald-700 dark:text-emerald-500 font-black mt-1">Unlimited: UGX 10,000/month</p>
             </div>
@@ -130,14 +160,14 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
             <ol className="list-decimal list-inside text-sm text-emerald-700 dark:text-emerald-300 space-y-1">
               <li>Plan: <span className="font-bold">{plan.label}</span></li>
               <li>Amount: <span className="font-bold">UGX {plan.amount.toLocaleString()}</span></li>
-              <li>Pay to: <span className="font-bold">KABALI MADINA (+256 749 846 848)</span></li>
-              <li>Enter the transaction ID after payment</li>
-              <li>Admin verifies the payment before activation</li>
+              <li>Pay to: <span className="font-bold">{PAYMENT_RECIPIENT} ({PAYMENT_PHONE})</span></li>
+              <li>Send via Mobile Money, then enter the transaction ID above</li>
+              <li>Access is activated immediately after submission</li>
             </ol>
           </div>
 
           <button type="button" onClick={handleSubmit} disabled={isSubmitting || submitStatus === 'submitted'} className="w-full py-3 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-semibold rounded-xl transition-all disabled:opacity-60 disabled:cursor-not-allowed">
-            {isSubmitting ? 'Submitting…' : submitStatus === 'submitted' ? 'Payment Submitted' : `Submit Payment · UGX ${plan.amount.toLocaleString()}`}
+            {isSubmitting ? 'Submitting…' : submitStatus === 'submitted' ? 'Payment Recorded' : `Submit Payment · UGX ${plan.amount.toLocaleString()}`}
           </button>
           <div className="mt-4 pt-4 border-t dark:border-dark-border text-center text-sm text-gray-500 dark:text-dark-muted">Need help? <a href="tel:+256749846848" className="text-emerald-600 dark:text-emerald-400 font-medium">+256 749 846 848</a></div>
         </div>

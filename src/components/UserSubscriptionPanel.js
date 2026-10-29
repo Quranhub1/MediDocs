@@ -53,7 +53,7 @@ const UserSubscriptionPanel = ({ user, userProfile, onRenew }) => {
     expiry && remaining > 0 && userProfile?.subscriptionApproved && !userProfile?.banned
   );
   const daysLeft = Math.max(0, Math.ceil(remaining / 86400000));
-  const pendingPayment = payments.find((payment) => payment.status === 'pending_review');
+  const pendingPayment = payments.find((payment) => payment.status === 'completed');
   const planKey = userProfile?.subscriptionPlan || userProfile?.subscription || 'monthly';
   const plan = SUBSCRIPTION_PLANS[planKey] || SUBSCRIPTION_PLANS.monthly;
 
@@ -111,9 +111,9 @@ const UserSubscriptionPanel = ({ user, userProfile, onRenew }) => {
         </div>
 
         {pendingPayment && (
-          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 dark:bg-amber-500/10 dark:border-amber-500/20 p-4">
-            <p className="font-bold text-amber-800 dark:text-amber-200">Payment awaiting verification</p>
-            <p className="text-sm text-amber-700 dark:text-amber-300 mt-1">Reference: <span className="font-mono font-bold">{pendingPayment.reference || pendingPayment.id}</span>. Your subscription will activate after admin verification.</p>
+          <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 dark:bg-emerald-900/10 dark:border-emerald-500/20 p-4">
+            <p className="font-bold text-emerald-800 dark:text-emerald-200">Payment recorded</p>
+            <p className="text-sm text-emerald-700 dark:text-emerald-300 mt-1">Reference: <span className="font-mono font-bold">{pendingPayment.reference || pendingPayment.id}</span>. Your subscription is active.</p>
           </div>
         )}
 

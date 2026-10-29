@@ -80,7 +80,7 @@ const SubscriptionManager = () => {
       const expiry = toDate(u.subscriptionExpiry);
       return expiry && expiry.getTime() <= now && u.subscriptionApproved;
     }).length;
-    const pending = payments.filter((p) => p.status === 'pending_review').length;
+    const pending = payments.filter((p) => p.status === 'completed').length;
     const banned = users.filter((u) => u.banned).length;
     return { active, expired, pending, banned };
   }, [users, payments, now]);
@@ -214,7 +214,7 @@ const SubscriptionManager = () => {
 
   if (!isAdmin) return null;
 
-  const pendingPayments = payments.filter((p) => p.status === 'pending_review');
+  const pendingPayments = payments.filter((p) => p.status === 'completed');
 
   return (
     <section className="relative overflow-hidden rounded-3xl mx-3 md:mx-6 my-6 p-4 md:p-7 bg-slate-950 text-white shadow-2xl border border-emerald-500/20">
@@ -241,7 +241,7 @@ const SubscriptionManager = () => {
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-          {[['Active', stats.active, 'emerald'], ['Expired', stats.expired, 'rose'], ['Pending payments', stats.pending, 'amber'], ['Banned', stats.banned, 'slate']].map(([label, value, tone]) => (
+          {[['Active', stats.active, 'emerald'], ['Expired', stats.expired, 'rose'], ['Recent payments', stats.pending, 'amber'], ['Banned', stats.banned, 'slate']].map(([label, value, tone]) => (
             <div key={label} className="rounded-2xl bg-white/5 border border-white/10 p-4 backdrop-blur-sm md-float">
               <p className="text-xs text-slate-400">{label}</p><p className={`text-2xl font-black mt-1 text-${tone}-300`}>{value}</p>
             </div>
@@ -262,11 +262,11 @@ const SubscriptionManager = () => {
 
         {tab === 'payments' ? (
           <div className="space-y-3">
-            {pendingPayments.length === 0 && <div className="rounded-2xl bg-white/5 border border-white/10 p-8 text-center text-slate-400">No payments waiting for review.</div>}
+            {pendingPayments.length === 0 && <div className="rounded-2xl bg-white/5 border border-white/10 p-8 text-center text-slate-400">No recent payments.</div>}
             {pendingPayments.map((payment) => (
-              <div key={payment.id} className="rounded-2xl bg-white/5 border border-amber-400/20 p-4 flex flex-col lg:flex-row lg:items-center gap-4">
+              <div key={payment.id} className="rounded-2xl bg-white/5 border border-emerald-400/20 p-4 flex flex-col lg:flex-row lg:items-center gap-4">
                 <div className="flex-1"><p className="font-bold">{payment.email || 'Unknown user'}</p><p className="text-xs text-slate-400 mt-1">{payment.planLabel || payment.plan || 'Monthly'} · UGX {Number(payment.amount || 0).toLocaleString()} · Ref: {payment.reference || payment.id}</p></div>
-                <div className="flex gap-2"><button disabled={!!busy[payment.id]} onClick={() => approvePayment(payment)} className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-sm font-bold disabled:opacity-50">Approve & Activate</button><button disabled={!!busy[payment.id]} onClick={() => rejectPayment(payment)} className="px-4 py-2 rounded-xl bg-rose-500/20 text-rose-200 hover:bg-rose-500/30 text-sm font-bold disabled:opacity-50">Decline</button></div>
+                <p className="text-xs text-emerald-300 font-bold">Auto-activated</p>
               </div>
             ))}
           </div>
