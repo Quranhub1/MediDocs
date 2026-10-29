@@ -2450,6 +2450,203 @@ app.get('/sitemap.xml', async (req, res) => {
   }
 });
 
+app.post('/api/admin/seed-uhpab', generalLimiter, async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb) {
+      return res.status(503).json({ success: false, error: 'Admin SDK not configured' });
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      return res.status(401).json({ success: false, error: 'Missing authorization token' });
+    }
+
+    let decodedToken;
+    try {
+      decodedToken = await adminAuth.verifyIdToken(token);
+    } catch (error) {
+      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    }
+
+    const email = (decodedToken.email || '').trim().toLowerCase();
+    if (email !== ADMIN_EMAIL.toLowerCase()) {
+      return res.status(403).json({ success: false, error: 'Admin access required' });
+    }
+
+    // UHPAB programs from https://uhpab.go.ug/programs
+    const UHPAB_COURSES = [
+      // Certificate Programs
+      { code: 'CLT', name: 'Certificate in Medical Laboratory Techniques' },
+      { code: 'CTA', name: 'Certificate Medical Theatre Techniques' },
+      { code: 'CEC', name: 'Certificate in Emergency Care' },
+      { code: 'CPH', name: 'Certificate in Pharmacy' },
+      { code: 'CEH', name: 'Certificate in Environmental Health Sciences' },
+      { code: 'CMR', name: 'Certificate Medical Records and Health Informatics' },
+      { code: 'CN', name: 'Certificate in Nursing' },
+      { code: 'CM', name: 'Certificate in Midwifery' },
+      { code: 'CMHN', name: 'Certificate in Mental Health Nursing' },
+      // Diploma Programs
+      { code: 'DCM', name: 'Diploma in Clinical Medicine and Community Health' },
+      { code: 'DMHND', name: 'Diploma in Mental Health Direct' },
+      { code: 'MLT', name: 'Diploma in Medical Laboratory Technology' },
+      { code: 'DND', name: 'Diploma in Nursing Direct' },
+      { code: 'PHA', name: 'Diploma in Pharmacy Direct' },
+      { code: 'DMD', name: 'Diploma in Midwifery Direct' },
+      { code: 'DCO', name: 'Diploma in Clinical Ophthalmology' },
+      { code: 'DPCHN', name: 'Diploma in Paediatrics and Child Health Nursing' },
+      { code: 'ORD', name: 'Diploma in Ear Nose and Throat Surgery' },
+      { code: 'DMHNE', name: 'Diploma in Mental Health Extension' },
+      { code: 'DEH', name: 'Diploma in Environmental Health Sciences' },
+      { code: 'DNE', name: 'Diploma in Nursing Extension' },
+      { code: 'DMR', name: 'Diploma in Medical Radiography' },
+      { code: 'DME', name: 'Diploma in Midwifery Extension' },
+      { code: 'DOT', name: 'Diploma in Occupational Therapy' },
+      { code: 'DMeL', name: 'Diploma in Midwifery Extension (E-Learning)' },
+      { code: 'OPM', name: 'Diploma in Orthopaedic Medicine' },
+      { code: 'OTD', name: 'Diploma in Orthopaedic Technology' },
+      { code: 'DCN', name: 'Diploma in Clinical and Community Nutrition' },
+      { code: 'DPT', name: 'Diploma in Physiotherapy' },
+      { code: 'PHD', name: 'Diploma in Public Health Dentistry' },
+      { code: 'ADPCN', name: 'Advanced Diploma in Palliative Care Nursing' },
+      { code: 'ADPHN', name: 'Advanced Diploma in Public Health Nursing' },
+      { code: 'ADCCN', name: 'Advanced Diploma in Critical Care Nursing' },
+      { code: 'MER', name: 'Diploma in Medical Records and Informatics' },
+      { code: 'ENTO', name: 'Diploma in Medical Entomology & Parasitology' },
+      { code: 'DDT', name: 'Diploma in Dental Technology' },
+      { code: 'DHP', name: 'Diploma in Health Promotion and Education' },
+      { code: 'HCO', name: 'Diploma in Clinical Oncology' },
+    ];
+
+    const SEMESTERS = [
+      { id: 'semester-1', name: 'Semester 1', unitId: 'unit-1', unitName: 'Unit 1 - Introduction' },
+      { id: 'semester-2', name: 'Semester 2', unitId: 'unit-2', unitName: 'Unit 2 - Clinical Practice' },
+    ];
+
+    const sampleDocument = {
+      title: 'Introduction to {{COURSE_NAME}}',
+      filePath: '',
+      fileUrl: '',
+      documentFile: null,
+      thumbnailUrl: '',
+      description: 'Sample study material for {{COURSE_NAME}} - {{SEMESTER_NAME}}. Review key concepts and prepare for assessments.',
+      time: 'normal',
+      status: 'free',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    let coursesCreated = 0;
+    let coursesSkipped = 0;
+    let semestersCreated = 0;
+    let semestersSkipped = 0;
+    let unitsCreated = 0;
+    let unitsSkipped = 0;
+    let documentsCreated = 0;
+    let documentsSkipped = 0;
+    const errors = [];
+
+    for (const course of UHPAB_COURSES) {
+      try {
+        // Check if course already exists
+        const existingCourses = await adminDb.collection('RESOURCES_STUDYPEDIA')
+          .where('courseId', '==', course.code)
+          .limit(1)
+          .get();
+
+        if (!existingCourses.empty) {
+          coursesSkipped++;
+          continue;
+        }
+
+        // Create course document
+        const courseRef = await adminDb.collection('RESOURCES_STUDYPEDIA').add({
+          name: course.name,
+          courseId: course.code,
+          description: `${course.name} - UHPAB accredited program`,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+        coursesCreated++;
+
+        // Create semesters under course
+        for (const sem of SEMESTERS) {
+          const semRef = courseRef.collection('semesters').doc(sem.id);
+          const existingSem = await semRef.get();
+
+          if (!existingSem.exists) {
+            await semRef.set({
+              name: sem.name,
+              semesterId: sem.id,
+              courseId: course.code,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            });
+            semestersCreated++;
+          } else {
+            semestersSkipped++;
+          }
+
+          // Create course unit under semester
+          const unitRef = semRef.collection('courseunits').doc(sem.unitId);
+          const existingUnit = await unitRef.get();
+
+          if (!existingUnit.exists) {
+            await unitRef.set({
+              name: sem.unitName,
+              unitId: sem.unitId,
+              courseId: course.code,
+              semesterId: sem.id,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            });
+            unitsCreated++;
+          } else {
+            unitsSkipped++;
+          }
+
+          // Create sample document under course unit
+          const docRef = unitRef.collection('documents').doc(sem.unitId);
+          const existingDoc = await docRef.get();
+
+          if (!existingDoc.exists) {
+            await docRef.set({
+              ...sampleDocument,
+              title: `Introduction to ${course.name}`,
+              description: `Sample study material for ${course.name} - ${sem.name}. Review key concepts and prepare for assessments.`,
+              courseId: course.code,
+              semesterId: sem.id,
+              unitId: sem.unitId,
+            });
+            documentsCreated++;
+          } else {
+            documentsSkipped++;
+          }
+        }
+      } catch (err) {
+        errors.push({ course: course.name, error: err?.message || String(err) });
+      }
+    }
+
+    res.json({
+      success: true,
+      coursesCreated,
+      coursesSkipped,
+      semestersCreated,
+      semestersSkipped,
+      unitsCreated,
+      unitsSkipped,
+      documentsCreated,
+      documentsSkipped,
+      totalCourses: UHPAB_COURSES.length,
+      errors: errors.slice(0, 10),
+    });
+  } catch (error) {
+    console.error('[SEED-UHPAB] Error:', error);
+    res.status(500).json({ success: false, error: error?.message || String(error) });
+  }
+});
+
 app.get('*', generalLimiter, (req, res) => {
   res.sendFile(path.join(__dirname, 'build', 'index.html'));
 });

@@ -109,6 +109,52 @@ const AdminDashboard = ({ user, onViewChange }) => {
     }
   };
 
+  const seedUHPAB = async () => {
+    if (!currentUser) {
+      setUhpabError('You must be signed in to seed UHPAB courses.');
+      return;
+    }
+    try {
+      setUhpabLoading(true);
+      setUhpabResult(null);
+      setUhpabError(null);
+
+      const token = await currentUser.getIdToken();
+      const response = await fetch('/api/admin/seed-uhpab', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setUhpabError(data.error || `Request failed with status ${response.status}`);
+        return;
+      }
+
+      setUhpabResult({
+        message: data.success ? `UHPAB seeding complete! ${data.coursesCreated} courses created, ${data.coursesSkipped} already existed, ${data.documentsCreated} sample documents created, ${data.documentsSkipped} already existed.` : data.error || 'UHPAB seeding failed.',
+        coursesCreated: data.coursesCreated || 0,
+        coursesSkipped: data.coursesSkipped || 0,
+        semestersCreated: data.semestersCreated || 0,
+        semestersSkipped: data.semestersSkipped || 0,
+        unitsCreated: data.unitsCreated || 0,
+        unitsSkipped: data.unitsSkipped || 0,
+        documentsCreated: data.documentsCreated || 0,
+        documentsSkipped: data.documentsSkipped || 0,
+        total: data.totalCourses || 0,
+        errors: data.errors,
+      });
+    } catch (error) {
+      setUhpabError(error?.message || 'UHPAB seeding failed.');
+    } finally {
+      setUhpabLoading(false);
+    }
+  };
+
   const [documents, setDocuments] = useState([]);
   const [users, setUsers] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -201,6 +247,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [seedLoading, setSeedLoading] = useState(false);
   const [seedResult, setSeedResult] = useState(null);
   const [seedError, setSeedError] = useState(null);
+  const [uhpabLoading, setUhpabLoading] = useState(false);
+  const [uhpabResult, setUhpabResult] = useState(null);
+  const [uhpabError, setUhpabError] = useState(null);
 
   const ADMIN_EMAIL = 'kaigwaakram123@gmail.com';
   const ADMIN_PHONE = '256749846848';
@@ -1241,6 +1290,25 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           </p>
                         </div>
                       </button>
+                      <button
+                        onClick={seedUHPAB}
+                        disabled={uhpabLoading}
+                        className={`w-full flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-100 hover:border-emerald-300 hover:shadow-sm transition-all text-left ${uhpabLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      >
+                        <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
+                          <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path>
+                          </svg>
+                        </div>
+                        <div>
+                          <p className="font-medium text-gray-900">
+                            {uhpabLoading ? 'Seeding UHPAB...' : 'Seed UHPAB Courses'}
+                          </p>
+                          <p className="text-sm text-gray-500">
+                            {uhpabLoading ? 'Seeding courses, semesters & units...' : 'Seed UHPAB courses & sample documents'}
+                          </p>
+                        </div>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -1287,6 +1355,38 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       <div className="bg-red-50 border border-red-100 rounded-lg p-4">
                         <h4 className="font-semibold text-red-900 mb-2">Thumbnail Seeding Error</h4>
                         <p className="text-red-800 text-sm">{seedError}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {uhpabResult || uhpabError && (
+                  <div className="bg-white rounded-xl shadow-md p-6 mb-6 border">
+                    {uhpabResult && uhpabResult.message && (
+                      <div className="bg-blue-50 border border-blue-100 rounded-lg p-4">
+                        <h4 className="font-semibold text-blue-900 mb-2">UHPAB Courses Seeding Complete</h4>
+                        <p className="text-blue-800 text-sm mb-3">{uhpabResult.message}</p>
+                        <div className="flex gap-4 text-xs text-blue-700">
+                          <span>Courses: <span className="font-bold">{uhpabResult.coursesCreated}</span> created, <span className="font-bold">{uhpabResult.coursesSkipped}</span> skipped</span>
+                          <span>Semesters: <span className="font-bold">{uhpabResult.semestersCreated}</span> created, <span className="font-bold">{uhpabResult.semestersSkipped}</span> skipped</span>
+                          <span>Units: <span className="font-bold">{uhpabResult.unitsCreated}</span> created, <span className="font-bold">{uhpabResult.unitsSkipped}</span> skipped</span>
+                          <span>Documents: <span className="font-bold">{uhpabResult.documentsCreated}</span> created, <span className="font-bold">{uhpabResult.documentsSkipped}</span> skipped</span>
+                        </div>
+                        {uhpabResult.errors && uhpabResult.errors.length > 0 && (
+                          <div className="mt-3">
+                            <p className="text-xs font-medium text-blue-900 mb-1">Errors:</p>
+                            <ul className="text-xs text-blue-600 list-disc list-inside space-y-1">
+                              {uhpabResult.errors.map((e, i) => (
+                                <li key={i}>{e.course}: {e.error}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {uhpabError && (
+                      <div className="bg-red-50 border border-red-100 rounded-lg p-4">
+                        <h4 className="font-semibold text-red-900 mb-2">UHPAB Seeding Error</h4>
+                        <p className="text-red-800 text-sm">{uhpabError}</p>
                       </div>
                     )}
                   </div>
