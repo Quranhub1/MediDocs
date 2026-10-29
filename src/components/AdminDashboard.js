@@ -1933,7 +1933,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                             )}
                           </td>
                           <td className="px-6 py-4">
-                            {p.status === 'pending_verification' && (
+                            {['pending_verification', 'pending_review', 'pending'].includes(String(p.status || 'pending').toLowerCase()) && (
                               <div className="flex gap-2">
                                 <button
                                   onClick={() => handleApprovePayment(p.id, p.userId, p.plan)}
