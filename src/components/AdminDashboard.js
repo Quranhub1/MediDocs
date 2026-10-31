@@ -702,6 +702,16 @@ const AdminDashboard = ({ user, onViewChange }) => {
         time: editDocForm.time,
         status: editDocForm.status
       });
+      setDocuments((items) => items.map((item) => item.id === editingDocument.id && item.fullPath === docPath ? {
+        ...item,
+        title: editDocForm.title.trim(),
+        fileUrl: editDocForm.filePath.trim(),
+        filePath: editDocForm.filePath.trim(),
+        thumbnailUrl: editDocForm.thumbnailUrl || '',
+        description: editDocForm.description || '',
+        time: editDocForm.time,
+        status: editDocForm.status
+      } : item));
       setEditingDocument(null);
       setEditDocForm({
         title: '',
@@ -849,6 +859,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     try {
       const docRefUpdate = docRef(db, document.fullPath);
       await updateDoc(docRefUpdate, { time: 'latest' });
+      setDocuments((items) => items.map((item) => item.fullPath === document.fullPath ? { ...item, time: 'latest' } : item));
       alert('Document marked as latest!');
       loadData();
     } catch (error) {
@@ -861,6 +872,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     try {
       const docRefUpdate = docRef(db, document.fullPath);
       await updateDoc(docRefUpdate, { time: 'normal' });
+      setDocuments((items) => items.map((item) => item.fullPath === document.fullPath ? { ...item, time: 'normal' } : item));
       alert('Latest status removed!');
       loadData();
     } catch (error) {
@@ -875,6 +887,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     try {
       const docRefDelete = docRef(db, document.fullPath);
       await deleteDoc(docRefDelete);
+      setDocuments((items) => items.filter((item) => item.fullPath !== document.fullPath));
       alert('Document deleted!');
       loadData();
     } catch (error) {
@@ -1026,6 +1039,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
     p.reference?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     p.phoneNumber?.includes(searchTerm) ||
     p.email?.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  const visibleSemesters = semesters.filter((item) => item.courseId === newDoc.courseId);
+  const visibleUnits = units.filter((item) =>
+    item.courseId === newDoc.courseId && item.semesterId === newDoc.semesterId
   );
 
   if (!isAdmin) {
@@ -1567,10 +1585,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
                     <div className="space-y-2 mb-4 max-h-60 overflow-y-auto">
                       {!newDoc.courseId ? (
                         <p className="text-sm text-gray-500 text-center py-4">Select a course first</p>
-                      ) : semesters.length === 0 ? (
+                      ) : visibleSemesters.length === 0 ? (
                         <p className="text-sm text-gray-500 text-center py-4">No semesters yet</p>
                       ) : (
-                        semesters.map((semester) => (
+                        visibleSemesters.map((semester) => (
                           <div key={semester.id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
                             {editingSemester?.id === semester.id ? (
                               <form onSubmit={handleUpdateSemester} className="flex gap-2 w-full">
@@ -1618,10 +1636,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
                     <div className="space-y-2 mb-4 max-h-60 overflow-y-auto">
                       {!newDoc.semesterId ? (
                         <p className="text-sm text-gray-500 text-center py-4">Select course and semester first</p>
-                      ) : units.length === 0 ? (
+                      ) : visibleUnits.length === 0 ? (
                         <p className="text-sm text-gray-500 text-center py-4">No units yet</p>
                       ) : (
-                        units.map((unit) => (
+                        visibleUnits.map((unit) => (
                           <div key={unit.id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
                             {editingUnit?.id === unit.id ? (
                               <form onSubmit={handleUpdateUnit} className="flex gap-2 w-full">
