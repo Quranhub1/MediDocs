@@ -18,6 +18,8 @@ import {
   doc as docRef,
   updateDoc,
   deleteDoc,
+  getDocs,
+  writeBatch,
   addDoc,
   serverTimestamp
 } from 'firebase/firestore';
@@ -581,16 +583,42 @@ const AdminDashboard = ({ user, onViewChange }) => {
     }
   };
 
+  // Firestore does not cascade deletes into subcollections. Remove the complete
+  // course hierarchy in bounded batches before deleting its parent document.
+  const deleteCollectionInBatches = async (collectionPath) => {
+    const snapshot = await getDocs(collection(db, collectionPath));
+    for (let offset = 0; offset < snapshot.docs.length; offset += 450) {
+      const batch = writeBatch(db);
+      snapshot.docs.slice(offset, offset + 450).forEach((item) => batch.delete(item.ref));
+      await batch.commit();
+    }
+    return snapshot.docs;
+  };
+
   const handleDeleteCourse = async (courseId) => {
-    if (!window.confirm('Are you sure you want to delete this course? This will also delete all semesters, units, and documents under it.')) return;
+    if (!window.confirm('Delete this course and permanently remove every semester, course unit, and document beneath it? This cannot be undone.')) return;
     try {
-      await deleteDoc(docRef(db, `RESOURCES_STUDYPEDIA/${courseId}`));
-      alert('Course deleted successfully!');
-      setSemesters([]);
-      setUnits([]);
+      const coursePath = `RESOURCES_STUDYPEDIA/${courseId}`;
+      const semesterDocs = await getDocs(collection(db, `${coursePath}/semesters`));
+      for (const semester of semesterDocs.docs) {
+        const semesterPath = `${coursePath}/semesters/${semester.id}`;
+        const unitDocs = await getDocs(collection(db, `${semesterPath}/courseunits`));
+        for (const unit of unitDocs.docs) {
+          await deleteCollectionInBatches(`${semesterPath}/courseunits/${unit.id}/documents`);
+          await deleteDoc(unit.ref);
+        }
+        await deleteDoc(semester.ref);
+      }
+      await deleteDoc(docRef(db, coursePath));
+      setCourses((items) => items.filter((item) => item.id !== courseId));
+      setSemesters((items) => items.filter((item) => item.courseId !== courseId));
+      setUnits((items) => items.filter((item) => item.courseId !== courseId));
+      setDocuments((items) => items.filter((item) => item.courseId !== courseId));
+      if (newDoc.courseId === courseId) setNewDoc((item) => ({ ...item, courseId: '', semesterId: '', unitId: '' }));
+      alert('Course and all nested content deleted successfully.');
     } catch (error) {
-      console.error('Error deleting course:', error);
-      alert('Failed to delete course: ' + error.message);
+      console.error('Error deleting course hierarchy:', error);
+      alert('Course deletion was not completed: ' + error.message);
     }
   };
 
@@ -617,9 +645,17 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const handleDeleteSemester = async (courseId, semesterId) => {
     if (!window.confirm('Are you sure you want to delete this semester? This will also delete all units and documents under it.')) return;
     try {
-      await deleteDoc(docRef(db, `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}`));
-      alert('Semester deleted successfully!');
-      setUnits([]);
+      const semesterPath = `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}`;
+      const unitDocs = await getDocs(collection(db, `${semesterPath}/courseunits`));
+      for (const unit of unitDocs.docs) {
+        await deleteCollectionInBatches(`${semesterPath}/courseunits/${unit.id}/documents`);
+        await deleteDoc(unit.ref);
+      }
+      await deleteDoc(docRef(db, semesterPath));
+      setSemesters((items) => items.filter((item) => !(item.id === semesterId && item.courseId === courseId)));
+      setUnits((items) => items.filter((item) => !(item.semesterId === semesterId && item.courseId === courseId)));
+      setDocuments((items) => items.filter((item) => !(item.semesterId === semesterId && item.courseId === courseId)));
+      alert('Semester and its nested units/documents deleted successfully!');
     } catch (error) {
       console.error('Error deleting semester:', error);
       alert('Failed to delete semester: ' + error.message);
@@ -649,9 +685,12 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const handleDeleteUnit = async (courseId, semesterId, unitId) => {
     if (!window.confirm('Are you sure you want to delete this unit? This will also delete all documents under it.')) return;
     try {
-      await deleteDoc(docRef(db, `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits/${unitId}`));
-      alert('Unit deleted successfully!');
-      // Realtime listeners update units immediately after the write.
+      const unitPath = `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits/${unitId}`;
+      await deleteCollectionInBatches(`${unitPath}/documents`);
+      await deleteDoc(docRef(db, unitPath));
+      setUnits((items) => items.filter((item) => item.id !== unitId));
+      setDocuments((items) => items.filter((item) => item.unitId !== unitId || item.semesterId !== semesterId || item.courseId !== courseId));
+      alert('Course unit and its documents deleted successfully!');
     } catch (error) {
       console.error('Error deleting unit:', error);
       alert('Failed to delete unit: ' + error.message);
@@ -1430,6 +1469,26 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           </td>
                           <td className="px-6 py-4">
                             <div className="flex gap-2">
+                              <button
+                                onClick={() => {
+                                  setEditingDocument(doc);
+                                  setEditDocForm({
+                                    title: doc.title || '',
+                                    filePath: doc.fileUrl || doc.filePath || doc.url || '',
+                                    thumbnailUrl: doc.thumbnailUrl || '',
+                                    description: doc.description || '',
+                                    time: doc.time || 'normal',
+                                    status: doc.status || 'free',
+                                    courseId: doc.courseId || '',
+                                    semesterId: doc.semesterId || '',
+                                    unitId: doc.unitId || ''
+                                  });
+                                  handleTabChange('add');
+                                }}
+                                className="px-3 py-1 bg-blue-100 text-blue-700 rounded-lg text-sm font-medium hover:bg-blue-200 transition-colors"
+                              >
+                                Edit
+                              </button>
                               {doc.time !== 'latest' ? (
                                 <button
                                   onClick={() => markAsLatest(doc)}
