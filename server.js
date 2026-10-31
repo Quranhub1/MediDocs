@@ -1035,12 +1035,32 @@ async function buildResourceIndex() {
     adminDb.collectionGroup('documents').get()
   ]);
 
-  const courseNames = new Map(
-    coursesSnapshot.docs.map((item) => [
-      item.id,
-      item.data()?.name || item.id
-    ])
-  );
+  const courses = coursesSnapshot.docs.map((item) => ({
+    id: item.id,
+    name: item.data()?.name || item.id
+  }));
+
+  const semesters = semestersSnapshot.docs.map((item) => {
+    const parts = item.ref.path.split('/');
+    const courseId = parts[1] || item.data()?.courseId || '';
+    return {
+      id: item.id,
+      name: item.data()?.name || item.id,
+      courseId
+    };
+  });
+
+  const units = unitsSnapshot.docs.map((item) => {
+    const parts = item.ref.path.split('/');
+    return {
+      id: item.id,
+      name: item.data()?.name || item.id,
+      courseId: parts[1] || item.data()?.courseId || '',
+      semesterId: parts[3] || item.data()?.semesterId || ''
+    };
+  });
+
+  const courseNames = new Map(courses.map((item) => [item.id, item.name]));
 
   const semesterNames = new Map();
   for (const item of semestersSnapshot.docs) {
@@ -1145,7 +1165,13 @@ async function buildResourceIndex() {
   return {
     success: true,
     data,
+    courses,
+    semesters,
+    units,
     courseCounts,
+    totalCourses: courses.length,
+    totalSemesters: semesters.length,
+    totalUnits: units.length,
     totalDocuments: data.length,
     generatedAt: new Date().toISOString()
   };
