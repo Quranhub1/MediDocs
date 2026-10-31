@@ -315,34 +315,24 @@ const AdminDashboard = ({ user, onViewChange }) => {
           }
         }
 
-        const courseMap = new Map();
-        const semesterMap = new Map();
-        const unitMap = new Map();
+        // Prefer the complete hierarchy returned by the server, including
+        // empty semesters/units that cannot be inferred from document records.
+        const courseMap = new Map((Array.isArray(result.courses) ? result.courses : []).map((item) => [String(item.id), item]));
+        const semesterMap = new Map((Array.isArray(result.semesters) ? result.semesters : []).map((item) => [`${item.courseId}/${item.id}`, item]));
+        const unitMap = new Map((Array.isArray(result.units) ? result.units : []).map((item) => [`${item.courseId}/${item.semesterId}/${item.id}`, item]));
 
         allDocs.forEach((item) => {
-          const courseId = item.courseId || item.course || item.courseName || '';
-          const courseName = item.courseName || item.course || courseId;
-          if (courseId) courseMap.set(String(courseId), { id: String(courseId), name: courseName });
-
-          const semesterId = item.semesterId || item.semester || item.semesterName || '';
-          const semesterName = item.semesterName || item.semester || semesterId;
-          if (semesterId) {
-            semesterMap.set(String(semesterId), {
-              id: String(semesterId),
-              name: semesterName,
-              courseId: String(courseId || '')
-            });
+          const courseId = String(item.courseId || item.course || item.courseName || '');
+          const semesterId = String(item.semesterId || item.semester || item.semesterName || '');
+          const unitId = String(item.unitId || item.unit || item.unitName || '');
+          if (courseId && !courseMap.has(courseId)) {
+            courseMap.set(courseId, { id: courseId, name: item.courseName || item.course || courseId });
           }
-
-          const unitId = item.unitId || item.unit || item.unitName || '';
-          const unitName = item.unitName || item.unit || unitId;
-          if (unitId) {
-            unitMap.set(String(unitId), {
-              id: String(unitId),
-              name: unitName,
-              courseId: String(courseId || ''),
-              semesterId: String(semesterId || '')
-            });
+          if (courseId && semesterId && !semesterMap.has(`${courseId}/${semesterId}`)) {
+            semesterMap.set(`${courseId}/${semesterId}`, { id: semesterId, name: item.semesterName || item.semester || semesterId, courseId });
+          }
+          if (courseId && semesterId && unitId && !unitMap.has(`${courseId}/${semesterId}/${unitId}`)) {
+            unitMap.set(`${courseId}/${semesterId}/${unitId}`, { id: unitId, name: item.unitName || item.unit || unitId, courseId, semesterId });
           }
         });
 
@@ -571,9 +561,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
       await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${editingCourse.id}`), {
         name: editCourseName.trim()
       });
+      setCourses((items) => items.map((item) => item.id === editingCourse.id ? { ...item, name: editCourseName.trim() } : item));
       setEditingCourse(null);
       setEditCourseName('');
-      // Realtime listeners update courses immediately after the write.
       alert('Course updated successfully!');
     } catch (error) {
       console.error('Error updating course:', error);
@@ -630,9 +620,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
       await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${editingSemester.id}`), {
         name: editSemesterName.trim()
       });
+      setSemesters((items) => items.map((item) => item.id === editingSemester.id && item.courseId === newDoc.courseId ? { ...item, name: editSemesterName.trim() } : item));
       setEditingSemester(null);
       setEditSemesterName('');
-      // Realtime listeners update semesters immediately after the write.
       alert('Semester updated successfully!');
     } catch (error) {
       console.error('Error updating semester:', error);
@@ -670,9 +660,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
       await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${editingUnit.id}`), {
         name: editUnitName.trim()
       });
+      setUnits((items) => items.map((item) => item.id === editingUnit.id && item.courseId === newDoc.courseId && item.semesterId === newDoc.semesterId ? { ...item, name: editUnitName.trim() } : item));
       setEditingUnit(null);
       setEditUnitName('');
-      // Realtime listeners update units immediately after the write.
       alert('Unit updated successfully!');
     } catch (error) {
       console.error('Error updating unit:', error);
