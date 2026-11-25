@@ -22,7 +22,7 @@ body,
 body {
   margin: 0;
   -webkit-tap-highlight-color: transparent;
-  overscroll-behavior-y: none;
+  overflow-x: clip;
 }
 
 #root {
