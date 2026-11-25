@@ -1206,6 +1206,18 @@ async function rotateFeaturedDocuments() {
     );
 
     const updates = new Map();
+
+    // Standardize every existing legacy "old" marker across all courses.
+    // This migration is safe to repeat and does not modify access status.
+    available.forEach((item) => {
+      if (String(item.data()?.time || '').toLowerCase() === 'old') {
+        updates.set(item.ref.path, {
+          ref: item.ref,
+          patch: { time: 'former' }
+        });
+      }
+    });
+
     const latestRecords = latest.map((item) => {
       const data = item.data() || {};
       const featuredSince = getFeaturedTimestampMillis(data.latestSince) ||
@@ -1236,7 +1248,7 @@ async function rotateFeaturedDocuments() {
     expired.forEach(({ item }) => {
       updates.set(item.ref.path, {
         ref: item.ref,
-        patch: { time: 'old', latestSince: null }
+        patch: { time: 'former', latestSince: null }
       });
     });
 
