@@ -179,6 +179,9 @@ export const subscribeToDocuments = (courseId, semesterId, unitId, onData, onErr
         return {
           id: item.id,
           ...data,
+          fileUrl: data.fileUrl || data.filePath || data.url || '',
+          thumbnailUrl: data.thumbnailUrl || data.thumbnail || data.thumbnailURL || data.thumbnail_url || data.previewUrl || data.coverImageUrl || '',
+          fullPath: data.fullPath || `${path}/${item.id}`,
           status: data.status || 'free',
           courseId,
           semesterId,
@@ -861,8 +864,9 @@ export const uploadThumbnail = async (file, path = 'thumbnails') => {
 export const generateAndSaveDocumentThumbnail = async (doc) => {
   let temporaryObjectUrl = null;
   try {
-    if (!doc || doc.thumbnailUrl) return { success: false, skipped: true, reason: 'already has thumbnail' };
-    if (!doc.fileUrl) return { success: false, error: 'no file URL' };
+    if (!doc || doc.thumbnailUrl || doc.thumbnail || doc.thumbnailURL || doc.thumbnail_url || doc.previewUrl || doc.coverImageUrl) return { success: false, skipped: true, reason: 'already has thumbnail' };
+    const documentUrl = doc.fileUrl || doc.filePath || doc.url;
+    if (!documentUrl) return { success: false, error: 'no file URL' };
 
     const { generateThumbnail, generateTextThumbnail } = await import('../utils/thumbnailGenerator');
 
@@ -876,7 +880,7 @@ export const generateAndSaveDocumentThumbnail = async (doc) => {
       // Existing remote files have no browser File object, so create a branded document card.
       let ext = '';
       try {
-        ext = new URL(doc.fileUrl, window.location.origin).pathname.split('.').pop().toLowerCase();
+        ext = new URL(documentUrl, window.location.origin).pathname.split('.').pop().toLowerCase();
       } catch {
         ext = String(doc.fileType || '').toLowerCase();
       }
