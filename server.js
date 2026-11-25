@@ -48,14 +48,16 @@ let adminDb = null;
 let adminAuth = null;
 
 try {
-  const admin = require('firebase-admin');
+  const { cert, getApps, initializeApp } = require('firebase-admin/app');
+  const { getAuth } = require('firebase-admin/auth');
+  const { getFirestore } = require('firebase-admin/firestore');
   if (process.env.FIREBASE_SERVICE_ACCOUNT) {
     const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
-    admin.initializeApp({
-      credential: admin.credential.cert(serviceAccount)
-    });
-    adminDb = admin.firestore();
-    adminAuth = admin.auth();
+    const firebaseApp = getApps().length
+      ? getApps()[0]
+      : initializeApp({ credential: cert(serviceAccount) });
+    adminDb = getFirestore(firebaseApp);
+    adminAuth = getAuth(firebaseApp);
     console.log('Firebase Admin initialized successfully');
   } else {
     console.warn('Firebase Admin not initialized: FIREBASE_SERVICE_ACCOUNT missing');
