@@ -649,7 +649,7 @@ const [statsLoading, setStatsLoading] = useState(true);
             onOpenDocument={handleReadOnline}
             onOpenBookmark={handleOpenBookmark}
             onBrowseCourses={() => setView('courses')}
-            onOpenLearning={() => setView('documents')}
+            onOpenLearning={() => setView('courses')}
           />
         )}
         {loadError && <div role="status" className="mx-auto my-4 max-w-5xl rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"><p>{loadError}</p><button type="button" className="mt-2 font-semibold underline" onClick={() => setResourceRefreshKey((key) => key + 1)}>Retry loading documents</button></div>}
