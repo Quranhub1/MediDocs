@@ -645,20 +645,13 @@ const [statsLoading, setStatsLoading] = useState(true);
                               onError={(event) => { event.currentTarget.style.display = 'none'; }}
                             />
                           )}
-                          {String(doc.status || '').toLowerCase() === 'premium' && (
-                            <span className="absolute right-3 top-3 rounded-full bg-amber-400 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-amber-950 shadow">
-                              Premium
-                            </span>
-                          )}
                         </div>
 
                         <div className="flex flex-1 flex-col p-5">
                           <div className="mb-2 flex items-center gap-2">
-                            {String(doc.status || '').toLowerCase() !== 'premium' && (
-                              <span className="rounded-md bg-gray-100 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:bg-gray-700 dark:text-gray-300">
-                                Free
-                              </span>
-                            )}
+                            <span className={`rounded-md px-2 py-1 text-[10px] font-bold uppercase tracking-wider ${String(doc.status || '').toLowerCase() === 'premium' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'}`}>
+                              {String(doc.status || '').toLowerCase() === 'premium' ? 'Premium' : 'Free'}
+                            </span>
                           </div>
                           <h3 className="line-clamp-2 text-lg font-bold leading-snug text-gray-900 dark:text-dark-text">
                             {doc.title || doc.name || doc.id || 'Untitled document'}
