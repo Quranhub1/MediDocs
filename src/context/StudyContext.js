@@ -11,7 +11,8 @@ import {
   orderBy,
   getDocs,
   onSnapshot,
-  runTransaction
+  runTransaction,
+  limit
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from './AuthContext';
@@ -110,7 +111,7 @@ export const StudyProvider = ({ children }) => {
       return;
     }
     try {
-      const snapshot = await getDocs(collection(db, 'users', currentUser.uid, 'learningReviews'));
+      const snapshot = await getDocs(query(collection(db, 'users', currentUser.uid, 'learningReviews'), limit(100)));
       const items = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
       setLearningReviews(items);
       console.info('[LEARNING] Loaded review schedule:', items.length);
@@ -128,7 +129,8 @@ export const StudyProvider = ({ children }) => {
     try {
       const q = query(
         collection(db, 'users', currentUser.uid, 'badges'),
-        orderBy('earnedAt', 'desc')
+        orderBy('earnedAt', 'desc'),
+        limit(100)
       );
       const snapshot = await getDocs(q);
       setBadges(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
@@ -143,7 +145,7 @@ export const StudyProvider = ({ children }) => {
       return;
     }
     try {
-      const snapshot = await getDocs(collection(db, 'users', currentUser.uid, 'studyNotes'));
+      const snapshot = await getDocs(query(collection(db, 'users', currentUser.uid, 'studyNotes'), limit(100)));
       const notes = snapshot.docs
         .map((item) => ({ id: item.id, ...item.data() }))
         .sort((a, b) => {
@@ -166,7 +168,7 @@ export const StudyProvider = ({ children }) => {
       return;
     }
     try {
-      const snapshot = await getDocs(collection(db, 'users', currentUser.uid, 'flashcards'));
+      const snapshot = await getDocs(query(collection(db, 'users', currentUser.uid, 'flashcards'), limit(100)));
       const cards = snapshot.docs
         .map((item) => ({ id: item.id, ...item.data() }))
         .sort((a, b) => {
@@ -189,7 +191,7 @@ export const StudyProvider = ({ children }) => {
       return;
     }
     try {
-      const snapshot = await getDocs(collection(db, 'users', currentUser.uid, 'quizzes'));
+      const snapshot = await getDocs(query(collection(db, 'users', currentUser.uid, 'quizzes'), limit(100)));
       const items = snapshot.docs
         .map((item) => ({ id: item.id, ...item.data() }))
         .sort((a, b) => {
