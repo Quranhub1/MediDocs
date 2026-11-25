@@ -469,6 +469,39 @@ const [statsLoading, setStatsLoading] = useState(true);
     return true;
   };
 
+  const handleOpenBookmark = async (bookmark) => {
+    if (!bookmark?.courseId || !bookmark?.semesterId || !bookmark?.unitId) {
+      setView('courses');
+      addToast('Choose the saved material from its course to reopen it.', 'info');
+      return;
+    }
+    const course = courses.find((item) => item.id === bookmark.courseId);
+    if (!course) {
+      setView('courses');
+      addToast('Browse courses to locate this saved material.', 'info');
+      return;
+    }
+    try {
+      const [semesterResult, unitResult] = await Promise.all([
+        fetchSemesters(bookmark.courseId),
+        fetchCourseUnits(bookmark.courseId, bookmark.semesterId)
+      ]);
+      const semester = semesterResult.data?.find((item) => item.id === bookmark.semesterId);
+      const unit = unitResult.data?.find((item) => item.id === bookmark.unitId);
+      if (!semester || !unit) throw new Error('The saved course location is no longer available.');
+      setSelectedCourse(course);
+      setSelectedSemester(semester);
+      setSelectedUnit(unit);
+      setSelectedDocument(null);
+      setShowReader(false);
+      setView('documents');
+    } catch (error) {
+      console.error('[BOOKMARKS] Could not open saved material location:', error);
+      setView('courses');
+      addToast('Could not locate that saved material. Browse the course instead.', 'warning');
+    }
+  };
+
   const handleReadOnline = (doc) => {
     if (!canAccessDocument(doc)) return;
     const documentId = getAnalyticsDocumentId(doc);
@@ -614,6 +647,7 @@ const [statsLoading, setStatsLoading] = useState(true);
             flashcards={flashcards}
             quizzes={quizzes}
             onOpenDocument={handleReadOnline}
+            onOpenBookmark={handleOpenBookmark}
             onBrowseCourses={() => setView('courses')}
             onOpenLearning={() => setView('documents')}
           />
