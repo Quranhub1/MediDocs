@@ -516,7 +516,7 @@ const [statsLoading, setStatsLoading] = useState(true);
   };
 
   const handleOpenRecentDocument = (item) => {
-    if (item?.fileUrl || item?.filePath || item?.url) {
+    if (getDocumentUrl(item)) {
       handleReadOnline(item);
       return;
     }
