@@ -92,6 +92,12 @@ export const BookmarkProvider = ({ children }) => {
           semesterId: document.semesterId,
           unitId: document.unitId,
           filePath: document.filePath,
+          fileUrl: document.fileUrl || document.url || null,
+          fileType: document.fileType || null,
+          fullPath: document.fullPath || null,
+          courseName: document.courseName || document.course || null,
+          unitName: document.unitName || document.unit || null,
+          status: document.status || 'free',
           thumbnailUrl: document.thumbnailUrl,
           description: document.description,
           createdAt: serverTimestamp()
