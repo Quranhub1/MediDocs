@@ -26,7 +26,7 @@ import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { useViewLimit } from '../hooks/useViewLimit';
 import PaymentModal from './PaymentModal';
-import { fetchLatestDocuments, subscribeToCourses, subscribeToSemesters, subscribeToCourseUnits, subscribeToDocuments, generateAndSaveDocumentThumbnail, fetchSemesters, fetchCourseUnits } from '../services/FirestoreService';
+import { fetchLatestDocuments, subscribeToCourses, subscribeToSemesters, subscribeToCourseUnits, subscribeToDocuments, generateAndSaveDocumentThumbnail, fetchSemesters, fetchCourseUnits, fetchDocuments } from '../services/FirestoreService';
 import { getDocumentUrl, downloadDocument } from '../utils/documentActions';
 
 const getAnalyticsDocumentId = (doc) => {
@@ -482,24 +482,45 @@ const [statsLoading, setStatsLoading] = useState(true);
       return;
     }
     try {
-      const [semesterResult, unitResult] = await Promise.all([
+      const [semesterResult, unitResult, documentResult] = await Promise.all([
         fetchSemesters(bookmark.courseId),
-        fetchCourseUnits(bookmark.courseId, bookmark.semesterId)
+        fetchCourseUnits(bookmark.courseId, bookmark.semesterId),
+        fetchDocuments(bookmark.courseId, bookmark.semesterId, bookmark.unitId)
       ]);
       const semester = semesterResult.data?.find((item) => item.id === bookmark.semesterId);
       const unit = unitResult.data?.find((item) => item.id === bookmark.unitId);
       if (!semester || !unit) throw new Error('The saved course location is no longer available.');
+      const unitDocuments = documentResult.success ? documentResult.data || [] : [];
       setSelectedCourse(course);
       setSelectedSemester(semester);
       setSelectedUnit(unit);
+      setDocuments(unitDocuments);
       setSelectedDocument(null);
       setShowReader(false);
       setView('documents');
+
+      const savedDocument = unitDocuments.find((item) =>
+        (bookmark.documentId && item.id === bookmark.documentId) ||
+        (bookmark.fullPath && item.fullPath === bookmark.fullPath)
+      );
+      if (savedDocument) {
+        handleReadOnline(savedDocument);
+      } else {
+        addToast('Opened the saved course unit. The original document may have been moved or deleted.', 'info');
+      }
     } catch (error) {
       console.error('[BOOKMARKS] Could not open saved material location:', error);
       setView('courses');
       addToast('Could not locate that saved material. Browse the course instead.', 'warning');
     }
+  };
+
+  const handleOpenRecentDocument = (item) => {
+    if (item?.fileUrl || item?.filePath || item?.url) {
+      handleReadOnline(item);
+      return;
+    }
+    void handleOpenBookmark(item);
   };
 
   const handleReadOnline = (doc) => {
@@ -646,7 +667,7 @@ const [statsLoading, setStatsLoading] = useState(true);
             studyNotes={studyNotes}
             flashcards={flashcards}
             quizzes={quizzes}
-            onOpenDocument={handleReadOnline}
+            onOpenDocument={handleOpenRecentDocument}
             onOpenBookmark={handleOpenBookmark}
             onBrowseCourses={() => setView('courses')}
             onOpenLearning={() => setView('courses')}
