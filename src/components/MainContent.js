@@ -71,6 +71,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   const [subLoading, setSubLoading] = useState(false);
   const [subLoadError, setSubLoadError] = useState('');
   const [semestersRetryKey, setSemestersRetryKey] = useState(0);
+  const [navigationRestored, setNavigationRestored] = useState(false);
   const [selectedCourse, setSelectedCourse] = useState(null);
   const [selectedSemester, setSelectedSemester] = useState(null);
   const [selectedUnit, setSelectedUnit] = useState(null);
@@ -176,24 +177,28 @@ const [statsLoading, setStatsLoading] = useState(true);
   }, [courses]);
 
   useEffect(() => {
-    // Preserve the selected hierarchy across browser reloads. The previous
-    // implementation stored only "#view=documents", so a reload recreated the
-    // view with no selected course/semester/unit and rendered "No documents".
+    // Restore first, then allow persistence. Without this gate the save effect
+    // can overwrite the last-known navigation snapshot with initial empty state
+    // during the same mount that is trying to restore it.
     try {
       const saved = JSON.parse(sessionStorage.getItem('medidocs_navigation_state_v1') || 'null');
-      if (!saved) return;
-      if (saved.course) setSelectedCourse(saved.course);
-      if (saved.semester) setSelectedSemester(saved.semester);
-      if (saved.unit) setSelectedUnit(saved.unit);
-      if (Array.isArray(saved.semesters)) setSemesters(saved.semesters);
-      if (Array.isArray(saved.courseUnits)) setCourseUnits(saved.courseUnits);
-      if (Array.isArray(saved.documents)) setDocuments(saved.documents);
+      if (saved && typeof saved === 'object') {
+        if (saved.course) setSelectedCourse(saved.course);
+        if (saved.semester) setSelectedSemester(saved.semester);
+        if (saved.unit) setSelectedUnit(saved.unit);
+        if (Array.isArray(saved.semesters)) setSemesters(saved.semesters);
+        if (Array.isArray(saved.courseUnits)) setCourseUnits(saved.courseUnits);
+        if (Array.isArray(saved.documents)) setDocuments(saved.documents);
+      }
     } catch (error) {
       console.info('[NAVIGATION] Saved navigation state unavailable:', error?.message);
+    } finally {
+      setNavigationRestored(true);
     }
   }, []);
 
   useEffect(() => {
+    if (!navigationRestored) return;
     try {
       sessionStorage.setItem('medidocs_navigation_state_v1', JSON.stringify({
         course: selectedCourse,
@@ -206,7 +211,7 @@ const [statsLoading, setStatsLoading] = useState(true);
     } catch (error) {
       console.info('[NAVIGATION] Could not persist navigation state:', error?.message);
     }
-  }, [selectedCourse, selectedSemester, selectedUnit, semesters, courseUnits, documents]);
+  }, [navigationRestored, selectedCourse, selectedSemester, selectedUnit, semesters, courseUnits, documents]);
 
   const handleCourseClick = (course) => {
     // Selecting a course must always enter its semester list, never leave a
