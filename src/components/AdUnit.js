@@ -30,7 +30,7 @@ const AdUnit = ({ adUnitId, className = 'ad-unit', placement = 'article' }) => {
       if (container.parentNode) container.parentNode.removeChild(container);
       if (script.parentNode) script.parentNode.removeChild(script);
     };
-  }, [adUnitId, placement]);
+  }, [adUnitId, className, placement]);
 
   return (
     <div id={`mediadocs-ad-${placement}`} className={className} style={{ minHeight: '280px', margin: '20px 0' }} />
