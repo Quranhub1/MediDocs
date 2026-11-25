@@ -24,8 +24,10 @@ export const BookmarkProvider = ({ children }) => {
   useEffect(() => {
     if (isAuthenticated && currentUser && db) {
       void loadBookmarks();
+      void loadRecentSearches();
     } else {
       setBookmarks([]);
+      setRecentSearches([]);
     }
 
     if (db) {
@@ -37,11 +39,26 @@ export const BookmarkProvider = ({ children }) => {
   const loadBookmarks = async () => {
     if (!isAuthenticated || !currentUser || !db) return;
     try {
-      const q = query(collection(db, 'users', currentUser.uid, 'bookmarks'), orderBy('createdAt', 'desc'));
+      const q = query(collection(db, 'users', currentUser.uid, 'bookmarks'), orderBy('createdAt', 'desc'), limit(100));
       const snapshot = await getDocs(q);
       setBookmarks(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
     } catch (error) {
       console.error('Error loading bookmarks:', error);
+    }
+  };
+
+  const loadRecentSearches = async () => {
+    if (!isAuthenticated || !currentUser || !db) return;
+    try {
+      const q = query(
+        collection(db, 'users', currentUser.uid, 'recentSearches'),
+        orderBy('createdAt', 'desc'),
+        limit(10)
+      );
+      const snapshot = await getDocs(q);
+      setRecentSearches(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+    } catch (error) {
+      console.error('Error loading recent searches:', error);
     }
   };
 
