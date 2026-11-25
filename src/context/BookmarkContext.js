@@ -116,6 +116,18 @@ export const BookmarkProvider = ({ children }) => {
       };
       const recentRef = doc(collection(db, 'users', currentUser.uid, 'recentSearches'));
       await setDoc(recentRef, recent);
+
+      // Keep the persisted history bounded as well as the in-memory list.
+      // Fetching only the newest 11 records lets us remove older entries
+      // without scanning an ever-growing user subcollection.
+      const historyQuery = query(
+        collection(db, 'users', currentUser.uid, 'recentSearches'),
+        orderBy('createdAt', 'desc'),
+        limit(11)
+      );
+      const historySnapshot = await getDocs(historyQuery);
+      await Promise.all(historySnapshot.docs.slice(10).map((item) => deleteDoc(item.ref)));
+
       setRecentSearches(prev => [{ id: recentRef.id, ...recent }, ...prev.filter(s => s.term !== searchTerm.trim())].slice(0, 10));
     } catch (error) {
       console.error('Error saving search:', error);
