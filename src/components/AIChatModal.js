@@ -4,7 +4,6 @@ const AIChatModal = ({ show, onClose }) => {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [useOpenAI, setUseOpenAI] = useState(false);
 
   // Check if OpenAI API key is available
   const openAIApiKey = process.env.REACT_APP_OPENAI_API_KEY;
