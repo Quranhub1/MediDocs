@@ -25,6 +25,7 @@ const StudentDashboard = ({
   flashcards = [],
   quizzes = [],
   onOpenDocument,
+  onOpenBookmark,
   onBrowseCourses,
   onOpenLearning
 }) => {
@@ -116,10 +117,11 @@ const StudentDashboard = ({
             {saved.length ? (
               <div className="space-y-2">
                 {saved.map((item) => (
-                  <div key={item.id} className="flex items-center gap-3 rounded-lg bg-gray-50 dark:bg-gray-800/60 p-3">
+                  <button key={item.id} type="button" onClick={() => onOpenBookmark?.(item)} className="flex w-full items-center gap-3 rounded-lg bg-gray-50 dark:bg-gray-800/60 p-3 text-left hover:bg-emerald-50 dark:hover:bg-emerald-900/20">
                     {item.thumbnailUrl ? <img src={item.thumbnailUrl} alt="" className="h-9 w-9 rounded-md object-cover" loading="lazy" /> : <FileText size={18} className="shrink-0 text-gray-500" />}
                     <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-800 dark:text-dark-text">{item.title || 'Saved document'}</span>
-                  </div>
+                    <ArrowRight size={15} className="shrink-0 text-gray-400" />
+                  </button>
                 ))}
               </div>
             ) : <p className="text-sm text-gray-500 dark:text-dark-muted">Bookmark documents to keep them together here.</p>}
