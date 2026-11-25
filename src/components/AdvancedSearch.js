@@ -44,7 +44,7 @@ const classify = (item, fallback = 'notes') => {
 
 const dateValue = (item) => item.createdAtDate?.getTime?.() || item.createdAt?.toDate?.()?.getTime?.() || 0;
 
-const AdvancedSearch = ({ onClose, onViewChange }) => {
+const AdvancedSearch = ({ onClose, onViewChange, onSelectResult }) => {
   const { recentSearches, clearRecentSearches, addRecentSearch, isBookmarked } = useBookmarks();
   const [searchQuery, setSearchQuery] = useState('');
   const [results, setResults] = useState({ courses: [], notes: [], flashcards: [], questions: [], drugs: [], cases: [] });
@@ -74,13 +74,6 @@ const AdvancedSearch = ({ onClose, onViewChange }) => {
       const grouped = { courses: matches(courseResult.data || []), notes: [], flashcards: [], questions: [], drugs: [], cases: [] };
       matches(documentResult.data || []).forEach((item) => grouped[classify(item)].push(item));
 
-      Object.keys(grouped).forEach((key) => {
-        grouped[key].sort((a, b) => {
-          if (sortBy === 'newest') return dateValue(b) - dateValue(a);
-          if (sortBy === 'alpha') return textOf(a).localeCompare(textOf(b));
-          return (b._searchScore || 0) - (a._searchScore || 0);
-        });
-      });
       setResults(grouped);
       await addRecentSearch(clean);
     } catch (e) {
@@ -91,9 +84,25 @@ const AdvancedSearch = ({ onClose, onViewChange }) => {
     }
   };
 
-  const total = useMemo(() => Object.values(results).reduce((sum, items) => sum + items.length, 0), [results]);
+  const sortedResults = useMemo(() => {
+    const sorted = {};
+    Object.entries(results).forEach(([key, items]) => {
+      sorted[key] = [...items].sort((a, b) => {
+        if (sortBy === 'newest') return dateValue(b) - dateValue(a);
+        if (sortBy === 'alpha') return textOf(a).localeCompare(textOf(b));
+        return (b._searchScore || 0) - (a._searchScore || 0);
+      });
+    });
+    return sorted;
+  }, [results, sortBy]);
+
+  const total = useMemo(() => Object.values(sortedResults).reduce((sum, items) => sum + items.length, 0), [sortedResults]);
 
   const selectResult = (item, groupId) => {
+    if (typeof onSelectResult === 'function') {
+      onSelectResult(item, groupId);
+      return;
+    }
     if (groupId === 'courses' && item.id && onViewChange) {
       onViewChange('courses');
       onClose();
@@ -136,7 +145,7 @@ const AdvancedSearch = ({ onClose, onViewChange }) => {
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <span className="text-sm font-semibold text-gray-700 dark:text-dark-text">{total ? `${total} result${total === 1 ? '' : 's'}` : 'Search by category'}</span>
           <div className="flex gap-2">
-            <select value={sortBy} onChange={(e) => { setSortBy(e.target.value); if (searchQuery.trim()) runSearch(searchQuery); }} className="touch-target px-2 py-2 rounded-lg border border-gray-200 dark:border-dark-border bg-white dark:bg-dark-bg text-xs text-gray-700 dark:text-dark-text" aria-label="Sort search results">
+            <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="touch-target px-2 py-2 rounded-lg border border-gray-200 dark:border-dark-border bg-white dark:bg-dark-bg text-xs text-gray-700 dark:text-dark-text" aria-label="Sort search results">
               <option value="relevance">Relevance</option>
               <option value="newest">Newest</option>
               <option value="alpha">A-Z</option>
@@ -163,12 +172,12 @@ const AdvancedSearch = ({ onClose, onViewChange }) => {
             <section key={group.id} className="rounded-2xl border border-gray-200 dark:border-dark-border overflow-hidden" aria-labelledby={`search-group-${group.id}`}>
               <div className="px-4 py-3 bg-gray-50 dark:bg-gray-800/70 flex items-center justify-between">
                 <h3 id={`search-group-${group.id}`} className="font-bold text-gray-900 dark:text-dark-text">{group.icon} {group.label}</h3>
-                <span className="text-xs text-gray-500 dark:text-dark-muted">{results[group.id].length}</span>
+                <span className="text-xs text-gray-500 dark:text-dark-muted">{sortedResults[group.id].length}</span>
               </div>
               <div className="p-3">
                 {results[group.id].length ? (
                   <div className="space-y-2">
-                    {results[group.id].slice(0, 8).map((item) => (
+                    {sortedResults[group.id].slice(0, 8).map((item) => (
                       <article key={`${group.id}-${item.id}`} className="p-3 rounded-xl bg-white dark:bg-dark-bg border border-gray-100 dark:border-dark-border hover:border-emerald-300 dark:hover:border-emerald-700 transition-colors">
                         <button type="button" className="w-full text-left touch-target" onClick={() => selectResult(item, group.id)}>
                           <div className="flex justify-between gap-2">
