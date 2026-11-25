@@ -12,17 +12,28 @@ export const useTheme = () => {
 
 export const ThemeProvider = ({ children }) => {
   const [theme, setTheme] = useState(() => {
-    const saved = localStorage.getItem('medidocs_theme');
-    return saved || 'light';
+    let initialTheme = 'light';
+    try {
+      initialTheme = localStorage.getItem('medidocs_theme') || 'light';
+    } catch (error) {
+      console.warn('Could not read saved theme preference:', error);
+    }
+
+    // Apply the theme before the first browser paint to prevent a light
+    // background flash while React effects are waiting to run.
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', initialTheme === 'dark');
+    }
+    return initialTheme;
   });
 
   useEffect(() => {
-    localStorage.setItem('medidocs_theme', theme);
-    if (theme === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
+    try {
+      localStorage.setItem('medidocs_theme', theme);
+    } catch (error) {
+      console.warn('Could not persist theme preference:', error);
     }
+    document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
 
   const toggleTheme = () => {
