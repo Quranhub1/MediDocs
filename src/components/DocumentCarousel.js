@@ -36,7 +36,7 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
   const displayDocs = useMemo(() => {
     if (!Array.isArray(documents)) return [];
 
-    const latestDocs = documents.filter(doc => doc?.time?.toLowerCase() === 'latest' || doc?.status?.toLowerCase() === 'latest');
+    const latestDocs = documents.filter(doc => String(doc?.time || '').toLowerCase() === 'latest');
     if (latestDocs.length > 0) return latestDocs.slice(0, 10);
 
     return [...documents]
@@ -55,7 +55,7 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
   };
 
   const getThumbnailUrl = (doc) => doc?.thumbnail || doc?.thumbnailUrl || null;
-  const isShowingLatest = displayDocs.length > 0 && documents?.some(doc => doc?.time?.toLowerCase() === 'latest');
+  const isShowingLatest = displayDocs.length > 0 && documents?.some(doc => String(doc?.time || '').toLowerCase() === 'latest');
 
   useEffect(() => {
     setCurrentIndex(0);
