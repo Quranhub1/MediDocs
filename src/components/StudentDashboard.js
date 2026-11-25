@@ -77,7 +77,7 @@ const StudentDashboard = ({
           {recent.length ? (
             <div className="space-y-2">
               {recent.map((item) => {
-                const canReopen = Boolean(item.fileUrl || item.filePath || item.url);
+                const canReopen = typeof onOpenDocument === 'function';
                 return (
                   <button
                     key={item.documentId || item.id}
