@@ -1004,6 +1004,25 @@ export const createStorageFolder = async (folderName) => {
 };
 
 // Decline payment
+
+// Mark a payment approved only after the administrator has verified the incoming
+// mobile-money transaction. Keep the payment record as an auditable receipt.
+export const approvePayment = async (paymentId, adminEmail = '') => {
+  try {
+    const paymentRef = docRef(db, 'payments', paymentId);
+    await updateDoc(paymentRef, {
+      status: 'approved',
+      reviewedAt: serverTimestamp(),
+      reviewedBy: adminEmail || 'admin',
+      updatedAt: serverTimestamp()
+    });
+    return { success: true };
+  } catch (error) {
+    console.error('Error approving payment:', error);
+    return { success: false, error: error.message };
+  }
+};
+
 export const declinePayment = async (paymentId) => {
   try {
     const paymentRef = docRef(db, 'payments', paymentId);
