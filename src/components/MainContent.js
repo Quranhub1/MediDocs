@@ -117,6 +117,7 @@ const [statsLoading, setStatsLoading] = useState(true);
         console.error('[RESOURCES] Latest documents could not be loaded:', result?.error || 'Unknown resource index error');
         setLoadError(result?.error || 'Latest documents are temporarily unavailable');
         setLoading(false);
+        window.clearTimeout(loadingFailsafe);
         return;
       }
       const resources = (result.data || []).filter((item) => item?.status !== 'deleted');
