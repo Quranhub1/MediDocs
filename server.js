@@ -1251,8 +1251,10 @@ async function rotateFeaturedDocuments() {
 
     const activeCount = Math.min(retained.length, FEATURED_DOCUMENT_LIMIT);
     const slots = Math.max(0, FEATURED_DOCUMENT_LIMIT - activeCount);
-    const latestPaths = new Set(latest.map((item) => item.ref.path));
-    const candidates = available.filter((item) => !latestPaths.has(item.ref.path));
+    const retainedPaths = new Set(retained.slice(0, FEATURED_DOCUMENT_LIMIT).map(({ item }) => item.ref.path));
+    // Expired and overflowed entries are eligible again only after all never-
+    // featured documents have had priority in the promotion queue.
+    const candidates = available.filter((item) => !retainedPaths.has(item.ref.path));
 
     const neverFeatured = candidates
       .filter((item) => !getFeaturedTimestampMillis(item.data()?.lastFeaturedAt))
