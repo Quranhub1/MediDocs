@@ -40,7 +40,7 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
 
   const displayDocuments = useMemo(() => {
     if (!documents || documents.length === 0) return [];
-    const latestDocs = documents.filter(doc => doc.time === 'latest' || doc.status === 'latest');
+    const latestDocs = documents.filter(doc => String(doc?.time || '').toLowerCase() === 'latest');
     if (latestDocs.length > 0) return latestDocs.slice(0, 10);
     const sortedDocs = [...documents].sort((a, b) => {
       const dateA = a.createdAtDate ? a.createdAtDate : convertToDate(a.createdAt);
