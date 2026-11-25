@@ -83,6 +83,7 @@ const [statsLoading, setStatsLoading] = useState(true);
   const [showLearningHub, setShowLearningHub] = useState(false);
   const [showStudyGroups, setShowStudyGroups] = useState(false);
   const [loadError, setLoadError] = useState(null);
+  const thumbnailJobsRef = useRef(new Set());
 
   useEffect(() => {
     let mounted = true;
@@ -309,6 +310,48 @@ const [statsLoading, setStatsLoading] = useState(true);
     return unsubscribe;
   }, [selectedCourse?.id, selectedSemester?.id, selectedUnit?.id]);
 
+
+  // Generate missing document-card thumbnails as soon as a course unit is opened.
+  // Jobs run sequentially to avoid bursts of Cloudinary uploads and backend writes.
+  useEffect(() => {
+    if (view !== 'documents' || !selectedUnit?.id || documents.length === 0) return;
+
+    const documentsNeedingThumbnails = documents.filter((item) => {
+      const hasThumbnail = item?.thumbnailUrl || item?.thumbnail || item?.thumbnailURL ||
+        item?.thumbnail_url || item?.previewUrl || item?.coverImageUrl;
+      const jobKey = item?.fullPath || [item?.courseId, item?.semesterId, item?.unitId, item?.id].join('/');
+      return !hasThumbnail && getDocumentUrl(item) && !thumbnailJobsRef.current.has(jobKey);
+    });
+
+    const generateMissingThumbnails = async () => {
+      for (const item of documentsNeedingThumbnails) {
+        const jobKey = item?.fullPath || [item?.courseId, item?.semesterId, item?.unitId, item?.id].join('/');
+        thumbnailJobsRef.current.add(jobKey);
+        try {
+          const result = await generateAndSaveDocumentThumbnail(item);
+          if (!result?.success || !result.thumbnailUrl) continue;
+
+          const matchesDocument = (candidate) => item.fullPath && candidate?.fullPath
+            ? item.fullPath === candidate.fullPath
+            : candidate?.id === item.id && candidate?.courseId === item.courseId &&
+              candidate?.semesterId === item.semesterId && candidate?.unitId === item.unitId;
+          const withThumbnail = (candidate) => matchesDocument(candidate)
+            ? { ...candidate, thumbnailUrl: result.thumbnailUrl }
+            : candidate;
+
+          setDocuments((current) => current.map(withThumbnail));
+          setLatestDocuments((current) => current.map(withThumbnail));
+          setSelectedDocument((current) => current && matchesDocument(current)
+            ? { ...current, thumbnailUrl: result.thumbnailUrl }
+            : current);
+        } catch (error) {
+          console.warn('[THUMBNAIL] Background document-card generation failed:', error?.message || error);
+        }
+      }
+    };
+
+    void generateMissingThumbnails();
+  }, [view, selectedUnit?.id, documents]);
 
   const hasFullDocumentAccess = isAdmin || isSubscriber;
 
