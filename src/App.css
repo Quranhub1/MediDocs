@@ -22,7 +22,6 @@ body,
 body {
   margin: 0;
   -webkit-tap-highlight-color: transparent;
-  overflow-x: clip;
 }
 
 #root {
