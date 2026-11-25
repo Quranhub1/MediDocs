@@ -1,40 +1,55 @@
 /* MediDocs responsive, accessible and motion-aware UI layer */
-/* Keep the application canvas continuous while individual sections and images load. */
+/* Keep the viewport and app canvas on one stable surface in both themes. */
+:root {
+  color-scheme: light;
+  --app-canvas: #f8fafc;
+  --app-surface-placeholder: #e2e8f0;
+}
+
+html.dark {
+  color-scheme: dark;
+  --app-canvas: #0f172a;
+  --app-surface-placeholder: #1e293b;
+}
+
 html,
 body,
 #root {
   min-height: 100%;
-  background-color: #f8fafc;
+  background-color: var(--app-canvas);
+}
+
+body {
+  margin: 0;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
 }
 
 #root {
+  min-height: 100vh;
+  min-height: 100dvh;
   isolation: isolate;
 }
 
 #main-content,
 .md-page-transition {
-  background-color: #f8fafc;
+  background-color: var(--app-canvas);
 }
 
-/* Lazy-loaded images should blend into the page instead of flashing white. */
-img[loading="lazy"] {
-  background-color: #e2e8f0;
+/* Prevent lazy media from exposing a white default canvas before decoding. */
+img[loading="lazy"],
+video[loading="lazy"] {
+  background-color: var(--app-surface-placeholder);
 }
 
-.dark html,
-.dark body,
-.dark #root,
-.dark #main-content,
-.dark .md-page-transition {
-  background-color: #0f172a;
+/* A transformed, fading page wrapper can flicker during mobile compositing
+   while scrolling. Keep the page in normal flow; animate only local content. */
+.md-page-transition {
+  animation: none !important;
+  transform: none !important;
+  opacity: 1 !important;
 }
 
-.dark img[loading="lazy"] {
-  background-color: #1e293b;
-}
-
-html { scroll-behavior: smooth; }
-body { -webkit-tap-highlight-color: transparent; margin: 0; background: #f8fafc; }
 button, a, input, select, textarea { touch-action: manipulation; }
 .touch-target { min-width: 44px; min-height: 44px; }
 .skip-link { position: fixed; left: 1rem; top: -100px; z-index: 100; padding: .75rem 1rem; border-radius: .75rem; background: #111827; color: white; font-weight: 700; transition: top .2s ease; }
