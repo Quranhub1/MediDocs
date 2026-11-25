@@ -412,8 +412,13 @@ const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) =>
   if (!forceRefresh && resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
     return getStaleCache() || { success: false, quotaExceeded: true, error: resourceIndexFailureError || 'Resource index temporarily unavailable', data: [], courseCounts: [], totalDocuments: 0 };
   }
+  const controller = new AbortController();
+  const requestTimeout = window.setTimeout(() => controller.abort(), 10000);
   try {
-    const response = await fetch(`/api/resources/index?limit=${Math.max(1, Math.min(10000, Number(maxItems) || 50))}${forceRefresh ? '&refresh=1' : ''}`, { cache: forceRefresh ? 'no-store' : 'default' });
+    const response = await fetch(`/api/resources/index?limit=${Math.max(1, Math.min(10000, Number(maxItems) || 50))}${forceRefresh ? '&refresh=1' : ''}`, {
+      cache: forceRefresh ? 'no-store' : 'default',
+      signal: controller.signal
+    });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.success) {
       const error = new Error(result.error || `Resource index request failed: ${response.status}`);
@@ -435,8 +440,13 @@ const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) =>
     }
     return { ...result, data: (result.data || []).slice(0, maxItems) };
   } catch (error) {
-    console.warn('[RESOURCES] Server index unavailable:', error.message);
-    return getStaleCache() || { success: false, error: error.message, data: [], courseCounts: [], totalDocuments: 0 };
+    const message = error?.name === 'AbortError'
+      ? 'The resource service took too long to respond. Showing saved content where available.'
+      : (error?.message || 'Resource service unavailable');
+    console.warn('[RESOURCES] Server index unavailable:', message);
+    return getStaleCache() || { success: false, error: message, data: [], courseCounts: [], totalDocuments: 0 };
+  } finally {
+    window.clearTimeout(requestTimeout);
   }
 };
 
