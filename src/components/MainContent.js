@@ -630,15 +630,11 @@ const [statsLoading, setStatsLoading] = useState(true);
                   {documents.map((doc) => {
                     const thumbnail = getDocumentThumbnail(doc);
                     const documentUrl = getDocumentUrl(doc);
-                    const fileLabel = String(doc.fileType || doc.filePath || doc.fileUrl || 'document')
-                      .split('?')[0].split('.').pop().toUpperCase();
-
                     return (
                       <article key={doc.id} className="group flex h-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-xl dark:border-gray-700 dark:bg-gray-800">
                         <div className="relative aspect-[16/10] overflow-hidden bg-gradient-to-br from-emerald-100 via-teal-100 to-cyan-100 dark:from-gray-700 dark:via-gray-800 dark:to-gray-700">
                           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-emerald-700 dark:text-emerald-300" aria-hidden="true">
                             <FileText className="h-12 w-12 opacity-80" />
-                            <span className="text-xs font-bold uppercase tracking-widest">{fileLabel || 'Document'}</span>
                           </div>
                           {thumbnail && (
                             <img
@@ -658,9 +654,6 @@ const [statsLoading, setStatsLoading] = useState(true);
 
                         <div className="flex flex-1 flex-col p-5">
                           <div className="mb-2 flex items-center gap-2">
-                            <span className="rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
-                              {fileLabel || 'Document'}
-                            </span>
                             {String(doc.status || '').toLowerCase() !== 'premium' && (
                               <span className="rounded-md bg-gray-100 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:bg-gray-700 dark:text-gray-300">
                                 Free
