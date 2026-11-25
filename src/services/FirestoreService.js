@@ -180,7 +180,8 @@ export const subscribeToDocuments = (courseId, semesterId, unitId, onData, onErr
           id: item.id,
           ...data,
           fileUrl: data.fileUrl || data.filePath || data.url || '',
-          thumbnailUrl: data.thumbnailUrl || data.thumbnail || data.thumbnailURL || data.thumbnail_url || data.previewUrl || data.coverImageUrl || '',
+          // Read the canonical thumbnailUrl field directly from Firestore.
+          thumbnailUrl: typeof data.thumbnailUrl === 'string' ? data.thumbnailUrl.trim() : '',
           fullPath: data.fullPath || `${path}/${item.id}`,
           status: data.status || 'free',
           courseId,
