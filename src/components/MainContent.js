@@ -40,10 +40,18 @@ const getAnalyticsDocumentId = (doc) => {
 };
 
 const getDocumentThumbnail = (doc) => {
-  const storedThumbnail = doc?.thumbnailUrl || doc?.thumbnail || doc?.thumbnailURL ||
-    doc?.thumbnail_url || doc?.previewUrl || doc?.coverImageUrl;
-  if (storedThumbnail) return storedThumbnail;
+  // Prefer the canonical Firestore field, but keep legacy aliases readable.
+  const thumbnailUrl = [
+    doc?.thumbnailUrl,
+    doc?.thumbnail,
+    doc?.thumbnailURL,
+    doc?.thumbnail_url,
+    doc?.previewUrl,
+    doc?.coverImageUrl
+  ].find((value) => typeof value === 'string' && value.trim());
+  if (thumbnailUrl) return thumbnailUrl.trim();
 
+  // Preserve direct image documents when no generated thumbnail is stored.
   const fileUrl = doc?.fileUrl || doc?.filePath || doc?.url || '';
   const fileType = String(doc?.fileType || fileUrl).split('?')[0].split('.').pop().toLowerCase();
   return ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'].includes(fileType) ? fileUrl : null;
@@ -83,6 +91,8 @@ const [statsLoading, setStatsLoading] = useState(true);
   const [showLearningHub, setShowLearningHub] = useState(false);
   const [showStudyGroups, setShowStudyGroups] = useState(false);
   const [loadError, setLoadError] = useState(null);
+  const thumbnailJobsRef = useRef(new Set());
+  const thumbnailGenerationRunningRef = useRef(false);
 
   useEffect(() => {
     let mounted = true;
@@ -309,6 +319,54 @@ const [statsLoading, setStatsLoading] = useState(true);
     return unsubscribe;
   }, [selectedCourse?.id, selectedSemester?.id, selectedUnit?.id]);
 
+
+  // Generate missing document-card thumbnails as soon as a course unit is opened.
+  // Jobs run sequentially to avoid bursts of Cloudinary uploads and backend writes.
+  useEffect(() => {
+    if (view !== 'documents' || !selectedUnit?.id || documents.length === 0) return;
+
+    const documentsNeedingThumbnails = documents.filter((item) => {
+      const hasThumbnail = item?.thumbnailUrl || item?.thumbnail || item?.thumbnailURL ||
+        item?.thumbnail_url || item?.previewUrl || item?.coverImageUrl;
+      const jobKey = item?.fullPath || [item?.courseId, item?.semesterId, item?.unitId, item?.id].join('/');
+      return !hasThumbnail && getDocumentUrl(item) && !thumbnailJobsRef.current.has(jobKey);
+    });
+
+    const generateMissingThumbnails = async () => {
+      if (thumbnailGenerationRunningRef.current) return;
+      thumbnailGenerationRunningRef.current = true;
+      try {
+        for (const item of documentsNeedingThumbnails) {
+        const jobKey = item?.fullPath || [item?.courseId, item?.semesterId, item?.unitId, item?.id].join('/');
+        thumbnailJobsRef.current.add(jobKey);
+        try {
+          const result = await generateAndSaveDocumentThumbnail(item);
+          if (!result?.success || !result.thumbnailUrl) continue;
+
+          const matchesDocument = (candidate) => item.fullPath && candidate?.fullPath
+            ? item.fullPath === candidate.fullPath
+            : candidate?.id === item.id && candidate?.courseId === item.courseId &&
+              candidate?.semesterId === item.semesterId && candidate?.unitId === item.unitId;
+          const withThumbnail = (candidate) => matchesDocument(candidate)
+            ? { ...candidate, thumbnailUrl: result.thumbnailUrl }
+            : candidate;
+
+          setDocuments((current) => current.map(withThumbnail));
+          setLatestDocuments((current) => current.map(withThumbnail));
+          setSelectedDocument((current) => current && matchesDocument(current)
+            ? { ...current, thumbnailUrl: result.thumbnailUrl }
+            : current);
+        } catch (error) {
+          console.warn('[THUMBNAIL] Background document-card generation failed:', error?.message || error);
+        }
+        }
+      } finally {
+        thumbnailGenerationRunningRef.current = false;
+      }
+    };
+
+    void generateMissingThumbnails();
+  }, [view, selectedUnit?.id, documents]);
 
   const hasFullDocumentAccess = isAdmin || isSubscriber;
 
