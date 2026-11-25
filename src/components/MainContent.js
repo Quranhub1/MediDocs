@@ -84,6 +84,7 @@ const [statsLoading, setStatsLoading] = useState(true);
   const [showStudyGroups, setShowStudyGroups] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const thumbnailJobsRef = useRef(new Set());
+  const thumbnailGenerationRunningRef = useRef(false);
 
   useEffect(() => {
     let mounted = true;
@@ -324,7 +325,10 @@ const [statsLoading, setStatsLoading] = useState(true);
     });
 
     const generateMissingThumbnails = async () => {
-      for (const item of documentsNeedingThumbnails) {
+      if (thumbnailGenerationRunningRef.current) return;
+      thumbnailGenerationRunningRef.current = true;
+      try {
+        for (const item of documentsNeedingThumbnails) {
         const jobKey = item?.fullPath || [item?.courseId, item?.semesterId, item?.unitId, item?.id].join('/');
         thumbnailJobsRef.current.add(jobKey);
         try {
@@ -347,6 +351,9 @@ const [statsLoading, setStatsLoading] = useState(true);
         } catch (error) {
           console.warn('[THUMBNAIL] Background document-card generation failed:', error?.message || error);
         }
+        }
+      } finally {
+        thumbnailGenerationRunningRef.current = false;
       }
     };
 
