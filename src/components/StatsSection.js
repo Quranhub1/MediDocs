@@ -12,7 +12,7 @@ const StatCard = ({ label, sublabel, value, tone, icon }) => {
   return (
     <div className="md-dashboard-card bg-white dark:bg-dark-card rounded-2xl border border-gray-200 dark:border-dark-border p-5 sm:p-6 hover:shadow-lg transition-all">
       <div className="flex items-center justify-between mb-4">
-        <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${cardToneClasses}`} aria-hidden="true">
+        <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${cardToneClasses[tone] || cardToneClasses.emerald}`} aria-hidden="true">
           {icon}
         </div>
       </div>
