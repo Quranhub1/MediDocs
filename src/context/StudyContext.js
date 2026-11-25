@@ -71,6 +71,7 @@ export const StudyProvider = ({ children }) => {
   const [loading, setLoading] = useState(false);
   const [learningReviews, setLearningReviews] = useState([]);
   const [learningStatsByCourse, setLearningStatsByCourse] = useState({});
+  const [recentDocuments, setRecentDocuments] = useState([]);
 
   const loadStreak = useCallback(async () => {
     if (!currentUser || currentUser.isAnonymous || !db) {
@@ -102,6 +103,24 @@ export const StudyProvider = ({ children }) => {
       });
     } catch (error) {
       console.error('[STUDY] Failed to load streak:', error);
+    }
+  }, [currentUser]);
+
+  const loadRecentDocuments = useCallback(async () => {
+    if (!currentUser || currentUser.isAnonymous || !db) {
+      setRecentDocuments([]);
+      return;
+    }
+    try {
+      const snapshot = await getDocs(query(
+        collection(db, 'users', currentUser.uid, 'documentStats'),
+        orderBy('lastViewedAt', 'desc'),
+        limit(6)
+      ));
+      setRecentDocuments(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+    } catch (error) {
+      console.error('[STUDY] Failed to load recently viewed documents:', error);
+      setRecentDocuments([]);
     }
   }, [currentUser]);
 
@@ -216,6 +235,7 @@ export const StudyProvider = ({ children }) => {
       setQuizzes([]);
       setStudyNotes([]);
       setLearningReviews([]);
+      setRecentDocuments([]);
       return undefined;
     }
 
@@ -251,7 +271,8 @@ export const StudyProvider = ({ children }) => {
       loadQuizzes(),
       loadLearningReviews(),
       loadFlashcards(),
-      loadStudyNotes()
+      loadStudyNotes(),
+      loadRecentDocuments()
     ]).catch((error) => {
       console.error('[STUDY] Failed to initialise study data:', error);
     });
@@ -259,7 +280,7 @@ export const StudyProvider = ({ children }) => {
     return () => {
       unsubscribeStudy();
     };
-  }, [currentUser, loadBadges, loadQuizzes, loadLearningReviews, loadFlashcards, loadStudyNotes]);
+  }, [currentUser, loadBadges, loadQuizzes, loadLearningReviews, loadFlashcards, loadStudyNotes, loadRecentDocuments]);
 
   // The realtime userStudyData listener above already keeps streak totals current.
   // Avoid issuing an extra getDoc after every study-time flush; doing so can
@@ -367,6 +388,10 @@ export const StudyProvider = ({ children }) => {
         }, { merge: true });
         return { uniqueViewed, views };
       });
+      setRecentDocuments((previous) => [
+        { id: getSafeStatId(cleanId), documentId: cleanId, ...metadata, viewed: true, views: result.views, lastViewedAt: new Date() },
+        ...previous.filter((item) => item.documentId !== cleanId)
+      ].slice(0, 6));
       setStreak((prev) => ({ ...prev, documentsViewed: result.uniqueViewed }));
       window.dispatchEvent(new CustomEvent('medidocs:document-activity-updated', { detail: { type: 'view', documentId: cleanId, uniqueViewed: result.uniqueViewed } }));
       console.info('[ANALYTICS] Document view recorded:', { documentId: cleanId, ...result });
@@ -883,6 +908,7 @@ export const StudyProvider = ({ children }) => {
     studyNotes,
     learningReviews,
     learningStatsByCourse,
+    recentDocuments,
     loading,
     recordStudySession,
     recordDocumentView,
@@ -901,7 +927,8 @@ export const StudyProvider = ({ children }) => {
     loadFlashcards,
     loadQuizzes,
     loadStudyNotes,
-    loadLearningReviews
+    loadLearningReviews,
+    loadRecentDocuments
   };
 
   return <StudyContext.Provider value={value}>{children}</StudyContext.Provider>;
