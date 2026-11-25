@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Loader from './Loader';
-import { BookOpen, Download, ArrowUpRight, FileText } from 'lucide-react';
+import { BookOpen, Download, FileText } from 'lucide-react';
 import LatestDocuments from './LatestDocuments';
 import CourseGrid from './CourseGrid';
 import AboutSection from './AboutSection';
