@@ -40,9 +40,16 @@ const getAnalyticsDocumentId = (doc) => {
 };
 
 const getDocumentThumbnail = (doc) => {
-  // Course document cards use the canonical Firestore thumbnailUrl field.
-  const thumbnailUrl = typeof doc?.thumbnailUrl === 'string' ? doc.thumbnailUrl.trim() : '';
-  if (thumbnailUrl) return thumbnailUrl;
+  // Prefer the canonical Firestore field, but keep legacy aliases readable.
+  const thumbnailUrl = [
+    doc?.thumbnailUrl,
+    doc?.thumbnail,
+    doc?.thumbnailURL,
+    doc?.thumbnail_url,
+    doc?.previewUrl,
+    doc?.coverImageUrl
+  ].find((value) => typeof value === 'string' && value.trim());
+  if (thumbnailUrl) return thumbnailUrl.trim();
 
   // Preserve direct image documents when no generated thumbnail is stored.
   const fileUrl = doc?.fileUrl || doc?.filePath || doc?.url || '';
