@@ -100,6 +100,16 @@ const [statsLoading, setStatsLoading] = useState(true);
     setLoading(true);
     setLoadError(null);
 
+    // A stalled resource request must never leave the entire homepage behind
+    // an endless loading screen. The service request has its own 10s timeout;
+    // this UI guard is a final fallback for unexpected promise stalls.
+    const loadingFailsafe = window.setTimeout(() => {
+      if (!mounted) return;
+      console.warn('[RESOURCES] Homepage loading guard reached its timeout.');
+      setLoadError('Study materials are taking longer than expected to load. You can retry without refreshing the page.');
+      setLoading(false);
+    }, 15000);
+
     // Explicit retries bypass browser/server homepage caches where safe.
     void fetchLatestDocuments(10, resourceRefreshKey > 0).then((result) => {
       if (!mounted) return;
@@ -113,15 +123,18 @@ const [statsLoading, setStatsLoading] = useState(true);
       setLatestDocuments(resources.slice(0, 10));
       setLoading(false);
       setLoadError(null);
+      window.clearTimeout(loadingFailsafe);
     }).catch((error) => {
       if (!mounted) return;
       console.error('[RESOURCES] Lightweight index failed:', error);
       setLoadError(error?.message || 'Latest documents are temporarily unavailable');
       setLoading(false);
+      window.clearTimeout(loadingFailsafe);
     });
 
     return () => {
       mounted = false;
+      window.clearTimeout(loadingFailsafe);
     };
   }, [resourceRefreshKey]);
 
