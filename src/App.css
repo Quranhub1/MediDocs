@@ -1,4 +1,38 @@
 /* MediDocs responsive, accessible and motion-aware UI layer */
+/* Keep the application canvas continuous while individual sections and images load. */
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: #f8fafc;
+}
+
+#root {
+  isolation: isolate;
+}
+
+#main-content,
+.md-page-transition {
+  background-color: #f8fafc;
+}
+
+/* Lazy-loaded images should blend into the page instead of flashing white. */
+img[loading="lazy"] {
+  background-color: #e2e8f0;
+}
+
+.dark html,
+.dark body,
+.dark #root,
+.dark #main-content,
+.dark .md-page-transition {
+  background-color: #0f172a;
+}
+
+.dark img[loading="lazy"] {
+  background-color: #1e293b;
+}
+
 html { scroll-behavior: smooth; }
 body { -webkit-tap-highlight-color: transparent; margin: 0; background: #f8fafc; }
 button, a, input, select, textarea { touch-action: manipulation; }
