@@ -19,7 +19,9 @@ import AdvancedSearch from './AdvancedSearch';
 import Articles from './Articles';
 import LearningHub from './LearningHub';
 import StudyGroups from './StudyGroups';
+import StudentDashboard from './StudentDashboard';
 import { useStudy } from '../context/StudyContext';
+import { useBookmarks } from '../context/BookmarkContext';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { useViewLimit } from '../hooks/useViewLimit';
@@ -58,7 +60,8 @@ const getDocumentThumbnail = (doc) => {
 };
 
 const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, onContactClick, onAIChatClick, setView }) => {
-  const { recordDocumentView, recordDocumentDownload, recordDocumentProgress } = useStudy();
+  const { recordDocumentView, recordDocumentDownload, recordDocumentProgress, recentDocuments, streak, studyNotes, flashcards, quizzes } = useStudy();
+  const { bookmarks } = useBookmarks();
   const { addToast } = useToast();
   const { isAuthenticated, isAdmin, isBanned, refreshUserProfile } = useAuth();
   const { limitReached, hasViewed, recordView, isSubscriber, FREE_VIEW_LIMIT } = useViewLimit(userProfile);
@@ -471,11 +474,21 @@ const [statsLoading, setStatsLoading] = useState(true);
     const documentId = getAnalyticsDocumentId(doc);
     setSelectedDocument(doc);
     void recordDocumentView(documentId, {
-      title: doc?.title || null,
+      documentId,
+      id: doc?.id || null,
+      fullPath: doc?.fullPath || null,
+      title: doc?.title || 'Untitled document',
       courseId: doc?.courseId || selectedCourse?.id || null,
       semesterId: doc?.semesterId || selectedSemester?.id || null,
       unitId: doc?.unitId || selectedUnit?.id || null,
-      courseName: doc?.courseName || selectedCourse?.name || null
+      courseName: doc?.courseName || selectedCourse?.name || null,
+      unitName: doc?.unitName || selectedUnit?.name || null,
+      fileUrl: doc?.fileUrl || doc?.url || null,
+      filePath: doc?.filePath || null,
+      fileType: doc?.fileType || null,
+      thumbnailUrl: getDocumentThumbnail(doc),
+      status: doc?.status || 'free',
+      description: doc?.description || null
     });
     setShowReader(true);
     // Generate and persist the thumbnail on first view without delaying the reader.
@@ -592,6 +605,19 @@ const [statsLoading, setStatsLoading] = useState(true);
       <div>
         <HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} onViewChange={setView} />
         <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} />
+        {isAuthenticated && (
+          <StudentDashboard
+            recentDocuments={recentDocuments}
+            bookmarks={bookmarks}
+            streak={streak}
+            studyNotes={studyNotes}
+            flashcards={flashcards}
+            quizzes={quizzes}
+            onOpenDocument={handleReadOnline}
+            onBrowseCourses={() => setView('courses')}
+            onOpenLearning={() => setView('documents')}
+          />
+        )}
         {loadError && <div role="status" className="mx-auto my-4 max-w-5xl rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"><p>{loadError}</p><button type="button" className="mt-2 font-semibold underline" onClick={() => setResourceRefreshKey((key) => key + 1)}>Retry loading documents</button></div>}
         <StatsSection totalCourses={totalCourses} totalSemesters={totalSemesters} totalCourseUnits={totalCourseUnits} statsLoading={statsLoading} />
         {!isAuthenticated && (
