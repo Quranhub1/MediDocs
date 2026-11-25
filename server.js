@@ -1150,6 +1150,182 @@ async function buildResourceIndex() {
     generatedAt: new Date().toISOString()
   };
 }
+
+// Rotate homepage featured documents across the complete Firestore hierarchy.
+// Each document remains featured for 30 days. Documents never featured before
+// are selected first (oldest first); after the full catalogue has appeared,
+// previously featured documents cycle by their oldest lastFeaturedAt value.
+const FEATURED_DOCUMENT_LIMIT = 10;
+const FEATURED_DOCUMENT_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const FEATURED_ROTATION_CHECK_MS = 6 * 60 * 60 * 1000;
+let featuredRotationInProgress = false;
+
+const getFeaturedTimestampMillis = (value) => {
+  if (!value) return 0;
+  if (typeof value.toMillis === 'function') return value.toMillis();
+  if (typeof value.toDate === 'function') return value.toDate().getTime();
+  const parsed = new Date(value).getTime();
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+async function rotateFeaturedDocuments() {
+  if (!adminDb || featuredRotationInProgress) return;
+  featuredRotationInProgress = true;
+
+  const now = new Date();
+  const lockRef = adminDb.collection('config').doc('featuredDocumentRotation');
+  let lockAcquired = false;
+
+  try {
+    lockAcquired = await adminDb.runTransaction(async (transaction) => {
+      const lockSnapshot = await transaction.get(lockRef);
+      const lockUntil = getFeaturedTimestampMillis(lockSnapshot.data()?.lockUntil);
+      if (lockUntil > now.getTime()) return false;
+      transaction.set(lockRef, {
+        lockUntil: new Date(now.getTime() + 20 * 60 * 1000),
+        lastStartedAt: now
+      }, { merge: true });
+      return true;
+    });
+
+    if (!lockAcquired) {
+      console.info('[FEATURED] Another rotation process currently holds the lock.');
+      return;
+    }
+
+    const snapshot = await adminDb.collectionGroup('documents').get();
+    const available = snapshot.docs.filter((item) => {
+      const data = item.data() || {};
+      return String(data.status || '').toLowerCase() !== 'deleted';
+    });
+
+    const latest = available.filter((item) =>
+      String(item.data()?.time || '').toLowerCase() === 'latest'
+    );
+
+    const updates = new Map();
+    const latestRecords = latest.map((item) => {
+      const data = item.data() || {};
+      const featuredSince = getFeaturedTimestampMillis(data.latestSince) ||
+        getFeaturedTimestampMillis(data.lastFeaturedAt) ||
+        now.getTime();
+      const lastFeaturedAt = getFeaturedTimestampMillis(data.lastFeaturedAt) || featuredSince;
+      // Existing latest entries without rotation metadata receive a fresh
+      // 30-day window from the first scheduled migration.
+      if (!data.latestSince || !data.lastFeaturedAt) {
+        updates.set(item.ref.path, {
+          ref: item.ref,
+          patch: {
+            latestSince: data.latestSince || new Date(featuredSince),
+            lastFeaturedAt: data.lastFeaturedAt || new Date(lastFeaturedAt)
+          }
+        });
+      }
+      return { item, featuredSince, lastFeaturedAt };
+    });
+
+    const expired = latestRecords.filter((record) =>
+      now.getTime() - record.featuredSince >= FEATURED_DOCUMENT_AGE_MS
+    );
+    const retained = latestRecords.filter((record) =>
+      now.getTime() - record.featuredSince < FEATURED_DOCUMENT_AGE_MS
+    );
+
+    expired.forEach(({ item }) => {
+      updates.set(item.ref.path, {
+        ref: item.ref,
+        patch: { time: 'old', latestSince: null }
+      });
+    });
+
+    // Keep the carousel bounded at ten entries if the catalogue already has
+    // more than ten documents marked latest.
+    retained.sort((a, b) => b.featuredSince - a.featuredSince);
+    const overflow = retained.slice(FEATURED_DOCUMENT_LIMIT);
+    overflow.forEach(({ item }) => {
+      updates.set(item.ref.path, {
+        ref: item.ref,
+        patch: { time: 'old', latestSince: null }
+      });
+    });
+
+    const activeCount = Math.min(retained.length, FEATURED_DOCUMENT_LIMIT);
+    const slots = Math.max(0, FEATURED_DOCUMENT_LIMIT - activeCount);
+    const latestPaths = new Set(latest.map((item) => item.ref.path));
+    const candidates = available.filter((item) => !latestPaths.has(item.ref.path));
+
+    const neverFeatured = candidates
+      .filter((item) => !getFeaturedTimestampMillis(item.data()?.lastFeaturedAt))
+      .sort((a, b) =>
+        getFeaturedTimestampMillis(a.data()?.createdAt) -
+        getFeaturedTimestampMillis(b.data()?.createdAt)
+      );
+    const previouslyFeatured = candidates
+      .filter((item) => getFeaturedTimestampMillis(item.data()?.lastFeaturedAt) > 0)
+      .sort((a, b) =>
+        getFeaturedTimestampMillis(a.data()?.lastFeaturedAt) -
+        getFeaturedTimestampMillis(b.data()?.lastFeaturedAt)
+      );
+
+    const promoted = [...neverFeatured, ...previouslyFeatured].slice(0, slots);
+    promoted.forEach((item) => {
+      updates.set(item.ref.path, {
+        ref: item.ref,
+        patch: {
+          time: 'latest',
+          latestSince: now,
+          lastFeaturedAt: now
+        }
+      });
+    });
+
+    const writes = Array.from(updates.values());
+    for (let index = 0; index < writes.length; index += 400) {
+      const batch = adminDb.batch();
+      writes.slice(index, index + 400).forEach(({ ref, patch }) => batch.update(ref, patch));
+      await batch.commit();
+    }
+
+    // The next resource-index request must read the updated time markers.
+    resourceIndexCache.data = null;
+    resourceIndexCache.cachedAt = 0;
+    resourceIndexFailureAt = 0;
+    resourceIndexFailureError = null;
+
+    console.info('[FEATURED] Document rotation completed:', {
+      totalDocuments: available.length,
+      expired: expired.length + overflow.length,
+      promoted: promoted.length,
+      activeFeatured: activeCount + promoted.length
+    });
+  } catch (error) {
+    console.error('[FEATURED] Document rotation failed:', error?.message || error);
+  } finally {
+    if (lockAcquired) {
+      try {
+        await lockRef.set({
+          lockUntil: new Date(0),
+          lastFinishedAt: new Date()
+        }, { merge: true });
+      } catch (lockError) {
+        console.error('[FEATURED] Could not release rotation lock:', lockError?.message || lockError);
+      }
+    }
+    featuredRotationInProgress = false;
+  }
+}
+
+function scheduleFeaturedDocumentRotation() {
+  if (!adminDb) {
+    console.warn('[FEATURED] Automatic rotation is disabled because Firebase Admin is not configured.');
+    return;
+  }
+  // Run shortly after startup, then re-check every six hours. This means an
+  // item is rotated on the first check after its 30-day window expires.
+  setTimeout(() => { void rotateFeaturedDocuments(); }, 15000);
+  setInterval(() => { void rotateFeaturedDocuments(); }, FEATURED_ROTATION_CHECK_MS);
+}
+
 app.get('/api/resources/count', async (req, res) => {
   try {
     if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available', totalDocuments: 0 });
@@ -1455,4 +1631,7 @@ app.get('*', generalLimiter, (req, res) => {
 });
 
 const port = process.env.PORT || 4000;
-app.listen(port, () => console.log(`Server running on port ${port}`));
+app.listen(port, () => {
+  console.log(`Server running on port ${port}`);
+  scheduleFeaturedDocumentRotation();
+});
