@@ -460,6 +460,19 @@ const [statsLoading, setStatsLoading] = useState(true);
     });
   };
 
+  const handleSearchResultSelect = (item, groupId) => {
+    setShowAdvancedSearch(false);
+    if (groupId === 'courses') {
+      handleCourseClick(item);
+      return;
+    }
+    if (item && (item.fileUrl || item.filePath || item.url || item.icedriveUrl || item.driveUrl)) {
+      handleReadOnline(item);
+      return;
+    }
+    addToast('This search result does not have a readable document link yet.', 'warning');
+  };
+
   const handleReadOnlineRef = useRef(handleReadOnline);
   handleReadOnlineRef.current = handleReadOnline;
 
@@ -756,7 +769,7 @@ const [statsLoading, setStatsLoading] = useState(true);
       {showQuiz && <AdaptiveQuiz courseId={selectedCourse?.id} unitId={selectedUnit?.id} onClose={() => setShowQuiz(false)} />}
       {showNotes && <CollaborativeNotes courseId={selectedCourse?.id} unitId={selectedUnit?.id} onClose={() => setShowNotes(false)} />}
       {showAnalytics && <AnalyticsDashboard onClose={() => setShowAnalytics(false)} />}
-      {showAdvancedSearch && <AdvancedSearch onClose={() => setShowAdvancedSearch(false)} onViewChange={setView} />}
+      {showAdvancedSearch && <AdvancedSearch onClose={() => setShowAdvancedSearch(false)} onViewChange={setView} onSelectResult={handleSearchResultSelect} />}
       {showStudyGroups && <StudyGroups onClose={() => setShowStudyGroups(false)} user={user} />}
       {showLearningHub && <LearningHub onClose={() => setShowLearningHub(false)} onOpenQuiz={() => { setShowLearningHub(false); setShowQuiz(true); }} onOpenAIChat={(prompt) => { setShowLearningHub(false); onAIChatClick?.(prompt); }} />}
     </>
