@@ -1,18 +1,18 @@
 import React from 'react';
 
 const StatCard = ({ label, sublabel, value, tone, icon }) => {
-  const toneClasses = {
+  const cardToneClasses = {
     emerald: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900/30',
     teal: 'bg-teal-500/10 text-teal-700 dark:text-teal-400 border-teal-200 dark:border-teal-900/30',
     blue: 'bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-900/30',
     amber: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-900/30',
     emeraldDark: 'bg-emerald-600 text-white border-emerald-500',
-  }[tone] || toneClasses.emerald;
+  };
 
   return (
     <div className="md-dashboard-card bg-white dark:bg-dark-card rounded-2xl border border-gray-200 dark:border-dark-border p-5 sm:p-6 hover:shadow-lg transition-all">
       <div className="flex items-center justify-between mb-4">
-        <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${toneClasses}`} aria-hidden="true">
+        <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${cardToneClasses}`} aria-hidden="true">
           {icon}
         </div>
       </div>
