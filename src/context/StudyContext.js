@@ -327,13 +327,14 @@ export const StudyProvider = ({ children }) => {
         updatedAt: serverTimestamp()
       }, { merge: true });
 
-      setStreak({
+      setStreak((previous) => ({
+        ...previous,
         current: newStreak,
         longest: newLongest,
         lastStudyDate: new Date(),
         totalStudyTime: newTotal,
         totalStudySeconds: newTotal * 60
-      });
+      }));
 
       await checkAndAwardBadges(newStreak, durationMinutes);
       return true;
