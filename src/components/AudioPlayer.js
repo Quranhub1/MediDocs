@@ -1,8 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useTheme } from '../context/ThemeContext';
 
 const AudioPlayer = ({ text, onClose }) => {
-  const { theme } = useTheme();
   const [isPlaying, setIsPlaying] = useState(false);
   const [rate, setRate] = useState(1);
   const [progress, setProgress] = useState(0);
