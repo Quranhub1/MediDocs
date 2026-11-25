@@ -1157,7 +1157,7 @@ async function buildResourceIndex() {
 // previously featured documents cycle by their oldest lastFeaturedAt value.
 const FEATURED_DOCUMENT_LIMIT = 10;
 const FEATURED_DOCUMENT_AGE_MS = 30 * 24 * 60 * 60 * 1000;
-const FEATURED_ROTATION_CHECK_MS = 6 * 60 * 60 * 1000;
+const FEATURED_ROTATION_CHECK_MS = 24 * 60 * 60 * 1000;
 let featuredRotationInProgress = false;
 
 const getFeaturedTimestampMillis = (value) => {
@@ -1322,7 +1322,7 @@ function scheduleFeaturedDocumentRotation() {
     console.warn('[FEATURED] Automatic rotation is disabled because Firebase Admin is not configured.');
     return;
   }
-  // Run shortly after startup, then re-check every six hours. This means an
+  // Run shortly after startup, then re-check once every 24 hours. This means an
   // item is rotated on the first check after its 30-day window expires.
   setTimeout(() => { void rotateFeaturedDocuments(); }, 15000);
   setInterval(() => { void rotateFeaturedDocuments(); }, FEATURED_ROTATION_CHECK_MS);
