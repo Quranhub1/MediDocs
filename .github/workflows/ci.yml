@@ -24,7 +24,7 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Lint
-        run: npx eslint src server.js --ext .js --max-warnings 12
+        run: npx eslint src server.js --ext .js --max-warnings 0
 
       - name: Production build
         run: npm run build
