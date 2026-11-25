@@ -25,7 +25,6 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   transition: background-color 0.3s ease, color 0.3s ease;
-  overflow-x: clip;
 }
 
 code {
@@ -39,7 +38,11 @@ code {
 
 html {
   scroll-behavior: smooth;
-  overflow-x: clip;
+  overflow-y: auto !important;
+}
+
+body {
+  overflow-y: visible !important;
 }
 
 button,
