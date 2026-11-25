@@ -117,10 +117,10 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
     };
 
     void loadStats();
+    const activeAnimationRefs = animationRefs.current;
 
     return () => {
       mounted = false;
-      const activeAnimationRefs = animationRefs.current;
       Object.values(activeAnimationRefs).forEach((ref) => {
         if (ref) cancelAnimationFrame(ref);
       });
