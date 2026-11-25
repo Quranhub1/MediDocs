@@ -157,6 +157,13 @@ const [statsLoading, setStatsLoading] = useState(true);
     let active = true;
     let totalSems = 0;
     let totalUnits = 0;
+    const statsTimeoutId = window.setTimeout(() => {
+      if (!active) return;
+      console.warn('[STATS] Course hierarchy count loading timed out; showing partial totals.');
+      setTotalSemesters(totalSems);
+      setTotalCourseUnits(totalUnits);
+      setStatsLoading(false);
+    }, 20000);
 
     const loadCounts = async () => {
       setStatsLoading(true);
@@ -187,7 +194,10 @@ const [statsLoading, setStatsLoading] = useState(true);
     };
 
     void loadCounts();
-    return () => { active = false; };
+    return () => {
+      active = false;
+      window.clearTimeout(statsTimeoutId);
+    };
   }, [courses]);
 
   useEffect(() => {
@@ -294,21 +304,38 @@ const [statsLoading, setStatsLoading] = useState(true);
 
   useEffect(() => {
     if (!selectedCourse?.id || !selectedSemester?.id) return undefined;
+    let active = true;
     setCourseUnits([]);
+    setSubLoadError('');
     setSubLoading(true);
+    const timeoutId = window.setTimeout(() => {
+      if (!active) return;
+      setSubLoading(false);
+      setSubLoadError('Course units are taking too long to load. Check your connection and try again.');
+    }, 12000);
     const unsubscribe = subscribeToCourseUnits(
       selectedCourse.id,
       selectedSemester.id,
       (items) => {
+        if (!active) return;
+        window.clearTimeout(timeoutId);
         setCourseUnits(items);
         setSubLoading(false);
+        setSubLoadError('');
       },
       (error) => {
+        if (!active) return;
+        window.clearTimeout(timeoutId);
         console.error('[REALTIME] Course units:', error);
         setSubLoading(false);
+        setSubLoadError('Could not load course units. Please retry.');
       }
     );
-    return unsubscribe;
+    return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
   }, [selectedCourse?.id, selectedSemester?.id]);
 
   const handleUnitClick = (unit) => {
@@ -320,22 +347,39 @@ const [statsLoading, setStatsLoading] = useState(true);
 
   useEffect(() => {
     if (!selectedCourse?.id || !selectedSemester?.id || !selectedUnit?.id) return undefined;
+    let active = true;
     setDocuments([]);
+    setSubLoadError('');
     setSubLoading(true);
+    const timeoutId = window.setTimeout(() => {
+      if (!active) return;
+      setSubLoading(false);
+      setSubLoadError('Documents are taking too long to load. Check your connection and try again.');
+    }, 12000);
     const unsubscribe = subscribeToDocuments(
       selectedCourse.id,
       selectedSemester.id,
       selectedUnit.id,
       (items) => {
+        if (!active) return;
+        window.clearTimeout(timeoutId);
         setDocuments(items.filter((item) => item.status !== 'deleted'));
         setSubLoading(false);
+        setSubLoadError('');
       },
       (error) => {
+        if (!active) return;
+        window.clearTimeout(timeoutId);
         console.error('[REALTIME] Documents:', error);
         setSubLoading(false);
+        setSubLoadError('Could not load documents. Please retry.');
       }
     );
-    return unsubscribe;
+    return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
   }, [selectedCourse?.id, selectedSemester?.id, selectedUnit?.id]);
 
 
