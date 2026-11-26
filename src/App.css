@@ -790,3 +790,52 @@ body {
     transform: none !important;
   }
 }
+
+
+/* Prevent lazy-image placeholders from painting white while content enters
+   the viewport. These tokens follow the active document theme. */
+:root {
+  --app-image-canvas: #e2e8f0;
+  --app-image-skeleton: #e2e8f0;
+  --app-image-skeleton-line: #cbd5e1;
+  --app-image-fallback: #e2e8f0;
+}
+html.dark {
+  --app-image-canvas: #1e293b;
+  --app-image-skeleton: #1e293b;
+  --app-image-skeleton-line: #334155;
+  --app-image-fallback: #1e293b;
+}
+.md-dynamic-image,
+.md-image-skeleton {
+  background: var(--app-image-skeleton) !important;
+}
+.md-image-skeleton-row span {
+  background: var(--app-image-skeleton-line) !important;
+  animation: none !important;
+}
+.md-image-fallback {
+  background: var(--app-image-fallback) !important;
+}
+.md-dynamic-image-element {
+  transition: none !important;
+}
+img[loading="lazy"],
+video[loading="lazy"] {
+  background-color: var(--app-image-canvas);
+}
+
+/* Scrolling should not animate the page canvas or trigger background-color
+   interpolation on the body. Theme changes are handled by the theme class. */
+body {
+  transition: none !important;
+  background-color: var(--app-canvas) !important;
+}
+
+/* Preserve the card's hover affordance without entrance opacity/transform
+   animations that can expose the page beneath during fast scroll. */
+.md-course-card,
+.md-dashboard-card {
+  animation: none !important;
+  animation-delay: 0ms !important;
+}
