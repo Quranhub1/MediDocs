@@ -734,3 +734,59 @@ button, a, input, select, textarea { touch-action: manipulation; }
   .md-square-loader-cell { animation: none; opacity: .75; }
   .md-dynamic-image-element { transition: none; }
 }
+
+/* Scroll-paint stability: keep the page canvas and scroll surfaces opaque
+   from the first paint, and avoid entrance animations on long scrolling lists. */
+html,
+body,
+#root {
+  background-color: var(--app-canvas, #f8fafc);
+}
+
+html {
+  min-height: 100%;
+  overscroll-behavior-y: none;
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
+}
+
+#root,
+#main-content,
+.md-page-transition {
+  min-height: 100%;
+  background-color: var(--app-canvas, #f8fafc);
+}
+
+.md-page-transition {
+  animation: none !important;
+  transform: none !important;
+  opacity: 1 !important;
+}
+
+/* These cards can be mounted in large groups. Animating opacity/transform
+   as they enter the document causes visible paint/compositing flashes on
+   mobile browsers during fast scrolling. Preserve hover feedback only. */
+.md-course-card,
+.md-dashboard-card {
+  animation: none !important;
+  animation-delay: 0ms !important;
+}
+
+.md-course-card,
+.md-dashboard-card {
+  backface-visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-course-card,
+  .md-dashboard-card,
+  .md-page-transition {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
