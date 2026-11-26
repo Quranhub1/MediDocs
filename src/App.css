@@ -883,3 +883,41 @@ body,
 #main-content {
   background-color: var(--app-canvas) !important;
 }
+
+/* Touch devices can retain :hover after a tap. On long course/resource lists,
+   those hover transforms and shadow transitions repaint cards as the first
+   scroll begins. Keep touch scrolling visually static; desktop hover remains. */
+@media (hover: none) and (pointer: coarse) {
+  #main-content .md-course-card,
+  #main-content .md-dashboard-card,
+  #main-content .md-course-card *,
+  #main-content .md-dashboard-card * {
+    transition: none !important;
+  }
+
+  #main-content .md-course-card:hover,
+  #main-content .md-dashboard-card:hover,
+  #main-content [class~="hover:scale-105"]:hover,
+  #main-content [class~="hover:-translate-y-1"]:hover,
+  #main-content [class~="hover:-translate-y-0.5"]:hover {
+    transform: none !important;
+  }
+
+  #main-content .md-course-card:hover,
+  #main-content .md-dashboard-card:hover {
+    box-shadow: none !important;
+  }
+
+  #main-content .md-course-card:hover .md-card-icon {
+    transform: none !important;
+  }
+}
+
+/* The application shell spans the entire document. Do not animate its
+   background-color: mobile browsers may repaint the full page during scroll. */
+body,
+#root,
+#main-content {
+  transition: none !important;
+}
+
