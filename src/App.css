@@ -839,3 +839,47 @@ body {
   animation: none !important;
   animation-delay: 0ms !important;
 }
+
+
+/* Avoid creating unnecessary isolated/backface layers. Mobile browsers can
+   briefly expose the page canvas when these layers are first composited. */
+#root {
+  isolation: auto;
+}
+
+.md-dynamic-image {
+  isolation: auto;
+}
+
+.md-course-card,
+.md-dashboard-card {
+  -webkit-backface-visibility: visible;
+  backface-visibility: visible;
+}
+
+/* The fixed assistant is present over every page. Its continuously animated
+   blur and shadow force an expensive composited layer during the first scroll. */
+.md-ai-fab {
+  animation: none !important;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, .22);
+}
+
+.md-ai-fab::before {
+  filter: none !important;
+  animation: none !important;
+  opacity: .35;
+}
+
+.md-ai-spark {
+  animation: none !important;
+  opacity: .8;
+  transform: none;
+}
+
+/* Keep the document canvas opaque while the browser creates scroll tiles. */
+html,
+body,
+#root,
+#main-content {
+  background-color: var(--app-canvas) !important;
+}
