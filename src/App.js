@@ -386,7 +386,7 @@ function AppContent() {
         Skip to main content
       </a>
 
-      <div className="min-h-screen bg-gray-50 dark:bg-dark-bg pb-16 lg:pb-0 transition-colors duration-300">
+      <div className="min-h-screen bg-gray-50 dark:bg-dark-bg pb-16 lg:pb-0">
         {isBanned && (
           <div
             className="fixed inset-0 z-50 bg-red-50 dark:bg-red-900/20 flex items-center justify-center p-4"
