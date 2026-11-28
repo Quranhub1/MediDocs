@@ -181,10 +181,10 @@ app.post('/api/admin/seed-placeholder-documents', async (req, res) => {
           const documentsRef = unitDoc.ref.collection('documents');
           const refs = Array.from({ length: 5 }, (_, index) => documentsRef.doc('medidocs-placeholder-' + (index + 1)));
           const existing = await adminDb.getAll(...refs);
-          existing.forEach((snapshot, index) => {
-            if (snapshot.exists) skipped += 1;
+          for (let index = 0; index < existing.length; index += 1) {
+            if (existing[index].exists) skipped += 1;
             else pendingRefs.push({ ref: refs[index] });
-          });
+          }
         }
       }
     }
