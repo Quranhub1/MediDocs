@@ -213,6 +213,48 @@ app.post('/api/admin/seed-placeholder-documents', async (req, res) => {
   }
 });
 
+
+// Delete a course and every nested Firestore document/subcollection.
+app.post('/api/admin/delete-course', async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb) {
+      return res.status(503).json({ success: false, error: 'Admin Firestore is not configured' });
+    }
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) return res.status(401).json({ success: false, error: 'Missing authorization token' });
+
+    let decodedToken;
+    try { decodedToken = await adminAuth.verifyIdToken(token); }
+    catch { return res.status(401).json({ success: false, error: 'Invalid authentication token' }); }
+
+    const email = (decodedToken.email || '').trim().toLowerCase();
+    if (!isConfiguredAdmin(email)) {
+      return res.status(403).json({ success: false, error: 'Administrator access required' });
+    }
+
+    const courseId = typeof req.body?.courseId === 'string' ? req.body.courseId.trim() : '';
+    if (!courseId || courseId.includes('/')) {
+      return res.status(400).json({ success: false, error: 'A valid course document ID is required' });
+    }
+
+    const courseRef = adminDb.collection('RESOURCES_STUDYPEDIA').doc(courseId);
+    const courseSnapshot = await courseRef.get();
+    if (!courseSnapshot.exists) {
+      return res.status(404).json({ success: false, error: 'Course document not found' });
+    }
+
+    await adminDb.recursiveDelete(courseRef);
+    return res.json({ success: true, deletedCourseId: courseId });
+  } catch (error) {
+    console.error('[ADMIN_DELETE_COURSE] Failed:', error);
+    return res.status(500).json({
+      success: false,
+      error: error && error.message ? error.message : 'Unable to recursively delete course'
+    });
+  }
+});
+
 async function loadPaystackConfig() {
   try {
     if (!adminDb) return;

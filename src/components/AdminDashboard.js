@@ -489,42 +489,36 @@ const AdminDashboard = ({ user, onViewChange }) => {
     }
   };
 
-  // Firestore does not cascade deletes into subcollections. Remove the complete
-  // course hierarchy in bounded batches before deleting its parent document.
-  const deleteCollectionInBatches = async (collectionPath) => {
-    const snapshot = await getDocs(collection(db, collectionPath));
-    for (let offset = 0; offset < snapshot.docs.length; offset += 450) {
-      const batch = writeBatch(db);
-      snapshot.docs.slice(offset, offset + 450).forEach((item) => batch.delete(item.ref));
-      await batch.commit();
-    }
-    return snapshot.docs;
-  };
-
+  // Delete the complete course hierarchy server-side. Firestore's recursiveDelete
+  // removes every nested document and subcollection, including unknown descendants.
   const handleDeleteCourse = async (courseId) => {
-    if (!window.confirm('Delete this course and permanently remove every semester, course unit, and document beneath it? This cannot be undone.')) return;
+    const course = courses.find((item) => item.id === courseId);
+    const courseName = course?.name || courseId;
+    if (!window.confirm('Permanently delete "' + courseName + '" and ALL documents and nested subcollections beneath it from Firestore? This cannot be undone.')) return;
+    if (!currentUser) {
+      alert('You must be signed in as an administrator to delete a course.');
+      return;
+    }
     try {
-      const coursePath = `RESOURCES_STUDYPEDIA/${courseId}`;
-      const semesterDocs = await getDocs(collection(db, `${coursePath}/semesters`));
-      for (const semester of semesterDocs.docs) {
-        const semesterPath = `${coursePath}/semesters/${semester.id}`;
-        const unitDocs = await getDocs(collection(db, `${semesterPath}/courseunits`));
-        for (const unit of unitDocs.docs) {
-          await deleteCollectionInBatches(`${semesterPath}/courseunits/${unit.id}/documents`);
-          await deleteDoc(unit.ref);
-        }
-        await deleteDoc(semester.ref);
+      const token = await currentUser.getIdToken();
+      const response = await fetch('/api/admin/delete-course', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ courseId })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || ('Request failed with status ' + response.status));
       }
-      await deleteDoc(docRef(db, coursePath));
       setCourses((items) => items.filter((item) => item.id !== courseId));
       setSemesters((items) => items.filter((item) => item.courseId !== courseId));
       setUnits((items) => items.filter((item) => item.courseId !== courseId));
       setDocuments((items) => items.filter((item) => item.courseId !== courseId));
       if (newDoc.courseId === courseId) setNewDoc((item) => ({ ...item, courseId: '', semesterId: '', unitId: '' }));
-      alert('Course and all nested content deleted successfully.');
+      alert('Course "' + courseName + '" and all nested Firestore content were deleted successfully.');
     } catch (error) {
       console.error('Error deleting course hierarchy:', error);
-      alert('Course deletion was not completed: ' + error.message);
+      alert('Course deletion failed: ' + error.message);
     }
   };
 
