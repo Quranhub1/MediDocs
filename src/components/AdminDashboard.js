@@ -61,6 +61,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.success) throw new Error(data.error || ('Request failed with status ' + response.status));
+      setSeedCompleted(true);
+      try {
+        localStorage.setItem('medidocs_placeholder_seeding_completed_v1', 'true');
+      } catch {}
       setSeedResult({
         message: 'Placeholder seeding complete: ' + data.created + ' created, ' + data.skipped + ' already present.',
         processedUnits: data.processedUnits,
@@ -165,6 +169,13 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [storageMessage, setStorageMessage] = useState('');
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState('');
+  const [seedCompleted, setSeedCompleted] = useState(() => {
+    try {
+      return localStorage.getItem('medidocs_placeholder_seeding_completed_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [seedLoading, setSeedLoading] = useState(false);
   const [seedResult, setSeedResult] = useState(null);
   const [seedError, setSeedError] = useState(null);
@@ -1247,7 +1258,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           <p className="text-sm text-gray-500">Approve subscription payments</p>
                         </div>
                       </button>
-                      <button
+                      {!seedCompleted && (\n<button
                         onClick={seedPlaceholderDocuments}
                         disabled={seedLoading}
                         className={`w-full flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-100 hover:border-emerald-300 hover:shadow-sm transition-all text-left ${seedLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
@@ -1265,7 +1276,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                             {seedLoading ? 'Adding placeholders to existing course units...' : 'Add five “TO BE UPDATED SOON” documents to each existing unit'}
                           </p>
                         </div>
-                      </button>
+                      </button>\n                      )}
 
                     </div>
                   </div>
