@@ -1258,7 +1258,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           <p className="text-sm text-gray-500">Approve subscription payments</p>
                         </div>
                       </button>
-                      {!seedCompleted && (\n<button
+                      {!seedCompleted && (
+                      <button
                         onClick={seedPlaceholderDocuments}
                         disabled={seedLoading}
                         className={`w-full flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-100 hover:border-emerald-300 hover:shadow-sm transition-all text-left ${seedLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
@@ -1276,7 +1277,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
                             {seedLoading ? 'Adding placeholders to existing course units...' : 'Add five “TO BE UPDATED SOON” documents to each existing unit'}
                           </p>
                         </div>
-                      </button>\n                      )}
+                      </button>
+                      )}
 
                     </div>
                   </div>
