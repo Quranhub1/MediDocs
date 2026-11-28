@@ -50,7 +50,8 @@ let adminAuth = null;
 try {
   const { cert, getApps, initializeApp } = require('firebase-admin/app');
   const { getAuth } = require('firebase-admin/auth');
-  const { getFirestore } = require('firebase-admin/firestore');
+  const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+  global.FirestoreFieldValue = FieldValue;
   if (process.env.FIREBASE_SERVICE_ACCOUNT) {
     const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
     const firebaseApp = getApps().length
@@ -137,6 +138,78 @@ app.get('/api/admin/status', async (req, res) => {
   } catch (error) {
     console.error('Admin status error:', error);
     res.status(500).json({ success: false, isAdmin: false, error: 'Unable to restore administrator access' });
+  }
+});
+
+
+app.post('/api/admin/seed-placeholder-documents', async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
+      return res.status(503).json({ success: false, error: 'Admin Firestore is not configured' });
+    }
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) return res.status(401).json({ success: false, error: 'Missing authorization token' });
+    let decodedToken;
+    try { decodedToken = await adminAuth.verifyIdToken(token); }
+    catch { return res.status(401).json({ success: false, error: 'Invalid authentication token' }); }
+    const email = (decodedToken.email || '').trim().toLowerCase();
+    if (!isConfiguredAdmin(email)) return res.status(403).json({ success: false, error: 'Administrator access required' });
+
+    const placeholderPdf = 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf';
+    const placeholderThumbnail = 'https://img.magnific.com/free-vector/eye-catching-coming-soon-web-page-background-with-megaphone-design_1017-50903.jpg?semt=ais_hybrid&w=740&q=80';
+    const normalizeCourseName = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const coursesSnapshot = await adminDb.collection('RESOURCES_STUDYPEDIA').get();
+    let processedUnits = 0;
+    let created = 0;
+    let skipped = 0;
+    let excludedCourses = 0;
+    const pendingRefs = [];
+
+    for (const courseDoc of coursesSnapshot.docs) {
+      const courseData = courseDoc.data() || {};
+      const courseName = courseData.name || courseData.title || courseData.courseName || courseDoc.id;
+      if (normalizeCourseName(courseName) === 'certificate in pharmacy') {
+        excludedCourses += 1;
+        continue;
+      }
+      const semestersSnapshot = await courseDoc.ref.collection('semesters').get();
+      for (const semesterDoc of semestersSnapshot.docs) {
+        const unitsSnapshot = await semesterDoc.ref.collection('courseunits').get();
+        for (const unitDoc of unitsSnapshot.docs) {
+          processedUnits += 1;
+          const documentsRef = unitDoc.ref.collection('documents');
+          const refs = Array.from({ length: 5 }, (_, index) => documentsRef.doc('medidocs-placeholder-' + (index + 1)));
+          const existing = await adminDb.getAll(...refs);
+          for (let index = 0; index < existing.length; index += 1) {
+            if (existing[index].exists) skipped += 1;
+            else pendingRefs.push({ ref: refs[index] });
+          }
+        }
+      }
+    }
+
+    for (let offset = 0; offset < pendingRefs.length; offset += 450) {
+      const batch = adminDb.batch();
+      const chunk = pendingRefs.slice(offset, offset + 450);
+      chunk.forEach((item) => batch.create(item.ref, {
+        title: 'TO BE UPDATED SOON',
+        thumbnailUrl: placeholderThumbnail,
+        filePath: placeholderPdf,
+        fileUrl: placeholderPdf,
+        description: '',
+        time: 'normal',
+        status: 'free',
+        createdAt: global.FirestoreFieldValue.serverTimestamp()
+      }));
+      await batch.commit();
+      created += chunk.length;
+    }
+
+    return res.json({ success: true, processedUnits, created, skipped, excludedCourses, totalPlaceholders: created + skipped });
+  } catch (error) {
+    console.error('[PLACEHOLDER_SEEDER] Failed:', error);
+    return res.status(500).json({ success: false, error: error && error.message ? error.message : 'Unable to seed placeholder documents' });
   }
 });
 

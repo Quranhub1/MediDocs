@@ -44,69 +44,32 @@ const AdminDashboard = ({ user, onViewChange }) => {
     } catch {}
   };
 
-  const seedThumbnails = async () => {
+  const seedPlaceholderDocuments = async () => {
     if (!currentUser) {
-      setSeedError('You must be signed in to seed thumbnails.');
+      setSeedError('You must be signed in to seed documents.');
       return;
     }
+    if (!window.confirm('Create five placeholder documents in every existing course unit? Certificate in Pharmacy will be excluded. Existing documents will not be overwritten.')) return;
     try {
       setSeedLoading(true);
       setSeedResult(null);
       setSeedError(null);
-
       const token = await currentUser.getIdToken();
-      const response = await fetch('/api/admin/seed-thumbnails', {
+      const response = await fetch('/api/admin/seed-placeholder-documents', {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
       });
-
-      const responseText = await response.text();
-      let data;
-
-      try {
-        data = responseText ? JSON.parse(responseText) : {};
-      } catch {
-        const contentType = response.headers.get('content-type') || '';
-        if (contentType.includes('text/html') || /^\s*<!doctype html|^\s*<html/i.test(responseText)) {
-          throw new Error(
-            `Thumbnail API returned an HTML page instead of JSON (HTTP ${response.status}). The server route may be missing or the app may be pointing at the wrong backend. Please retry after the latest server deployment is live.`
-          );
-        }
-        throw new Error(`Thumbnail API returned an invalid response (HTTP ${response.status}).`);
-      }
-
-      if (!response.ok) {
-      }
-
-      if (!response.ok) {
-        setSeedError(data.error || `Request failed with status ${response.status}`);
-        return;
-      }
-
-      if (data.skipped) {
-        setSeedResult({
-          message: data.reason || 'Thumbnail seeding already completed.',
-          processed: data.processed,
-          skipped: data.skipped,
-          failed: data.failed,
-          total: data.total,
-        });
-      } else {
-        setSeedResult({
-          message: `Thumbnail seeding complete! ${data.processed} thumbnails created, ${data.skipped} already existed, ${data.failed} failed.`,
-          processed: data.processed,
-          skipped: data.skipped,
-          failed: data.failed,
-          total: data.total,
-          remaining: data.remaining,
-          errors: data.errors,
-        });
-      }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success) throw new Error(data.error || ('Request failed with status ' + response.status));
+      setSeedResult({
+        message: 'Placeholder seeding complete: ' + data.created + ' created, ' + data.skipped + ' already present.',
+        processedUnits: data.processedUnits,
+        created: data.created,
+        skipped: data.skipped,
+        excludedCourses: data.excludedCourses
+      });
     } catch (error) {
-      setSeedError(error?.message || 'Thumbnail seeding failed.');
+      setSeedError(error && error.message ? error.message : 'Placeholder document seeding failed.');
     } finally {
       setSeedLoading(false);
     }
@@ -1291,7 +1254,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                         </div>
                       </button>
                       <button
-                        onClick={seedThumbnails}
+                        onClick={seedPlaceholderDocuments}
                         disabled={seedLoading}
                         className={`w-full flex items-center gap-3 p-4 bg-white rounded-xl border border-gray-100 hover:border-emerald-300 hover:shadow-sm transition-all text-left ${seedLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
                       >
@@ -1302,10 +1265,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
                         </div>
                         <div>
                           <p className="font-medium text-gray-900">
-                            {seedLoading ? 'Generating Thumbnails...' : 'Generate Thumbnails'}
+                            {seedLoading ? 'Seeding Placeholder Documents...' : 'Seed 5 Documents per Unit'}
                           </p>
                           <p className="text-sm text-gray-500">
-                            {seedLoading ? 'Creating thumbnails for all documents...' : 'Create missing thumbnails for all documents'}
+                            {seedLoading ? 'Adding placeholders to existing course units...' : 'Add five “TO BE UPDATED SOON” documents to each existing unit'}
                           </p>
                         </div>
                       </button>
@@ -1318,43 +1281,19 @@ const AdminDashboard = ({ user, onViewChange }) => {
                   <div className="bg-white rounded-xl shadow-md p-6 mb-6 border">
                     {seedResult && seedResult.message && (
                       <div className="bg-emerald-50 border border-emerald-100 rounded-lg p-4">
-                        <h4 className="font-semibold text-emerald-900 mb-2">Thumbnail Seeding Complete</h4>
+                        <h4 className="font-semibold text-emerald-900 mb-2">Placeholder Document Seeding Complete</h4>
                         <p className="text-emerald-800 text-sm mb-3">{seedResult.message}</p>
                         <div className="flex gap-4 text-xs text-emerald-700">
-                          <span>Processed: <span className="font-bold">{seedResult.processed}</span></span>
-                          <span>Skipped: <span className="font-bold">{seedResult.skipped}</span></span>
-                          <span>Failed: <span className="font-bold">{seedResult.failed}</span></span>
-                          <span>Total: <span className="font-bold">{seedResult.total}</span></span>
+                          <span>Units: <span className="font-bold">{seedResult.processedUnits}</span></span>
+                          <span>Created: <span className="font-bold">{seedResult.created}</span></span>
+                          <span>Already present: <span className="font-bold">{seedResult.skipped}</span></span>
+                          <span>Excluded courses: <span className="font-bold">{seedResult.excludedCourses}</span></span>
                         </div>
-                        {seedResult.remaining && seedResult.remaining > 0 && (
-                          <div className="mt-2 p-3 bg-amber-50 border border-amber-100 rounded-lg">
-                            <p className="text-xs font-medium text-amber-800 mb-2">
-                              {seedResult.remaining} documents still need thumbnails. Click "Generate Thumbnails" again to process the next batch.
-                            </p>
-                            <button
-                              onClick={seedThumbnails}
-                              disabled={seedLoading}
-                              className="w-full px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
-                            >
-                              Continue Seeding
-                            </button>
-                          </div>
-                        )}
-                        {seedResult.errors && seedResult.errors.length > 0 && (
-                          <div className="mt-3">
-                            <p className="text-xs font-medium text-emerald-900 mb-1">Errors:</p>
-                            <ul className="text-xs text-emerald-600 list-disc list-inside space-y-1">
-                              {seedResult.errors.map((e, i) => (
-                                <li key={i}>{e.docId}: {e.error}</li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
                       </div>
                     )}
                     {seedError && (
                       <div className="bg-red-50 border border-red-100 rounded-lg p-4">
-                        <h4 className="font-semibold text-red-900 mb-2">Thumbnail Seeding Error</h4>
+                        <h4 className="font-semibold text-red-900 mb-2">Placeholder Document Seeding Error</h4>
                         <p className="text-red-800 text-sm">{seedError}</p>
                       </div>
                     )}
