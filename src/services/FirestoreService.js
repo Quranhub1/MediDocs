@@ -825,11 +825,24 @@ export const getAllPayments = async (forceRefresh = false) => {
 export const approveUserSubscription = async (userId, plan, expiryDate) => {
   try {
     const userDocRef = docRef(db, 'users', userId);
+    const planDetails = SUBSCRIPTION_PLANS[plan] || { label: 'Custom subscription', duration: Math.max(1, Math.ceil((expiryDate.getTime() - Date.now()) / 86400000)) };
+    const durationDays = Math.max(1, Math.ceil((expiryDate.getTime() - Date.now()) / 86400000));
     await updateDoc(userDocRef, {
       subscriptionApproved: true,
       subscriptionStatus: 'active',
       subscriptionPlan: plan,
-      subscriptionExpiry: expiryDate
+      subscriptionExpiry: expiryDate,
+      activationNoticeId: `${userId}-${Date.now()}`,
+      activationNotice: {
+        title: 'Your MediDocs subscription is active',
+        message: `Your ${planDetails.label} subscription has been activated for ${durationDays} days, until ${expiryDate.toLocaleString()}.`,
+        plan: planDetails.label,
+        durationDays,
+        expiresAt: expiryDate,
+        createdAt: serverTimestamp(),
+        read: false
+      },
+      updatedAt: serverTimestamp()
     });
     return { success: true };
   } catch (error) {
