@@ -105,6 +105,7 @@ const AdminUserRegistry = () => {
                   <th className="px-4 py-3">User</th>
                   <th className="px-4 py-3">Phone</th>
                   <th className="px-4 py-3">Sign-up date</th>
+                  <th className="px-4 py-3">Last login</th>
                   <th className="px-4 py-3">Subscription</th>
                   <th className="px-4 py-3">Status</th>
                 </tr>
@@ -123,6 +124,10 @@ const AdminUserRegistry = () => {
                       <td className="px-4 py-4">
                         <p className="text-sm font-semibold text-gray-800 dark:text-dark-text">{formatSignupDate(user.createdAt)}</p>
                         <p className="text-xs text-gray-500 dark:text-dark-muted mt-1">Account creation</p>
+                      </td>
+                      <td className="px-4 py-4">
+                        <p className="text-sm font-semibold text-gray-800 dark:text-dark-text">{user.lastLoginAt ? formatSignupDate(user.lastLoginAt) : 'Never recorded'}</p>
+                        <p className="text-xs text-gray-500 dark:text-dark-muted mt-1">Most recent successful login</p>
                       </td>
                       <td className="px-4 py-4 text-sm text-gray-700 dark:text-dark-text">{user.subscriptionPlan || user.subscription || 'Free'}</td>
                       <td className="px-4 py-4">
