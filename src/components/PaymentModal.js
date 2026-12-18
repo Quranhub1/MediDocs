@@ -11,10 +11,12 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
   const [transactionId, setTransactionId] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState(null);
+  const [submitError, setSubmitError] = useState('');
 
   useEffect(() => {
     if (show) {
       setSubmitStatus(null);
+      setSubmitError('');
       setIsSubmitting(false);
       setTransactionId('');
       setSelectedPlanKey(selectedPlan || 'monthly');
@@ -28,6 +30,7 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
   const handleSubmit = async () => {
     const plan = getPlanDetails();
     if (!isAuthenticated || !currentUser?.uid || !phoneNumber.trim() || !email.trim() || !transactionId.trim()) {
+      setSubmitError('Enter your email, mobile money number and transaction ID.');
       setSubmitStatus('error');
       return;
     }
@@ -46,11 +49,14 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
     };
 
     try {
-      await submitPayment(paymentData);
+      const result = await submitPayment(paymentData);
+      if (!result?.success) throw new Error(result?.error || 'Payment could not be submitted.');
+      setSubmitError('');
       setSubmitStatus('submitted');
       onPaymentSuccess?.();
     } catch (error) {
       console.error('Payment submission error:', error);
+      setSubmitError(error?.message || 'Payment could not be submitted.');
       setSubmitStatus('error');
     } finally {
       setIsSubmitting(false);
@@ -80,8 +86,8 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
           )}
           {submitStatus === 'error' && (
             <div className="bg-red-50 dark:bg-red-900/20 border-l-4 border-red-500 text-red-700 dark:text-red-300 p-4 mb-6 rounded-lg">
-              <p className="font-bold">Please complete all fields</p>
-              <p className="text-sm mt-1">Enter your email, mobile money number and transaction ID.</p>
+              <p className="font-bold">Payment not submitted</p>
+              <p className="text-sm mt-1">{submitError || 'Check the details and try again.'}</p>
             </div>
           )}
 
