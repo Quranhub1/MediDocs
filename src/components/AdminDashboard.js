@@ -27,6 +27,30 @@ import {
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 
+// Delete a Firestore collection in batches below Firestore's 500-write limit.
+// This helper is used for the documents subcollections beneath a course unit.
+const deleteCollectionInBatches = async (collectionPath) => {
+  if (!db || typeof collectionPath !== 'string' || !collectionPath.trim()) {
+    throw new Error('A valid Firestore collection path is required.');
+  }
+
+  const snapshot = await getDocs(collection(db, collectionPath));
+  if (snapshot.empty) return 0;
+
+  let deletedCount = 0;
+  const docs = snapshot.docs;
+  for (let index = 0; index < docs.length; index += 450) {
+    const batch = writeBatch(db);
+    docs.slice(index, index + 450).forEach((documentSnapshot) => {
+      batch.delete(documentSnapshot.ref);
+    });
+    await batch.commit();
+    deletedCount += Math.min(450, docs.length - index);
+  }
+
+  return deletedCount;
+};
+
 const AdminDashboard = ({ user, onViewChange }) => {
   const { createUser, banUser, currentUser } = useAuth();
   const [activeTab, setActiveTab] = useState(() => {
