@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { collection, doc, getDocs, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
-import { SUBSCRIPTION_PLANS } from '../services/FirestoreService';
+import { SUBSCRIPTION_PLANS, approvePaymentAndActivateUser } from '../services/FirestoreService';
 import { useAuth } from '../context/AuthContext';
 
 const toDate = (value) => {
@@ -182,8 +182,6 @@ const SubscriptionManager = () => {
   };
 
   const approvePayment = async (payment) => {
-    // Payment submissions carry the authenticated Firebase UID. Prefer it over
-    // payer-entered email, which may differ from the account email or contain a typo.
     const matched = (payment.userId && users.find((u) => u.id === payment.userId)) ||
       users.find((u) => (u.email || '').trim().toLowerCase() === (payment.email || '').trim().toLowerCase());
     if (!matched) {
@@ -191,45 +189,20 @@ const SubscriptionManager = () => {
       return;
     }
     const planKey = payment.plan && SUBSCRIPTION_PLANS[payment.plan] ? payment.plan : 'monthly';
-    const plan = SUBSCRIPTION_PLANS[planKey];
     setBusyFor(payment.id, true);
     try {
-      const oldExpiry = toDate(matched.subscriptionExpiry);
-      const base = oldExpiry && oldExpiry.getTime() > Date.now() ? oldExpiry : new Date();
-      const expiry = new Date(base);
-      expiry.setDate(expiry.getDate() + plan.duration);
-      // Commit the account activation and payment receipt together so the
-      // payment cannot show approved while the user's subscription stays inactive.
-      const batch = writeBatch(db);
-      batch.update(doc(db, 'users', matched.id), {
-        subscriptionApproved: true,
-        subscriptionStatus: 'active',
-        subscriptionPlan: planKey,
-        subscriptionExpiry: expiry,
-        activationNoticeId: `${matched.id}-${Date.now()}`,
-        activationNotice: {
-          title: 'Your MediDocs subscription is active',
-          message: `Your ${plan.label} subscription has been activated for ${plan.duration} days, until ${expiry.toLocaleString()}.`,
-          plan: plan.label,
-          durationDays: plan.duration,
-          expiresAt: expiry,
-          createdAt: serverTimestamp(),
-          read: false
-        },
-        lastPaymentReference: payment.reference || payment.id,
-        lastPaymentAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
-      batch.update(doc(db, 'payments', payment.id), {
-        status: 'approved',
-        approvedAt: serverTimestamp(),
-        approvedUserId: matched.id
-      });
-      await batch.commit();
-      setNotice(`Payment approved. ${matched.email || matched.name} is active until ${expiry.toLocaleDateString()}.`);
+      const result = await approvePaymentAndActivateUser(
+        payment.id,
+        matched.id,
+        planKey,
+        currentUser?.email || ''
+      );
+      if (!result?.success) throw new Error(result?.error || 'Payment approval failed.');
+      setNotice(`Payment approved. ${matched.email || matched.name} has been activated.`);
       await load();
     } catch (error) {
-      setNotice(`Payment approval failed: ${error.message}`);
+      setNotice(`Payment approval blocked: ${error.message}`);
+      await load();
     } finally {
       setBusyFor(payment.id, false);
     }
