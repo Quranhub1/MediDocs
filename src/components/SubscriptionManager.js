@@ -113,6 +113,16 @@ const SubscriptionManager = () => {
         subscriptionStatus: 'active',
         subscriptionPlan: planKey,
         subscriptionExpiry: expiry,
+        activationNoticeId: `${userItem.id}-${Date.now()}`,
+        activationNotice: {
+          title: 'Your MediDocs subscription is active',
+          message: `Your ${plan.label} subscription has been activated. You can access subscriber resources until ${expiry.toLocaleString()}.`,
+          plan: plan.label,
+          durationDays: plan.duration,
+          expiresAt: expiry,
+          createdAt: serverTimestamp(),
+          read: false
+        },
         updatedAt: serverTimestamp()
       });
       setNotice(`${plan.label} renewal applied to ${userItem.email || userItem.name || 'user'}.`);
@@ -129,10 +139,22 @@ const SubscriptionManager = () => {
     setBusyFor(editUser.id, true);
     try {
       const expiry = new Date(`${editDate}T23:59:59`);
+      const durationDays = Math.max(1, Math.ceil((expiry.getTime() - Date.now()) / 86400000));
+      const planLabel = SUBSCRIPTION_PLANS[editUser.subscriptionPlan]?.label || 'Custom subscription';
       await updateDoc(doc(db, 'users', editUser.id), {
         subscriptionApproved: true,
         subscriptionStatus: 'active',
         subscriptionExpiry: expiry,
+        activationNoticeId: `${editUser.id}-${Date.now()}`,
+        activationNotice: {
+          title: 'Your MediDocs subscription is active',
+          message: `Your ${planLabel} access has been activated for ${durationDays} day${durationDays === 1 ? '' : 's'}, until ${expiry.toLocaleString()}.`,
+          plan: planLabel,
+          durationDays,
+          expiresAt: expiry,
+          createdAt: serverTimestamp(),
+          read: false
+        },
         updatedAt: serverTimestamp()
       });
       setNotice('Subscription expiry updated successfully.');
@@ -184,6 +206,16 @@ const SubscriptionManager = () => {
         subscriptionStatus: 'active',
         subscriptionPlan: planKey,
         subscriptionExpiry: expiry,
+        activationNoticeId: `${matched.id}-${Date.now()}`,
+        activationNotice: {
+          title: 'Your MediDocs subscription is active',
+          message: `Your ${plan.label} subscription has been activated for ${plan.duration} days, until ${expiry.toLocaleString()}.`,
+          plan: plan.label,
+          durationDays: plan.duration,
+          expiresAt: expiry,
+          createdAt: serverTimestamp(),
+          read: false
+        },
         lastPaymentReference: payment.reference || payment.id,
         lastPaymentAt: serverTimestamp(),
         updatedAt: serverTimestamp()
