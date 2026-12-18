@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { collection, doc, getDocs, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { SUBSCRIPTION_PLANS } from '../services/FirestoreService';
 import { useAuth } from '../context/AuthContext';
@@ -160,7 +160,10 @@ const SubscriptionManager = () => {
   };
 
   const approvePayment = async (payment) => {
-    const matched = users.find((u) => (u.email || '').toLowerCase() === (payment.email || '').toLowerCase());
+    // Payment submissions carry the authenticated Firebase UID. Prefer it over
+    // payer-entered email, which may differ from the account email or contain a typo.
+    const matched = (payment.userId && users.find((u) => u.id === payment.userId)) ||
+      users.find((u) => (u.email || '').trim().toLowerCase() === (payment.email || '').trim().toLowerCase());
     if (!matched) {
       setNotice('Payment received, but no matching user account was found. Update the payment email or user account first.');
       return;
@@ -173,7 +176,10 @@ const SubscriptionManager = () => {
       const base = oldExpiry && oldExpiry.getTime() > Date.now() ? oldExpiry : new Date();
       const expiry = new Date(base);
       expiry.setDate(expiry.getDate() + plan.duration);
-      await updateDoc(doc(db, 'users', matched.id), {
+      // Commit the account activation and payment receipt together so the
+      // payment cannot show approved while the user's subscription stays inactive.
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', matched.id), {
         subscriptionApproved: true,
         subscriptionStatus: 'active',
         subscriptionPlan: planKey,
@@ -182,11 +188,12 @@ const SubscriptionManager = () => {
         lastPaymentAt: serverTimestamp(),
         updatedAt: serverTimestamp()
       });
-      await updateDoc(doc(db, 'payments', payment.id), {
+      batch.update(doc(db, 'payments', payment.id), {
         status: 'approved',
         approvedAt: serverTimestamp(),
         approvedUserId: matched.id
       });
+      await batch.commit();
       setNotice(`Payment approved. ${matched.email || matched.name} is active until ${expiry.toLocaleDateString()}.`);
       await load();
     } catch (error) {
