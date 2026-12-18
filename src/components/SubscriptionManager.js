@@ -29,6 +29,23 @@ const remaining = (value, now) => {
   return { expired: false, text: `${days}d ${hours}h ${minutes}m ${seconds}s` };
 };
 
+const isActiveSubscription = (user, now = Date.now()) => {
+  const expiry = toDate(user?.subscriptionExpiry);
+  return user?.subscriptionApproved === true && !!expiry && expiry.getTime() > now && !user?.banned;
+};
+
+const deduplicateUsers = (rows) => {
+  const seen = new Set();
+  return rows.filter((user) => {
+    const email = String(user.email || '').trim().toLowerCase();
+    const phone = String(user.phone || '').replace(/\\D/g, '');
+    const identity = email ? `email:${email}` : phone ? `phone:${phone}` : `id:${user.id}`;
+    if (seen.has(identity)) return false;
+    seen.add(identity);
+    return true;
+  });
+};
+
 const SubscriptionManager = () => {
   const { currentUser, banUser } = useAuth();
   const [users, setUsers] = useState([]);
@@ -52,7 +69,9 @@ const SubscriptionManager = () => {
         getDocs(collection(db, 'users')),
         getDocs(collection(db, 'payments'))
       ]);
-      setUsers(userSnap.docs.map((item) => ({ id: item.id, ...item.data() })));
+      const userRows = userSnap.docs.map((item) => ({ id: item.id, ...item.data() }));
+      userRows.sort((a, b) => (toDate(b.createdAt)?.getTime() || 0) - (toDate(a.createdAt)?.getTime() || 0));
+      setUsers(deduplicateUsers(userRows));
       setPayments(paymentSnap.docs.map((item) => ({ id: item.id, ...item.data() })));
     } catch (error) {
       setNotice(`Could not load subscription data: ${error.message}`);
@@ -188,6 +207,11 @@ const SubscriptionManager = () => {
       setNotice('Payment received, but no matching user account was found. Update the payment email or user account first.');
       return;
     }
+    if (isActiveSubscription(matched)) {
+      const expiry = toDate(matched.subscriptionExpiry);
+      setNotice(`${matched.email || matched.name} is already active until ${expiry.toLocaleDateString()}. This payment cannot activate the account again.`);
+      return;
+    }
     const planKey = payment.plan && SUBSCRIPTION_PLANS[payment.plan] ? payment.plan : 'monthly';
     setBusyFor(payment.id, true);
     try {
@@ -275,12 +299,24 @@ const SubscriptionManager = () => {
         {tab === 'payments' ? (
           <div className="space-y-3">
             {pendingPayments.length === 0 && <div className="rounded-2xl bg-white/5 border border-white/10 p-8 text-center text-slate-400">No payments waiting for review.</div>}
-            {pendingPayments.map((payment) => (
-              <div key={payment.id} className="rounded-2xl bg-white/5 border border-amber-400/20 p-4 flex flex-col lg:flex-row lg:items-center gap-4">
-                <div className="flex-1"><p className="font-bold">{payment.email || 'Unknown user'}</p><p className="text-xs text-slate-400 mt-1">{payment.planLabel || payment.plan || 'Monthly'} · UGX {Number(payment.amount || 0).toLocaleString()} · Ref: {payment.reference || payment.id}</p></div>
-                <div className="flex gap-2"><button disabled={!!busy[payment.id]} onClick={() => approvePayment(payment)} className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-sm font-bold disabled:opacity-50">Approve & Activate</button><button disabled={!!busy[payment.id]} onClick={() => rejectPayment(payment)} className="px-4 py-2 rounded-xl bg-rose-500/20 text-rose-200 hover:bg-rose-500/30 text-sm font-bold disabled:opacity-50">Decline</button></div>
-              </div>
-            ))}
+            {pendingPayments.map((payment) => {
+              const matchedUser = (payment.userId && users.find((user) => user.id === payment.userId)) ||
+                users.find((user) => (user.email || '').trim().toLowerCase() === (payment.email || '').trim().toLowerCase());
+              const alreadyActive = isActiveSubscription(matchedUser);
+              return (
+                <div key={payment.id} className="rounded-2xl bg-white/5 border border-amber-400/20 p-4 flex flex-col lg:flex-row lg:items-center gap-4">
+                  <div className="flex-1">
+                    <p className="font-bold">{payment.email || 'Unknown user'}</p>
+                    <p className="text-xs text-slate-400 mt-1">{payment.planLabel || payment.plan || 'Monthly'} · UGX {Number(payment.amount || 0).toLocaleString()} · Ref: {payment.reference || payment.id}</p>
+                    {alreadyActive && <p className="mt-2 text-xs font-bold text-emerald-300">Already active — repeat activation blocked.</p>}
+                  </div>
+                  <div className="flex gap-2">
+                    <button disabled={!!busy[payment.id] || alreadyActive} onClick={() => approvePayment(payment)} className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-sm font-bold disabled:opacity-50">{alreadyActive ? 'Already active' : 'Approve & Activate'}</button>
+                    <button disabled={!!busy[payment.id]} onClick={() => rejectPayment(payment)} className="px-4 py-2 rounded-xl bg-rose-500/20 text-rose-200 hover:bg-rose-500/30 text-sm font-bold disabled:opacity-50">Decline</button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div className="space-y-3">
