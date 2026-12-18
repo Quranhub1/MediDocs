@@ -107,7 +107,7 @@ const [statsLoading, setStatsLoading] = useState(true);
       !!(isAuthenticated && userProfile?.activationNoticeId &&
         userProfile?.activationNotice && userProfile.activationNotice.read !== true)
     );
-  }, [isAuthenticated, userProfile?.activationNoticeId, userProfile?.activationNotice?.read]);
+  }, [isAuthenticated, userProfile?.activationNoticeId, userProfile?.activationNotice, userProfile?.activationNotice?.read]);
 
   // A newly activated subscriber must never keep seeing the payment dialog.
   useEffect(() => {
