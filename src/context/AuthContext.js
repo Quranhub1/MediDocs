@@ -9,7 +9,7 @@ import {
   setPersistence,
   browserLocalPersistence
 } from 'firebase/auth';
-import { doc, setDoc, getDoc, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 
 const AuthContext = createContext();
@@ -154,6 +154,26 @@ export const AuthProvider = ({ children }) => {
       if (unsubscribe) unsubscribe();
     };
   }, []);
+
+  // Keep the signed-in user's profile synchronized with Firestore. Admin payment
+  // approvals update this document from a separate session; the listener ensures
+  // subscription access changes reach an already-open user page immediately.
+  useEffect(() => {
+    if (!auth || !db || !currentUser || currentUser.isAnonymous) return undefined;
+
+    const unsubscribe = onSnapshot(
+      doc(db, 'users', currentUser.uid),
+      (snapshot) => {
+        if (!snapshot.exists()) return;
+        const profile = snapshot.data();
+        setUserProfile(profile);
+        setIsBanned(!!profile.banned);
+      },
+      (error) => console.error('Live user profile listener failed:', error)
+    );
+
+    return unsubscribe;
+  }, [currentUser]);
 
   const register = async (email, password, name, phone = '') => {
     try {
