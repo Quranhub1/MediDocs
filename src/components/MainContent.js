@@ -66,6 +66,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   const { isAuthenticated, isAdmin, isBanned, refreshUserProfile } = useAuth();
   const { limitReached, hasViewed, recordView, isSubscriber, FREE_VIEW_LIMIT } = useViewLimit(userProfile);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [activationNoticeVisible, setActivationNoticeVisible] = useState(false);
   const [selectedPaymentPlan, setSelectedPaymentPlan] = useState('monthly');
   const [courses, setCourses] = useState([]);
   const [latestDocuments, setLatestDocuments] = useState([]);
@@ -98,6 +99,12 @@ const [statsLoading, setStatsLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const thumbnailJobsRef = useRef(new Set());
   const thumbnailGenerationRunningRef = useRef(false);
+
+  useEffect(() => {
+    if (userProfile?.activationNoticeId && userProfile?.activationNotice) {
+      setActivationNoticeVisible(true);
+    }
+  }, [userProfile?.activationNoticeId]);
 
   useEffect(() => {
     let mounted = true;
@@ -879,6 +886,19 @@ const [statsLoading, setStatsLoading] = useState(true);
   return (
     <>
       {content}
+      {activationNoticeVisible && userProfile?.activationNotice && (
+        <div role="status" aria-live="polite" className="fixed bottom-5 right-5 z-[120] w-[calc(100%-2.5rem)] max-w-md rounded-2xl border border-emerald-300 bg-white p-5 text-gray-900 shadow-2xl dark:border-emerald-700 dark:bg-gray-900 dark:text-white">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xl dark:bg-emerald-900/50">✓</div>
+            <div className="min-w-0 flex-1">
+              <h2 className="font-bold">{userProfile.activationNotice.title || 'Subscription activated'}</h2>
+              <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">{userProfile.activationNotice.message}</p>
+              <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">Access duration: {userProfile.activationNotice.durationDays} days</p>
+            </div>
+            <button type="button" onClick={() => setActivationNoticeVisible(false)} className="rounded-lg px-2 py-1 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800" aria-label="Dismiss activation notification">✕</button>
+          </div>
+        </div>
+      )}
       <PaymentModal show={showPaymentModal} selectedPlan={selectedPaymentPlan} onClose={() => setShowPaymentModal(false)} onPaymentSuccess={async () => { await refreshUserProfile?.(); }} />
       {showReader && selectedDocument && <DocumentReader
         document={selectedDocument}
