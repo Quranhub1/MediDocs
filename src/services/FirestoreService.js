@@ -1228,18 +1228,27 @@ export const submitPayment = async (paymentData) => {
     const paymentRef = docRef(db, 'payments', paymentId);
     const exactReferenceQuery = query(paymentsCollection, where('reference', '==', rawReference));
     const normalizedReferenceQuery = query(paymentsCollection, where('referenceNormalized', '==', referenceNormalized));
+    const userPaymentsQuery = query(paymentsCollection, where('userId', '==', paymentData.userId));
     const userRef = docRef(db, 'users', paymentData.userId);
 
     await runTransaction(db, async (transaction) => {
-      const [existingReference, exactMatches, normalizedMatches, userSnapshot] = await Promise.all([
+      const [existingReference, exactMatches, normalizedMatches, userPayments, userSnapshot] = await Promise.all([
         transaction.get(paymentRef),
         transaction.get(exactReferenceQuery),
         transaction.get(normalizedReferenceQuery),
+        transaction.get(userPaymentsQuery),
         transaction.get(userRef)
       ]);
 
       if (existingReference.exists() || !exactMatches.empty || !normalizedMatches.empty) {
         throw new Error('This transaction ID has already been submitted. Check the ID or contact support if you believe this is an error.');
+      }
+
+      const hasPendingPayment = userPayments.docs.some((paymentDoc) =>
+        ['pending_review', 'pending_verification', 'pending'].includes(String(paymentDoc.data().status || '').toLowerCase())
+      );
+      if (hasPendingPayment) {
+        throw new Error('You already have a payment awaiting verification. Please wait for the review before submitting another payment.');
       }
 
       if (userSnapshot.exists()) {
