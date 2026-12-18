@@ -1223,19 +1223,23 @@ export const submitPayment = async (paymentData) => {
     }
 
     const paymentsCollection = collection(db, 'payments');
-    const paymentRef = docRef(paymentsCollection);
+    // Use a deterministic document ID for each normalized transaction reference.
+    // Firestore can then serialize simultaneous submissions of the same reference.
+    const paymentId = encodeURIComponent(referenceNormalized);
+    const paymentRef = docRef(db, 'payments', paymentId);
     const exactReferenceQuery = query(paymentsCollection, where('reference', '==', rawReference));
     const normalizedReferenceQuery = query(paymentsCollection, where('referenceNormalized', '==', referenceNormalized));
     const userRef = docRef(db, 'users', paymentData.userId);
 
     await runTransaction(db, async (transaction) => {
-      const [exactMatches, normalizedMatches, userSnapshot] = await Promise.all([
+      const [existingReference, exactMatches, normalizedMatches, userSnapshot] = await Promise.all([
+        transaction.get(paymentRef),
         transaction.get(exactReferenceQuery),
         transaction.get(normalizedReferenceQuery),
         transaction.get(userRef)
       ]);
 
-      if (!exactMatches.empty || !normalizedMatches.empty) {
+      if (existingReference.exists() || !exactMatches.empty || !normalizedMatches.empty) {
         throw new Error('This transaction ID has already been submitted. Check the ID or contact support if you believe this is an error.');
       }
 
