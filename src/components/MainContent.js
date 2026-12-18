@@ -63,7 +63,7 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   const { recordDocumentView, recordDocumentDownload, recordDocumentProgress, recentDocuments, streak, studyNotes, flashcards, quizzes } = useStudy();
   const { bookmarks } = useBookmarks();
   const { addToast } = useToast();
-  const { isAuthenticated, isAdmin, isBanned, refreshUserProfile } = useAuth();
+  const { isAuthenticated, isAdmin, isBanned, currentUser, refreshUserProfile, updateUserSubscription } = useAuth();
   const { limitReached, hasViewed, recordView, isSubscriber, FREE_VIEW_LIMIT } = useViewLimit(userProfile);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [activationNoticeVisible, setActivationNoticeVisible] = useState(false);
@@ -101,10 +101,31 @@ const [statsLoading, setStatsLoading] = useState(true);
   const thumbnailGenerationRunningRef = useRef(false);
 
   useEffect(() => {
-    if (userProfile?.activationNoticeId && userProfile?.activationNotice) {
-      setActivationNoticeVisible(true);
+    // An unread activation notice is shown when the user next logs in, or
+    // immediately if approval arrives while their session is already open.
+    setActivationNoticeVisible(
+      !!(isAuthenticated && userProfile?.activationNoticeId &&
+        userProfile?.activationNotice && userProfile.activationNotice.read !== true)
+    );
+  }, [isAuthenticated, userProfile?.activationNoticeId, userProfile?.activationNotice?.read]);
+
+  // A newly activated subscriber must never keep seeing the payment dialog.
+  useEffect(() => {
+    if (isSubscriber) setShowPaymentModal(false);
+  }, [isSubscriber]);
+
+  const dismissActivationCelebration = async () => {
+    setActivationNoticeVisible(false);
+    if (!currentUser?.uid || !userProfile?.activationNoticeId) return;
+    try {
+      await updateUserSubscription(currentUser.uid, {
+        'activationNotice.read': true,
+        activationNoticeReadAt: new Date()
+      });
+    } catch (error) {
+      console.error('Could not mark activation notification as read:', error);
     }
-  }, [userProfile?.activationNoticeId]);
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -887,15 +908,31 @@ const [statsLoading, setStatsLoading] = useState(true);
     <>
       {content}
       {activationNoticeVisible && userProfile?.activationNotice && (
-        <div role="status" aria-live="polite" className="fixed bottom-5 right-5 z-[120] w-[calc(100%-2.5rem)] max-w-md rounded-2xl border border-emerald-300 bg-white p-5 text-gray-900 shadow-2xl dark:border-emerald-700 dark:bg-gray-900 dark:text-white">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xl dark:bg-emerald-900/50">✓</div>
-            <div className="min-w-0 flex-1">
-              <h2 className="font-bold">{userProfile.activationNotice.title || 'Subscription activated'}</h2>
-              <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">{userProfile.activationNotice.message}</p>
-              <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">Access duration: {userProfile.activationNotice.durationDays} days</p>
+        <div role="dialog" aria-modal="true" aria-labelledby="activation-celebration-title" className="fixed inset-0 z-[130] flex items-center justify-center overflow-hidden bg-slate-950/70 p-4 backdrop-blur-sm">
+          <style>{`
+            @keyframes medidocs-balloon-float { 0% { transform: translateY(35px) rotate(-8deg); opacity: .35; } 50% { transform: translateY(-18px) rotate(7deg); opacity: 1; } 100% { transform: translateY(35px) rotate(-8deg); opacity: .35; } }
+            @keyframes medidocs-confetti-fall { 0% { transform: translateY(-15vh) rotate(0deg); opacity: 1; } 100% { transform: translateY(110vh) rotate(720deg); opacity: 0; } }
+          `}</style>
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+            {['🎈','🎈','🎈','🎈','🎈','🎈','🎈','🎈'].map((balloon, index) => (
+              <span key={index} className="absolute text-4xl sm:text-6xl" style={{ left: `${6 + index * 12}%`, top: `${12 + (index % 3) * 22}%`, animation: `medidocs-balloon-float ${3 + (index % 3) * 0.7}s ease-in-out ${index * 0.18}s infinite` }}>{balloon}</span>
+            ))}
+            {Array.from({ length: 28 }, (_, index) => (
+              <span key={`confetti-${index}`} className="absolute h-2 w-2 rounded-sm bg-amber-300" style={{ left: `${(index * 37) % 100}%`, top: '-12px', animation: `medidocs-confetti-fall ${3 + (index % 5) * 0.55}s linear ${(index % 7) * 0.3}s infinite`, backgroundColor: ['#fbbf24','#34d399','#60a5fa','#f472b6','#c084fc'][index % 5] }} />
+            ))}
+          </div>
+          <div className="relative w-full max-w-lg rounded-3xl border border-emerald-200 bg-white px-7 py-9 text-center shadow-2xl dark:border-emerald-700 dark:bg-gray-900">
+            <div className="mb-3 text-5xl" aria-hidden="true">🎉 🎈 🥳</div>
+            <p className="text-xs font-black uppercase tracking-[0.22em] text-emerald-600 dark:text-emerald-400">MediDocs Premium</p>
+            <h2 id="activation-celebration-title" className="mt-2 text-3xl font-black text-gray-900 dark:text-white">Congratulations!</h2>
+            <p className="mt-3 text-lg font-semibold text-gray-700 dark:text-gray-200">Your account has been activated.</p>
+            <p className="mt-2 text-sm leading-relaxed text-gray-600 dark:text-gray-300">{userProfile.activationNotice.message}</p>
+            <div className="mt-5 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-200">
+              {userProfile.activationNotice.plan || 'Premium access'} · {userProfile.activationNotice.durationDays} days
             </div>
-            <button type="button" onClick={() => setActivationNoticeVisible(false)} className="rounded-lg px-2 py-1 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800" aria-label="Dismiss activation notification">✕</button>
+            <button type="button" onClick={dismissActivationCelebration} className="mt-6 w-full rounded-xl bg-emerald-600 px-5 py-3 font-bold text-white shadow-lg transition hover:bg-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-300">
+              Continue to MediDocs
+            </button>
           </div>
         </div>
       )}
