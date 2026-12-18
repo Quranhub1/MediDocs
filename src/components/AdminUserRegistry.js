@@ -37,7 +37,17 @@ const AdminUserRegistry = () => {
       const snapshot = await getDocs(collection(db, 'users'));
       const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
       rows.sort((a, b) => (toDate(b.createdAt)?.getTime() || 0) - (toDate(a.createdAt)?.getTime() || 0));
-      setUsers(rows);
+      // Prefer the newest record when legacy duplicate documents share an email.
+      const seenAccounts = new Set();
+      const uniqueRows = rows.filter((user) => {
+        const email = String(user.email || '').trim().toLowerCase();
+        const phone = String(user.phone || '').replace(/\\D/g, '');
+        const identity = email ? `email:${email}` : phone ? `phone:${phone}` : `id:${user.id}`;
+        if (seenAccounts.has(identity)) return false;
+        seenAccounts.add(identity);
+        return true;
+      });
+      setUsers(uniqueRows);
       setLastUpdated(new Date());
     } catch (error) {
       console.error('Could not load registered users:', error);
