@@ -38,7 +38,7 @@ const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
   if (!show) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div id="medidocs-login-modal" role="dialog" aria-modal="true" aria-labelledby="login-modal-title" className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
       {/* Overlay */}
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose}></div>
       
@@ -52,7 +52,7 @@ const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
             </div>
             <span className="text-xl font-bold text-white bg-gradient-to-r from-white to-emerald-100 bg-clip-text text-transparent">MediDocs</span>
           </div>
-          <h3 className="text-2xl font-bold text-white">Welcome Back</h3>
+          <h3 id="login-modal-title" className="text-2xl font-bold text-white">Welcome Back</h3>
           <p className="text-emerald-100">Login to access your account</p>
         </div>
         
