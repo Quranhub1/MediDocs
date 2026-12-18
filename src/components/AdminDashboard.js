@@ -7,7 +7,7 @@ import {
   deleteStorageFile,
   createStorageFolder,
   declinePayment,
-  approvePayment,
+  approvePaymentAndActivateUser,
   lockExpiredSubscriptions,
   getSubscriptionCountdown,
   SUBSCRIPTION_PLANS,
@@ -869,23 +869,20 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!paymentId || !userId) return;
     setPaymentActionLoading(prev => ({ ...prev, [paymentId]: true }));
     try {
-      const expiryDate = new Date();
-      expiryDate.setDate(expiryDate.getDate() + (SUBSCRIPTION_PLANS[plan]?.duration || 30));
-
       const payment = payments.find((item) => item.id === paymentId);
       if (!payment) throw new Error('Payment record not found. Refresh the dashboard and try again.');
-      if (payment.status !== 'pending_verification' && payment.status !== 'pending_review') {
-        throw new Error('This payment is no longer pending review.');
-      }
-      const activation = await approveUserSubscription(userId, plan, expiryDate);
-      if (!activation?.success) throw new Error(activation?.error || 'Could not activate the subscription.');
-      const approval = await approvePayment(paymentId, currentUser?.email || user?.email || '');
-      if (!approval?.success) throw new Error(approval?.error || 'Subscription activated, but payment status could not be saved. Check the payment record.');
+      const activation = await approvePaymentAndActivateUser(
+        paymentId,
+        userId,
+        plan,
+        currentUser?.email || user?.email || ''
+      );
+      if (!activation?.success) throw new Error(activation?.error || 'Could not approve this payment.');
       alert('Payment approved and subscription activated!');
       loadData();
     } catch (error) {
       console.error('Error approving payment:', error);
-      alert('Failed to approve payment: ' + error.message);
+      alert('Payment approval blocked: ' + error.message);
     } finally {
       setPaymentActionLoading(prev => ({ ...prev, [paymentId]: false }));
     }
