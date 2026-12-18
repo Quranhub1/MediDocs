@@ -166,6 +166,7 @@ export const AuthProvider = ({ children }) => {
         name,
         phone,
         createdAt: serverTimestamp(),
+        lastLoginAt: serverTimestamp(),
         role: 'user',
         subscription: 'free',
         subscriptionApproved: false,
@@ -203,7 +204,19 @@ export const AuthProvider = ({ children }) => {
   const login = async (email, password) => {
     try {
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
-      
+
+      // Record the successful login using Firestore's server clock.
+      // Keep login successful even if this non-critical analytics write fails.
+      try {
+        await setDoc(doc(db, 'users', userCredential.user.uid), {
+          uid: userCredential.user.uid,
+          email: userCredential.user.email || email,
+          lastLoginAt: serverTimestamp()
+        }, { merge: true });
+      } catch (trackingError) {
+        console.error('Could not record user last login:', trackingError);
+      }
+
       try {
         const response = await fetch('/api/notify/email', {
           method: 'POST',
