@@ -232,40 +232,72 @@ const [statsLoading, setStatsLoading] = useState(true);
     };
   }, [courses]);
 
+  const createNavigationSnapshot = () => ({
+    course: selectedCourse,
+    semester: selectedSemester,
+    unit: selectedUnit,
+    semesters,
+    courseUnits,
+    documents
+  });
+
+  const restoreNavigationSnapshot = (saved) => {
+    const snapshot = saved && typeof saved === 'object' ? saved : {};
+    setSelectedCourse(snapshot.course || null);
+    setSelectedSemester(snapshot.semester || null);
+    setSelectedUnit(snapshot.unit || null);
+    setSemesters(Array.isArray(snapshot.semesters) ? snapshot.semesters : []);
+    setCourseUnits(Array.isArray(snapshot.courseUnits) ? snapshot.courseUnits : []);
+    setDocuments(Array.isArray(snapshot.documents) ? snapshot.documents : []);
+    setSelectedDocument(null);
+    setShowReader(false);
+    setSubLoadError('');
+    setSubLoading(Boolean(snapshot.course || snapshot.semester || snapshot.unit));
+  };
+
   useEffect(() => {
-    // Restore first, then allow persistence. Without this gate the save effect
-    // can overwrite the last-known navigation snapshot with initial empty state
-    // during the same mount that is trying to restore it.
+    // Prefer the snapshot attached to this exact browser-history entry. The
+    // sessionStorage value remains a fallback for older entries and reloads.
     try {
-      const saved = JSON.parse(sessionStorage.getItem('medidocs_navigation_state_v1') || 'null');
-      if (saved && typeof saved === 'object') {
-        if (saved.course) setSelectedCourse(saved.course);
-        if (saved.semester) setSelectedSemester(saved.semester);
-        if (saved.unit) setSelectedUnit(saved.unit);
-        if (Array.isArray(saved.semesters)) setSemesters(saved.semesters);
-        if (Array.isArray(saved.courseUnits)) setCourseUnits(saved.courseUnits);
-        if (Array.isArray(saved.documents)) setDocuments(saved.documents);
-      }
+      const historySnapshot = window.history.state?.medidocsNavigation;
+      const storedSnapshot = JSON.parse(sessionStorage.getItem('medidocs_navigation_state_v1') || 'null');
+      restoreNavigationSnapshot(historySnapshot || storedSnapshot);
     } catch (error) {
       console.info('[NAVIGATION] Saved navigation state unavailable:', error?.message);
     } finally {
       setNavigationRestored(true);
     }
+
+    const restoreFromHistory = (event) => {
+      // Each Back/Forward entry owns its own course → semester → unit state.
+      // Never reuse a snapshot belonging to a different history entry.
+      restoreNavigationSnapshot(event.state?.medidocsNavigation || null);
+    };
+
+    window.addEventListener('popstate', restoreFromHistory);
+    return () => window.removeEventListener('popstate', restoreFromHistory);
   }, []);
 
   useEffect(() => {
     if (!navigationRestored) return;
+    const snapshot = createNavigationSnapshot();
     try {
-      sessionStorage.setItem('medidocs_navigation_state_v1', JSON.stringify({
-        course: selectedCourse,
-        semester: selectedSemester,
-        unit: selectedUnit,
-        semesters,
-        courseUnits,
-        documents
-      }));
+      sessionStorage.setItem('medidocs_navigation_state_v1', JSON.stringify(snapshot));
     } catch (error) {
       console.info('[NAVIGATION] Could not persist navigation state:', error?.message);
+    }
+
+    // Preserve the route metadata written by App.js while attaching the
+    // hierarchy selection to the current history entry.
+    try {
+      const currentState = window.history.state || {};
+      window.history.replaceState(
+        { ...currentState, medidocsNavigation: snapshot },
+        '',
+        window.location.href
+      );
+    } catch (error) {
+      console.info('[NAVIGATION] Could not attach state to browser history:', error?.message);
     }
   }, [navigationRestored, selectedCourse, selectedSemester, selectedUnit, semesters, courseUnits, documents]);
 
