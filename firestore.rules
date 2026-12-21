@@ -50,19 +50,8 @@ service cloud.firestore {
       allow update: if request.auth != null &&
         request.auth.uid == userId &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'name', 'phone', 'photoURL', 'photoUpdatedAt', 'updatedAt',
-          'pendingPaymentId', 'pendingPaymentReference'
-        ]) &&
-        (
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['pendingPaymentId']) ||
-          request.resource.data.pendingPaymentId == null ||
-          (
-            request.resource.data.pendingPaymentId is string &&
-            getAfter(/databases/$(database)/documents/payments/$(request.resource.data.pendingPaymentId)).data.userId == userId &&
-            getAfter(/databases/$(database)/documents/payments/$(request.resource.data.pendingPaymentId)).data.status == 'pending_review' &&
-            getAfter(/databases/$(database)/documents/payments/$(request.resource.data.pendingPaymentId)).data.reference == request.resource.data.pendingPaymentReference
-          )
-        );
+          'name', 'phone', 'photoURL', 'photoUpdatedAt', 'updatedAt'
+        ]);
 
       allow write: if request.auth != null &&
         (
@@ -175,17 +164,8 @@ service cloud.firestore {
           request.auth.token.email == 'sshipher@gmail.com'
         );
 
-      // Manual payment records must belong to the authenticated account.
-      allow create: if request.auth != null &&
-        request.resource.data.userId == request.auth.uid &&
-        request.resource.data.status == 'pending_review' &&
-        request.resource.data.reference is string &&
-        request.resource.data.reference.size() > 0 &&
-        request.resource.data.referenceNormalized is string &&
-        request.resource.data.referenceNormalized == request.resource.data.reference &&
-        !request.resource.data.referenceNormalized.matches('.*[^A-Z0-9._~-].*') &&
-        paymentId == request.resource.data.referenceNormalized &&
-        !exists(/databases/$(database)/documents/payments/$(paymentId));
+      // Manual payment records are created only by the authenticated backend API.
+      allow create: if false;
 
       allow update, delete: if request.auth != null &&
         (
