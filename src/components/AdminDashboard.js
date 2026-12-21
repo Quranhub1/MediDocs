@@ -1198,7 +1198,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
             </nav>
           </div>
 
-          {activeTab !== 'add' && activeTab !== 'register' && (
+          {activeTab !== 'add' && activeTab !== 'register' && activeTab !== 'audit' && (
             <div className="p-6 border-b border-gray-200 bg-gray-50">
               <div className="max-w-md">
                 <label htmlFor="search" className="block text-sm font-medium text-gray-700 mb-2">Search</label>
