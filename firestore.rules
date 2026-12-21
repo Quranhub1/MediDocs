@@ -46,12 +46,26 @@ service cloud.firestore {
           request.auth.token.email == 'sshipher@gmail.com'
         );
 
-      // Users may edit only non-privileged profile fields.
+      // Users may edit only non-privileged profile fields or mark their own
+      // activation notice as read without changing its administrator-set content.
       allow update: if request.auth != null &&
         request.auth.uid == userId &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'name', 'phone', 'photoURL', 'photoUpdatedAt', 'updatedAt'
-        ]);
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'phone', 'photoURL', 'photoUpdatedAt', 'updatedAt'
+          ]) ||
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'activationNotice', 'activationNoticeReadAt'
+            ]) &&
+            resource.data.activationNotice is map &&
+            request.resource.data.activationNotice is map &&
+            request.resource.data.activationNotice.diff(resource.data.activationNotice).affectedKeys().hasOnly(['read']) &&
+            request.resource.data.activationNotice.read == true &&
+            request.resource.data.activationNoticeId == resource.data.activationNoticeId &&
+            request.resource.data.activationNoticeReadAt is timestamp
+          )
+        );
 
       allow write: if request.auth != null &&
         (
