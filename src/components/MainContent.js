@@ -28,7 +28,7 @@ import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { useViewLimit } from '../hooks/useViewLimit';
 import PaymentModal from './PaymentModal';
-import { fetchLatestDocuments, subscribeToCourses, subscribeToSemesters, subscribeToCourseUnits, subscribeToDocuments, generateAndSaveDocumentThumbnail, fetchSemesters, fetchCourseUnits, fetchDocuments } from '../services/FirestoreService';
+import { fetchLatestDocuments, fetchTotalResourceCount, subscribeToCourses, subscribeToSemesters, subscribeToCourseUnits, subscribeToDocuments, generateAndSaveDocumentThumbnail, fetchSemesters, fetchCourseUnits, fetchDocuments } from '../services/FirestoreService';
 import { getDocumentUrl, downloadDocument } from '../utils/documentActions';
 
 const getAnalyticsDocumentId = (doc) => {
@@ -117,6 +117,16 @@ const [statsLoading, setStatsLoading] = useState(true);
 
   // Cache one-shot homepage reads and aggregate counts. Real-time course,
   // semester, unit and document subscriptions remain Firestore onSnapshot feeds.
+  const totalDocumentsQuery = useQuery({
+    queryKey: ['total-resource-count'],
+    queryFn: async () => {
+      const result = await fetchTotalResourceCount(false);
+      if (!result?.success) throw new Error(result?.error || 'Resource count unavailable');
+      return Number(result.totalDocuments) || 0;
+    },
+    staleTime: 5 * 60 * 1000
+  });
+
   const latestDocumentsQuery = useQuery({
     queryKey: ['latest-documents', resourceRefreshKey],
     queryFn: async () => {
@@ -743,7 +753,7 @@ const [statsLoading, setStatsLoading] = useState(true);
           />
         )}
         {loadError && <div role="status" className="mx-auto my-4 max-w-5xl rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"><p>{loadError}</p><button type="button" className="mt-2 font-semibold underline" onClick={() => setResourceRefreshKey((key) => key + 1)}>Retry loading documents</button></div>}
-        <StatsSection totalCourses={totalCourses} totalSemesters={totalSemesters} totalCourseUnits={totalCourseUnits} statsLoading={statsLoading} />
+        <StatsSection totalCourses={totalCourses} totalSemesters={totalSemesters} totalCourseUnits={totalCourseUnits} totalDocuments={totalDocumentsQuery.data ?? null} statsLoading={statsLoading || totalDocumentsQuery.isPending} />
         {!isAuthenticated && (
           <div className="max-w-2xl mx-auto px-4 py-8 text-center">
             <p className="text-gray-600 mb-4">Browse study materials freely. Log in or create a free account to open or download documents. Premium materials require an active subscription.</p>
