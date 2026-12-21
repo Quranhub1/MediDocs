@@ -161,7 +161,7 @@ const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
             Don't have an account?{' '}
             <button
               type="button"
-              onClick={onSwitchToRegister
+              onClick={onSwitchToRegister}
               className="text-emerald-600 font-medium hover:underline"
             >
               Register now
