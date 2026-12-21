@@ -101,6 +101,8 @@ const [statsLoading, setStatsLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const thumbnailJobsRef = useRef(new Set());
   const thumbnailGenerationRunningRef = useRef(false);
+  const thumbnailQueuePendingRef = useRef(false);
+  const [thumbnailQueueVersion, setThumbnailQueueVersion] = useState(0);
 
   // Cache one-shot homepage reads and aggregate counts. Real-time course,
   // semester, unit and document subscriptions remain Firestore onSnapshot feeds.
@@ -440,15 +442,20 @@ const [statsLoading, setStatsLoading] = useState(true);
     });
 
     const generateMissingThumbnails = async () => {
-      if (thumbnailGenerationRunningRef.current) return;
+      if (thumbnailGenerationRunningRef.current) {
+        thumbnailQueuePendingRef.current = true;
+        return;
+      }
       thumbnailGenerationRunningRef.current = true;
       try {
         for (const item of documentsNeedingThumbnails) {
         const jobKey = item?.fullPath || [item?.courseId, item?.semesterId, item?.unitId, item?.id].join('/');
         thumbnailJobsRef.current.add(jobKey);
+        let thumbnailSaved = false;
         try {
           const result = await generateAndSaveDocumentThumbnail(item);
           if (!result?.success || !result.thumbnailUrl) continue;
+          thumbnailSaved = true;
 
           const matchesDocument = (candidate) => item.fullPath && candidate?.fullPath
             ? item.fullPath === candidate.fullPath
@@ -465,15 +472,21 @@ const [statsLoading, setStatsLoading] = useState(true);
             : current);
         } catch (error) {
           console.warn('[THUMBNAIL] Background document-card generation failed:', error?.message || error);
+        } finally {
+          if (!thumbnailSaved) thumbnailJobsRef.current.delete(jobKey);
         }
         }
       } finally {
         thumbnailGenerationRunningRef.current = false;
+        if (thumbnailQueuePendingRef.current) {
+          thumbnailQueuePendingRef.current = false;
+          setThumbnailQueueVersion((version) => version + 1);
+        }
       }
     };
 
     void generateMissingThumbnails();
-  }, [view, selectedUnit?.id, documents]);
+  }, [view, selectedUnit?.id, documents, thumbnailQueueVersion]);
 
   const hasFullDocumentAccess = isAdmin || isSubscriber;
 
