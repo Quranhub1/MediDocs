@@ -25,7 +25,7 @@ const StatCard = ({ label, sublabel, value, tone, icon }) => {
   );
 };
 
-const StatsSection = ({ totalCourses = 0, totalSemesters = 0, totalCourseUnits = 0, statsLoading = false }) => {
+const StatsSection = ({ totalCourses = 0, totalSemesters = 0, totalCourseUnits = 0, totalDocuments = null, statsLoading = false }) => {
   return (
     <section className="py-12 sm:py-16 px-4 bg-white dark:bg-dark-bg transition-colors duration-300">
       <div className="max-w-7xl mx-auto">
@@ -56,7 +56,7 @@ const StatsSection = ({ totalCourses = 0, totalSemesters = 0, totalCourseUnits =
           <StatCard
             label="Study Materials"
             sublabel="Documents & Resources"
-            value={statsLoading ? '--' : totalCourses + totalSemesters + totalCourseUnits}
+            value={statsLoading ? '--' : (totalDocuments !== null && totalDocuments !== undefined && Number.isFinite(Number(totalDocuments)) ? Number(totalDocuments) : '—')}
             tone="amber"
             icon="📄"
           />
