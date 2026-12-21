@@ -7,7 +7,6 @@ import {
   Stethoscope,
   Bot,
   Activity,
-  Crown,
   Microscope,
   HeartPulse,
   Plus,
@@ -129,7 +128,7 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
 
   const categories = [
     { id: 'pharmacy', label: 'Pharmacy', subtitle: 'Medicines, therapeutics & dispensing', color: 'from-emerald-500 to-teal-700', icon: <Activity className="w-7 h-7 text-emerald-400" />, iconBg: 'bg-emerald-300/15', accent: 'text-emerald-200' },
-    { id: 'clinical-medicine', label: 'Clinical Medicine', subtitle: 'Diagnosis, treatment & patient care', color: 'from-blue-500 to-indigo-700', icon: <Crown className="w-7 h-7 text-blue-400" />, iconBg: 'bg-blue-300/15', accent: 'text-blue-200' },
+    { id: 'clinical-medicine', label: 'Clinical Medicine', subtitle: 'Diagnosis, treatment & patient care', color: 'from-blue-500 to-indigo-700', icon: <Stethoscope className="w-7 h-7 text-blue-400" />, iconBg: 'bg-blue-300/15', accent: 'text-blue-200' },
     { id: 'medical-lab', label: 'Medical Laboratory', subtitle: 'Diagnostics, specimens & analysis', color: 'from-violet-500 to-purple-600', icon: <Microscope className="w-7 h-7 text-purple-400" />, iconBg: 'bg-violet-300/15', accent: 'text-violet-200' },
     { id: 'nursing', label: 'Nursing', subtitle: 'Clinical skills & patient support', color: 'from-rose-500 to-pink-700', icon: <HeartPulse className="w-7 h-7 text-rose-400" />, iconBg: 'bg-rose-300/15', accent: 'text-rose-200' },
   ];
@@ -172,20 +171,20 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
           </p>
 
           {!isAuthenticated ? (
-            <div className="flex flex-col sm:flex-row gap-4 justify-center max-w-md mx-auto mb-10 md:mb-12">
+            <div className="flex flex-col sm:flex-row gap-4 justify-center max-w-lg mx-auto mb-10 md:mb-12">
               <button
                 type="button"
                 onClick={onRegisterClick}
-                className="hero-cta-btn flex-1 inline-flex items-center justify-center gap-2"
+                className="hero-cta-btn flex-1 inline-flex items-center justify-center gap-2 whitespace-nowrap"
                 aria-label="Create a free MediDocs account"
               >
-                <Plus className="w-5 h-5" />
+                <Plus className="w-5 h-5 shrink-0" />
                 <span>Create free account</span>
               </button>
               <button
                 type="button"
                 onClick={onLoginClick}
-                className="hero-cta-btn flex-1"
+                className="hero-cta-btn flex-1 whitespace-nowrap"
                 aria-label="Log in to MediDocs"
               >
                 Login
@@ -215,8 +214,10 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                     <div className="w-14 h-14 rounded-2xl bg-white/30 backdrop-blur-sm flex items-center justify-center mb-6 border border-white/30 shadow-lg">
                       {stat.icon}
                     </div>
-                    {stats[key].loading || (key !== 'ai' && Number(stat.number) === 0) ? (
+                    {stats[key].loading ? (
                       <span className="block text-4xl font-extrabold text-white animate-shimmer">--</span>
+                    ) : (key !== 'ai' && Number(stat.number) === 0) ? (
+                      <span className="block text-4xl font-extrabold text-white/80">—</span>
                     ) : (
                       <span className="block text-4xl font-extrabold text-white">{getDisplayNumber(key, stat)}</span>
                     )}
