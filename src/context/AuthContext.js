@@ -313,8 +313,26 @@ export const AuthProvider = ({ children }) => {
 
   const banUser = async (userId, banned) => {
     try {
+      const nextBannedState = !banned;
       const userDocRef = doc(db, 'users', userId);
-      await updateDoc(userDocRef, { banned: !banned });
+      await updateDoc(userDocRef, { banned: nextBannedState });
+      try {
+        const token = await currentUser?.getIdToken();
+        if (token) {
+          const response = await fetch('/api/admin/audit-log', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({
+              action: nextBannedState ? 'user.banned' : 'user.unbanned',
+              targetType: 'user',
+              targetId: userId
+            })
+          });
+          if (!response.ok) console.warn('[ADMIN_AUDIT] User status change was not recorded.');
+        }
+      } catch (auditError) {
+        console.warn('[ADMIN_AUDIT] Could not record user status change:', auditError?.message || auditError);
+      }
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
