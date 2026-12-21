@@ -11,6 +11,7 @@ import {
   lockExpiredSubscriptions,
   getSubscriptionCountdown,
   SUBSCRIPTION_PLANS,
+  recordAdminAuditEvent,
 } from '../services/FirestoreService';
 import { generateThumbnail } from '../utils/thumbnailGenerator';
 import {
@@ -477,10 +478,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!newCourseName.trim()) return;
     setAddingCourse(true);
     try {
-      await addDoc(collection(db, 'RESOURCES_STUDYPEDIA'), {
+      const createdCourse = await addDoc(collection(db, 'RESOURCES_STUDYPEDIA'), {
         name: newCourseName.trim(),
         createdAt: serverTimestamp()
       });
+      await recordAdminAuditEvent('course.created', 'course', createdCourse.id, { name: newCourseName.trim() });
       setNewCourseName('');
       setShowCourseForm(false);
       // Realtime listeners update courses immediately after the write.
@@ -497,10 +499,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!newSemesterName.trim() || !newDoc.courseId) return;
     setAddingSemester(true);
     try {
-      await addDoc(collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters`), {
+      const createdSemester = await addDoc(collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters`), {
         name: newSemesterName.trim(),
         createdAt: serverTimestamp()
       });
+      await recordAdminAuditEvent('semester.created', 'semester', createdSemester.id, { courseId: newDoc.courseId, name: newSemesterName.trim() });
       setNewSemesterName('');
       setShowSemesterForm(false);
       // Realtime listeners update semesters immediately after the write.
@@ -517,10 +520,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!newUnitName.trim() || !newDoc.courseId || !newDoc.semesterId) return;
     setAddingUnit(true);
     try {
-      await addDoc(collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits`), {
+      const createdUnit = await addDoc(collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits`), {
         name: newUnitName.trim(),
         createdAt: serverTimestamp()
       });
+      await recordAdminAuditEvent('unit.created', 'unit', createdUnit.id, { courseId: newDoc.courseId, semesterId: newDoc.semesterId, name: newUnitName.trim() });
       setNewUnitName('');
       setShowUnitForm(false);
       // Realtime listeners update units immediately after the write.
@@ -540,6 +544,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${editingCourse.id}`), {
         name: editCourseName.trim()
       });
+      await recordAdminAuditEvent('course.updated', 'course', editingCourse.id, { name: editCourseName.trim() });
       setCourses((items) => items.map((item) => item.id === editingCourse.id ? { ...item, name: editCourseName.trim() } : item));
       setEditingCourse(null);
       setEditCourseName('');
@@ -675,6 +680,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         time: editDocForm.time,
         status: editDocForm.status
       });
+      await recordAdminAuditEvent('document.updated', 'document', docPath, { title: editDocForm.title.trim(), status: editDocForm.status });
       setDocuments((items) => items.map((item) => item.id === editingDocument.id && item.fullPath === docPath ? {
         ...item,
         title: editDocForm.title.trim(),
