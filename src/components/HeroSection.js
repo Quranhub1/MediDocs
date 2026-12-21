@@ -218,6 +218,8 @@ const HeroSection = ({ user, onLoginClick, onRegisterClick, onViewChange }) => {
                       <span className="block text-4xl font-extrabold text-white animate-shimmer">--</span>
                     ) : (key !== 'ai' && Number(stat.number) === 0) ? (
                       <span className="block text-4xl font-extrabold text-white/80">—</span>
+                    ) : (key !== 'ai' && Number(stat.number) === 0) ? (
+                      <span className="block text-4xl font-extrabold text-white/80">—</span>
                     ) : (
                       <span className="block text-4xl font-extrabold text-white">{getDisplayNumber(key, stat)}</span>
                     )}
