@@ -123,8 +123,14 @@ app.post('/api/payments/submit', async (req, res) => {
     const userId = decodedToken.uid;
     const reference = String(req.body?.reference || '').trim().replace(/\s+/g, '').toUpperCase();
     if (!reference) return res.status(400).json({ success: false, error: 'A transaction ID is required.' });
-    if (!/^[A-Z0-9._~-]+$/.test(reference)) {
-      return res.status(400).json({ success: false, error: 'Transaction IDs may contain only letters, numbers, dots, underscores, and hyphens.' });
+    if (
+      reference.length > 128 ||
+      !/^[A-Z0-9._~-]+$/.test(reference) ||
+      reference === '.' ||
+      reference === '..' ||
+      /^__.*__$/.test(reference)
+    ) {
+      return res.status(400).json({ success: false, error: 'Enter a transaction ID up to 128 characters using letters, numbers, dots, underscores, or hyphens.' });
     }
 
     const phoneNumber = String(req.body?.phoneNumber || '').trim();
