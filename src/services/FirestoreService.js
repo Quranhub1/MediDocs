@@ -1244,84 +1244,41 @@ return { success: false, error: errorData.message || 'Failed to send message' };
 
 export const submitPayment = async (paymentData) => {
   try {
-    const rawReference = String(paymentData?.reference || '').trim().replace(/\s+/g, '').toUpperCase();
-    const referenceNormalized = rawReference;
-    if (!paymentData?.userId || !referenceNormalized) {
+    const reference = String(paymentData?.reference || '').trim().replace(/\s+/g, '').toUpperCase();
+    if (!paymentData?.userId || !reference) {
       return { success: false, error: 'A valid account and transaction ID are required.' };
     }
-    if (!/^[A-Z0-9._~-]+$/.test(referenceNormalized)) {
+    if (!/^[A-Z0-9._~-]+$/.test(reference)) {
       return { success: false, error: 'Transaction IDs may contain only letters, numbers, dots, underscores, and hyphens.' };
     }
 
-    const paymentsCollection = collection(db, 'payments');
-    // Use a deterministic document ID for each normalized transaction reference.
-    // Firestore can then serialize simultaneous submissions of the same reference.
-    const paymentId = referenceNormalized;
-    const paymentRef = docRef(db, 'payments', paymentId);
-    const exactReferenceQuery = query(paymentsCollection, where('reference', '==', rawReference));
-    const normalizedReferenceQuery = query(paymentsCollection, where('referenceNormalized', '==', referenceNormalized));
-    const userPaymentsQuery = query(paymentsCollection, where('userId', '==', paymentData.userId));
-    const userRef = docRef(db, 'users', paymentData.userId);
-
-    // Queries are not supported by the Web SDK transaction.get() API.
-    // Run duplicate/legacy-pending checks before the transaction, then use
-    // deterministic document IDs and a user-level lock to serialize new submissions.
-    const [exactMatches, normalizedMatches, userPayments] = await Promise.all([
-      getDocs(exactReferenceQuery),
-      getDocs(normalizedReferenceQuery),
-      getDocs(userPaymentsQuery)
-    ]);
-
-    if (!exactMatches.empty || !normalizedMatches.empty) {
-      throw new Error('This transaction ID has already been submitted. Check the ID or contact support if you believe this is an error.');
+    const currentUser = auth?.currentUser;
+    if (!currentUser || currentUser.uid !== paymentData.userId) {
+      return { success: false, error: 'Sign in to the account submitting this payment.' };
     }
 
-    const hasLegacyPendingPayment = userPayments.docs.some((paymentDoc) =>
-      ['pending_review', 'pending_verification', 'pending'].includes(String(paymentDoc.data().status || '').toLowerCase())
-    );
-    if (hasLegacyPendingPayment) {
-      throw new Error('You already have a payment awaiting verification. Please wait for the review before submitting another payment.');
-    }
-
-    await runTransaction(db, async (transaction) => {
-      const [existingReference, userSnapshot] = await Promise.all([
-        transaction.get(paymentRef),
-        transaction.get(userRef)
-      ]);
-
-      if (existingReference.exists()) {
-        throw new Error('This transaction ID has already been submitted. Check the ID or contact support if you believe this is an error.');
-      }
-      if (!userSnapshot.exists()) throw new Error('Your account profile could not be found. Please sign in again.');
-
-      const profile = userSnapshot.data();
-      if (profile.pendingPaymentId) {
-        throw new Error('You already have a payment awaiting verification. Please wait for the review before submitting another payment.');
-      }
-
-      const expiry = convertTimestamp(profile.subscriptionExpiry);
-      if (profile.subscriptionApproved === true && expiry && expiry.getTime() > Date.now()) {
-        throw new Error(`Your subscription is already active until ${expiry.toLocaleDateString()}. A second payment submission is not required.`);
-      }
-
-      transaction.set(paymentRef, {
-        ...paymentData,
-        userId: paymentData.userId,
-        reference: rawReference,
-        referenceNormalized,
-        status: 'pending_review'
-      });
-      transaction.update(userRef, {
-        pendingPaymentId: paymentRef.id,
-        pendingPaymentReference: rawReference,
-        updatedAt: serverTimestamp()
-      });
+    const idToken = await currentUser.getIdToken();
+    const response = await fetch('/api/payments/submit', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`
+      },
+      body: JSON.stringify({
+        reference,
+        phoneNumber: paymentData.phoneNumber,
+        email: paymentData.email,
+        plan: paymentData.plan
+      })
     });
-
-    return { success: true, id: paymentRef.id };
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) {
+      return { success: false, error: result.error || `Payment submission failed (HTTP ${response.status})` };
+    }
+    return { success: true, id: result.id };
   } catch (error) {
-    console.error('Error submitting payment:', error);
-    return { success: false, error: error.message };
+    console.error('Error submitting manual payment:', error);
+    return { success: false, error: error?.message || 'Unable to submit payment for review.' };
   }
 };
 
