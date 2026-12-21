@@ -28,7 +28,7 @@ import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { useViewLimit } from '../hooks/useViewLimit';
 import PaymentModal from './PaymentModal';
-import { fetchLatestDocuments, subscribeToCourses, subscribeToSemesters, subscribeToCourseUnits, subscribeToDocuments, generateAndSaveDocumentThumbnail, fetchSemesters, fetchCourseUnits, fetchDocuments } from '../services/FirestoreService';
+import { fetchLatestDocuments, fetchTotalResourceCount, subscribeToCourses, subscribeToSemesters, subscribeToCourseUnits, subscribeToDocuments, generateAndSaveDocumentThumbnail, fetchSemesters, fetchCourseUnits, fetchDocuments } from '../services/FirestoreService';
 import { getDocumentUrl, downloadDocument } from '../utils/documentActions';
 
 const getAnalyticsDocumentId = (doc) => {
@@ -65,10 +65,9 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   const { recordDocumentView, recordDocumentDownload, recordDocumentProgress, recentDocuments, streak, studyNotes, flashcards, quizzes } = useStudy();
   const { bookmarks } = useBookmarks();
   const { addToast } = useToast();
-  const { isAuthenticated, isAdmin, isBanned, currentUser, refreshUserProfile, updateUserSubscription } = useAuth();
+  const { isAuthenticated, isAdmin, isBanned, refreshUserProfile } = useAuth();
   const { limitReached, hasViewed, recordView, isSubscriber, FREE_VIEW_LIMIT } = useViewLimit(userProfile);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const [activationNoticeVisible, setActivationNoticeVisible] = useState(false);
   const [selectedPaymentPlan, setSelectedPaymentPlan] = useState('monthly');
   const [courses, setCourses] = useState([]);
   const [latestDocuments, setLatestDocuments] = useState([]);
@@ -96,6 +95,17 @@ const [statsLoading, setStatsLoading] = useState(true);
   const [showNotes, setShowNotes] = useState(false);
   const [showAnalytics, setShowAnalytics] = useState(false);
   const [showAdvancedSearch, setShowAdvancedSearch] = useState(false);
+
+  useEffect(() => {
+    const handleGlobalShortcut = (event) => {
+      if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === 'k') {
+        event.preventDefault();
+        setShowAdvancedSearch(true);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalShortcut);
+    return () => window.removeEventListener('keydown', handleGlobalShortcut);
+  }, []);
   const [showLearningHub, setShowLearningHub] = useState(false);
   const [showStudyGroups, setShowStudyGroups] = useState(false);
   const [loadError, setLoadError] = useState(null);
@@ -106,6 +116,16 @@ const [statsLoading, setStatsLoading] = useState(true);
 
   // Cache one-shot homepage reads and aggregate counts. Real-time course,
   // semester, unit and document subscriptions remain Firestore onSnapshot feeds.
+  const totalDocumentsQuery = useQuery({
+    queryKey: ['total-resource-count'],
+    queryFn: async () => {
+      const result = await fetchTotalResourceCount(false);
+      if (!result?.success) throw new Error(result?.error || 'Resource count unavailable');
+      return Number(result.totalDocuments) || 0;
+    },
+    staleTime: 5 * 60 * 1000
+  });
+
   const latestDocumentsQuery = useQuery({
     queryKey: ['latest-documents', resourceRefreshKey],
     queryFn: async () => {
@@ -139,32 +159,10 @@ const [statsLoading, setStatsLoading] = useState(true);
     staleTime: 5 * 60 * 1000
   });
 
-  useEffect(() => {
-    // An unread activation notice is shown when the user next logs in, or
-    // immediately if approval arrives while their session is already open.
-    setActivationNoticeVisible(
-      !!(isAuthenticated && userProfile?.activationNoticeId &&
-        userProfile?.activationNotice && userProfile.activationNotice.read !== true)
-    );
-  }, [isAuthenticated, userProfile?.activationNoticeId, userProfile?.activationNotice, userProfile?.activationNotice?.read]);
-
   // A newly activated subscriber must never keep seeing the payment dialog.
   useEffect(() => {
     if (isSubscriber) setShowPaymentModal(false);
   }, [isSubscriber]);
-
-  const dismissActivationCelebration = async () => {
-    setActivationNoticeVisible(false);
-    if (!currentUser?.uid || !userProfile?.activationNoticeId) return;
-    try {
-      await updateUserSubscription(currentUser.uid, {
-        'activationNotice.read': true,
-        activationNoticeReadAt: new Date()
-      });
-    } catch (error) {
-      console.error('Could not mark activation notification as read:', error);
-    }
-  };
 
   useEffect(() => {
     if (latestDocumentsQuery.isPending) {
@@ -732,7 +730,7 @@ const [statsLoading, setStatsLoading] = useState(true);
           />
         )}
         {loadError && <div role="status" className="mx-auto my-4 max-w-5xl rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"><p>{loadError}</p><button type="button" className="mt-2 font-semibold underline" onClick={() => setResourceRefreshKey((key) => key + 1)}>Retry loading documents</button></div>}
-        <StatsSection totalCourses={totalCourses} totalSemesters={totalSemesters} totalCourseUnits={totalCourseUnits} statsLoading={statsLoading} />
+        <StatsSection totalCourses={totalCourses} totalSemesters={totalSemesters} totalCourseUnits={totalCourseUnits} totalDocuments={totalDocumentsQuery.data ?? null} statsLoading={statsLoading || totalDocumentsQuery.isPending} />
         {!isAuthenticated && (
           <div className="max-w-2xl mx-auto px-4 py-8 text-center">
             <p className="text-gray-600 mb-4">Browse study materials freely. Log in or create a free account to open or download documents. Premium materials require an active subscription.</p>
@@ -928,43 +926,14 @@ const [statsLoading, setStatsLoading] = useState(true);
       content = <PrivacySection />;
       break;
     default:
-      content = <div className="space-y-0"><HeroSection user={user} onLoginClick={onLoginClick} /><StatsSection totalCourses={totalCourses} totalSemesters={totalSemesters} totalCourseUnits={totalCourseUnits} statsLoading={statsLoading} />{loadError && <div role="status" className="mx-auto my-4 max-w-5xl rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"><p>{loadError}</p><button type="button" className="mt-2 font-semibold underline" onClick={() => setResourceRefreshKey((key) => key + 1)}>Retry loading documents</button></div>}<DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /></div>;
+      content = <div className="space-y-0"><HeroSection user={user} onLoginClick={onLoginClick} /><StatsSection totalCourses={totalCourses} totalSemesters={totalSemesters} totalCourseUnits={totalCourseUnits} totalDocuments={totalDocumentsQuery.data ?? null} statsLoading={statsLoading || totalDocumentsQuery.isPending} />{loadError && <div role="status" className="mx-auto my-4 max-w-5xl rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"><p>{loadError}</p><button type="button" className="mt-2 font-semibold underline" onClick={() => setResourceRefreshKey((key) => key + 1)}>Retry loading documents</button></div>}<DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /></div>;
       break;
   }
 
   return (
     <>
       {content}
-      {activationNoticeVisible && userProfile?.activationNotice && (
-        <div role="dialog" aria-modal="true" aria-labelledby="activation-celebration-title" className="fixed inset-0 z-[130] flex items-center justify-center overflow-hidden bg-slate-950/70 p-4 backdrop-blur-sm">
-          <style>{`
-            @keyframes medidocs-balloon-float { 0% { transform: translateY(35px) rotate(-8deg); opacity: .35; } 50% { transform: translateY(-18px) rotate(7deg); opacity: 1; } 100% { transform: translateY(35px) rotate(-8deg); opacity: .35; } }
-            @keyframes medidocs-confetti-fall { 0% { transform: translateY(-15vh) rotate(0deg); opacity: 1; } 100% { transform: translateY(110vh) rotate(720deg); opacity: 0; } }
-          `}</style>
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-            {['🎈','🎈','🎈','🎈','🎈','🎈','🎈','🎈'].map((balloon, index) => (
-              <span key={index} className="absolute text-4xl sm:text-6xl" style={{ left: `${6 + index * 12}%`, top: `${12 + (index % 3) * 22}%`, animation: `medidocs-balloon-float ${3 + (index % 3) * 0.7}s ease-in-out ${index * 0.18}s infinite` }}>{balloon}</span>
-            ))}
-            {Array.from({ length: 28 }, (_, index) => (
-              <span key={`confetti-${index}`} className="absolute h-2 w-2 rounded-sm bg-amber-300" style={{ left: `${(index * 37) % 100}%`, top: '-12px', animation: `medidocs-confetti-fall ${3 + (index % 5) * 0.55}s linear ${(index % 7) * 0.3}s infinite`, backgroundColor: ['#fbbf24','#34d399','#60a5fa','#f472b6','#c084fc'][index % 5] }} />
-            ))}
-          </div>
-          <div className="relative w-full max-w-lg rounded-3xl border border-emerald-200 bg-white px-7 py-9 text-center shadow-2xl dark:border-emerald-700 dark:bg-gray-900">
-            <div className="mb-3 text-5xl" aria-hidden="true">🎉 🎈 🥳</div>
-            <p className="text-xs font-black uppercase tracking-[0.22em] text-emerald-600 dark:text-emerald-400">MediDocs Premium</p>
-            <h2 id="activation-celebration-title" className="mt-2 text-3xl font-black text-gray-900 dark:text-white">Congratulations!</h2>
-            <p className="mt-3 text-lg font-semibold text-gray-700 dark:text-gray-200">Your account has been activated.</p>
-            <p className="mt-2 text-sm leading-relaxed text-gray-600 dark:text-gray-300">{userProfile.activationNotice.message}</p>
-            <div className="mt-5 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-200">
-              {userProfile.activationNotice.plan || 'Premium access'} · {userProfile.activationNotice.durationDays} days
-            </div>
-            <button type="button" onClick={dismissActivationCelebration} className="mt-6 w-full rounded-xl bg-emerald-600 px-5 py-3 font-bold text-white shadow-lg transition hover:bg-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-300">
-              Continue to MediDocs
-            </button>
-          </div>
-        </div>
-      )}
-      <PaymentModal show={showPaymentModal} selectedPlan={selectedPaymentPlan} onClose={() => setShowPaymentModal(false)} onPaymentSuccess={async () => { await refreshUserProfile?.(); }} />
+            <PaymentModal show={showPaymentModal} selectedPlan={selectedPaymentPlan} onClose={() => setShowPaymentModal(false)} onPaymentSuccess={async () => { await refreshUserProfile?.(); }} />
       {showReader && selectedDocument && <DocumentReader
         document={selectedDocument}
         onProgress={(seconds, progressPercent) => {

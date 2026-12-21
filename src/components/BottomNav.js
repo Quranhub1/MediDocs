@@ -18,7 +18,7 @@ const Icon = ({ name, active = false }) => {
 
 const BottomNav = ({ currentView, onViewChange, user }) => {
   const { isAdmin } = useAuth();
-  const adminVisible = isAdmin || user?.email?.toLowerCase() === 'kaigwaakram123@gmail.com';
+  const adminVisible = isAdmin;
   const navItems = [
     { id: 'home', label: 'Home', icon: 'home' },
     { id: 'courses', label: 'Courses', icon: 'courses' },

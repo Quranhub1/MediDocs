@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import ThemeToggle from '../components/ThemeToggle';
+import { useAuth } from '../context/AuthContext';
 
 const NavIcon = ({ name, active = false }) => {
   const paths = {
@@ -15,11 +16,9 @@ const NavIcon = ({ name, active = false }) => {
 };
 
 const Header = ({ user, userProfile, onLoginClick, onRegisterClick, onLogoutClick, onMenuClick, onAISearch, currentView, onViewChange }) => {
+  const { isAdmin } = useAuth();
   const [aiSearchQuery, setAiSearchQuery] = useState('');
   const [scrolled, setScrolled] = useState(false);
-  const ADMIN_PHONE = '256749846848';
-  const ADMIN_EMAIL = 'kaigwaakram123@gmail.com';
-  const isAdmin = user?.phone === ADMIN_PHONE || (user?.email && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase());
   const profilePhoto = userProfile?.photoURL || user?.photoURL || '';
   const displayName = userProfile?.displayName || user?.displayName || user?.email?.split('@')[0] || 'User';
 

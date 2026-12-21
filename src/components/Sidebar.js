@@ -1,7 +1,7 @@
 import React from 'react';
 import { useAuth } from '../context/AuthContext';
 
-const Sidebar = ({ isOpen, onClose, onHomeClick, onCoursesClick, onAboutClick, onContactClick, onPrivacyClick, onAdminClick }) => {
+const Sidebar = ({ isOpen, onClose, onHomeClick, onCoursesClick, onAboutClick, onContactClick, onPrivacyClick, onAdminClick, onLoginClick }) => {
   const { currentUser, userProfile, isAdmin } = useAuth();
   const profilePhoto = userProfile?.photoURL || currentUser?.photoURL || '';
   const displayName = userProfile?.name || currentUser?.displayName || currentUser?.email?.split('@')[0] || 'User';
@@ -77,7 +77,7 @@ const Sidebar = ({ isOpen, onClose, onHomeClick, onCoursesClick, onAboutClick, o
             ) : (
               <div className="text-center">
                 <p className="text-sm text-gray-600 mb-3">Sign in to access all features</p>
-                <button onClick={onHomeClick} className="w-full px-4 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 transition-colors text-sm font-medium">Login / Register</button>
+                <button onClick={() => { onClose?.(); (onLoginClick || onHomeClick)?.(); }} className="w-full px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 transition-colors text-sm font-medium">Login / Register</button>
               </div>
             )}
           </div>

@@ -23,8 +23,16 @@ const VirtualizedDocumentGrid = ({ items, renderItem }) => {
     };
     measureListOffset();
     window.addEventListener('resize', measureListOffset, { passive: true });
-    return () => window.removeEventListener('resize', measureListOffset);
-  }, []);
+    let resizeObserver = null;
+    if (typeof ResizeObserver !== 'undefined' && listRef.current?.parentElement) {
+      resizeObserver = new ResizeObserver(measureListOffset);
+      resizeObserver.observe(listRef.current.parentElement);
+    }
+    return () => {
+      window.removeEventListener('resize', measureListOffset);
+      resizeObserver?.disconnect();
+    };
+  }, [items.length, columns]);
 
   useEffect(() => {
     const updateColumns = () => {
@@ -46,7 +54,7 @@ const VirtualizedDocumentGrid = ({ items, renderItem }) => {
     count: rows.length,
     estimateSize: () => 440,
     overscan: 3,
-    getItemKey: (index) => rows[index]?.[0]?.id || index,
+    getItemKey: (index) => rows[index]?.[0]?.fullPath || rows[index]?.[0]?.id || index,
     scrollMargin
   });
 

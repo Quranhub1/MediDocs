@@ -5,6 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#059669" />
     <meta name="color-scheme" content="light dark" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('medidocs_theme');
+          if (saved === 'dark') {
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.backgroundColor = '#0f172a';
+            document.documentElement.style.colorScheme = 'dark';
+          } else {
+            document.documentElement.style.backgroundColor = '#f8fafc';
+          }
+        } catch (e) {}
+      })();
+    </script>
 
     <title>MediDocs Uganda | Medical Study Materials & Courses</title>
     <meta name="description" content="MediDocs Uganda helps medical, nursing, laboratory, and health-science students study with course materials, quizzes, flashcards, clinical cases, OSCE practice, calculators, and adaptive learning." />

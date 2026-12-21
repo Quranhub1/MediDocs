@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { readOnline, downloadDocument, getDocumentUrl } from '../utils/documentActions';
+import { readOnline, downloadDocument, getDocumentUrl, getDocumentFullPath } from '../utils/documentActions';
 import {
   FileText,
   File,
@@ -114,8 +114,10 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
       return;
     }
     setActionMessage('');
-    if (onReadDocument) onReadDocument({ ...doc, fileUrl: url });
-    else readOnline({ ...doc, fileUrl: url });
+    const fullPath = getDocumentFullPath(doc);
+    const normalizedDoc = { ...doc, fileUrl: url, ...(fullPath ? { fullPath } : {}) };
+    if (onReadDocument) onReadDocument(normalizedDoc);
+    else readOnline(normalizedDoc);
   };
 
   const handleDownload = (doc) => {
@@ -128,8 +130,10 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
       return;
     }
     setActionMessage('');
-    if (onDownloadDocument) void onDownloadDocument({ ...doc, fileUrl: url });
-    else void downloadDocument({ ...doc, fileUrl: url });
+    const fullPath = getDocumentFullPath(doc);
+    const normalizedDoc = { ...doc, fileUrl: url, ...(fullPath ? { fullPath } : {}) };
+    if (onDownloadDocument) void onDownloadDocument(normalizedDoc);
+    else void downloadDocument(normalizedDoc);
   };
 
   const renderSlide = (doc, index) => (
