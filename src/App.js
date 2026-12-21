@@ -14,6 +14,7 @@ import UserProfile from './components/UserProfile';
 import LoginModal from './components/LoginModal';
 import RegisterModal from './components/RegisterModal';
 import PaymentModal from './components/PaymentModal';
+import SubscriptionApprovalCelebration from './components/SubscriptionApprovalCelebration';
 import ContactModal from './components/ContactModal';
 import AIStudyAssistant from './components/AIStudyAssistant';
 import StudyTimeTracker from './components/StudyTimeTracker';
@@ -147,7 +148,7 @@ const updatePageMeta = (view) => {
 function AppContent() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { currentUser, isAuthenticated, userProfile, isBanned, logout, refreshUserProfile } = useAuth();
+  const { currentUser, isAuthenticated, userProfile, isBanned, isAdmin, logout, refreshUserProfile } = useAuth();
   const displayUser = isAuthenticated ? currentUser : null;
   const { checkLoginAnomaly } = useAnomaly();
   const { learningStatsByCourse, learningReviews } = useStudy();
@@ -553,6 +554,13 @@ function AppContent() {
             setShowRegisterModal(false);
             setShowLoginModal(true);
           }}
+        />
+
+        <SubscriptionApprovalCelebration
+          userId={currentUser?.uid}
+          userProfile={userProfile}
+          isAuthenticated={isAuthenticated}
+          isAdmin={isAdmin}
         />
 
         <PaymentModal
