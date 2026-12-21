@@ -17,7 +17,10 @@ const VirtualizedDocumentGrid = ({ items, renderItem }) => {
   });
 
   useLayoutEffect(() => {
-    const measureListOffset = () => setScrollMargin(listRef.current?.offsetTop || 0);
+    const measureListOffset = () => {
+      const bounds = listRef.current?.getBoundingClientRect();
+      setScrollMargin(bounds ? bounds.top + window.scrollY : 0);
+    };
     measureListOffset();
     window.addEventListener('resize', measureListOffset, { passive: true });
     return () => window.removeEventListener('resize', measureListOffset);
@@ -43,8 +46,13 @@ const VirtualizedDocumentGrid = ({ items, renderItem }) => {
     count: rows.length,
     estimateSize: () => 440,
     overscan: 3,
+    getItemKey: (index) => rows[index]?.[0]?.id || index,
     scrollMargin
   });
+
+  useLayoutEffect(() => {
+    virtualizer.measure();
+  }, [columns, virtualizer]);
 
   if (items.length <= 18) {
     return (
