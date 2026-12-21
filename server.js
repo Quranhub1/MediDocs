@@ -1468,10 +1468,15 @@ app.post('/api/resources/thumbnail', async (req, res) => {
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     if (!token) return res.status(401).json({ success: false, error: 'Authentication is required' });
 
+    let decodedToken;
     try {
-      await adminAuth.verifyIdToken(token);
+      decodedToken = await adminAuth.verifyIdToken(token);
     } catch {
       return res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    }
+
+    if (!isConfiguredAdmin(decodedToken.email)) {
+      return res.status(403).json({ success: false, error: 'Administrator access required' });
     }
 
     const documentPath = typeof req.body?.documentPath === 'string' ? req.body.documentPath.trim() : '';
