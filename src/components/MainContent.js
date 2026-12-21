@@ -431,9 +431,12 @@ const [statsLoading, setStatsLoading] = useState(true);
   // Jobs run sequentially to avoid bursts of Cloudinary uploads and backend writes.
   // Homepage generation is limited to signed-in users because metadata writes require Firebase auth.
   useEffect(() => {
+    // Only administrators may generate and persist missing thumbnails.
+    // Ordinary readers must never upload media or write metadata to shared resources.
+    if (!isAdmin) return;
     const sourceDocuments = view === 'documents' && selectedUnit?.id
       ? documents
-      : view === 'home' && isAuthenticated
+      : view === 'home'
         ? latestDocuments
         : [];
     if (sourceDocuments.length === 0) return;
@@ -479,7 +482,7 @@ const [statsLoading, setStatsLoading] = useState(true);
     };
 
     void generateMissingThumbnails();
-  }, [view, selectedUnit?.id, documents, latestDocuments, isAuthenticated]);
+  }, [view, selectedUnit?.id, documents, latestDocuments, isAdmin]);
 
   const hasFullDocumentAccess = isAdmin || isSubscriber;
 
@@ -591,9 +594,9 @@ const [statsLoading, setStatsLoading] = useState(true);
       description: doc?.description || null
     });
     setShowReader(true);
-    // Generate and persist the thumbnail on first view without delaying the reader.
-    // Update the visible document collections when the Cloudinary URL is saved.
-    void generateAndSaveDocumentThumbnail(doc).then((result) => {
+    // Only administrators may generate and persist missing thumbnails.
+    // Readers can still open documents normally without triggering a media upload.
+    if (isAdmin) void generateAndSaveDocumentThumbnail(doc).then((result) => {
       if (!result?.success || !result.thumbnailUrl) return;
 
       const matchesDocument = (item) => {
