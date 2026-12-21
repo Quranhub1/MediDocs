@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 
 const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
@@ -9,6 +9,17 @@ const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const emailInputRef = useRef(null);
+
+  useEffect(() => {
+    if (!show) return undefined;
+    emailInputRef.current?.focus();
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [show, onClose]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -24,15 +35,18 @@ const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
     setIsSubmitting(true);
     setError('');
     
-    const result = await login(formState.email, formState.password);
-    
-    if (result.success) {
-      onClose();
-    } else {
-      setError(result.error);
+    try {
+      const result = await login(formState.email, formState.password);
+      if (result?.success) {
+        onClose();
+      } else {
+        setError(result?.error || 'Login failed. Check your details and try again.');
+      }
+    } catch (loginError) {
+      setError(loginError?.message || 'Unable to log in right now. Please try again.');
+    } finally {
+      setIsSubmitting(false);
     }
-    
-    setIsSubmitting(false);
   };
 
   if (!show) return null;
@@ -70,6 +84,7 @@ const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
                 Email Address
               </label>
               <input
+                ref={emailInputRef}
                 type="email"
                 id="login-email"
                 name="email"
@@ -111,8 +126,9 @@ const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
           {/* Switch to Register */}
           <p className="mt-6 text-center text-gray-600">
             Don't have an account?{' '}
-            <button 
-              onClick={onSwitchToRegister}
+            <button
+              type="button"
+              onClick={onSwitchToRegister
               className="text-emerald-600 font-medium hover:underline"
             >
               Register now
@@ -122,7 +138,9 @@ const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
         
         {/* Close Button */}
         <button
+          type="button"
           onClick={onClose}
+          aria-label="Close login dialog"
           className="absolute top-4 right-4 text-white/80 hover:text-white transition-colors"
         >
           <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
