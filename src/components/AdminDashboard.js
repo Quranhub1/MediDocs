@@ -53,7 +53,7 @@ const deleteCollectionInBatches = async (collectionPath) => {
 };
 
 const AdminDashboard = ({ user, onViewChange }) => {
-  const { createUser, banUser, currentUser } = useAuth();
+  const { createUser, banUser, currentUser, isAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState(() => {
     try {
       return localStorage.getItem('medidocs_admin_tab') || 'overview';
@@ -209,10 +209,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [seedResult, setSeedResult] = useState(null);
   const [seedError, setSeedError] = useState(null);
 
-  const ADMIN_EMAIL = 'kaigwaakram123@gmail.com';
-  const ADMIN_PHONE = '256749846848';
-  const isAdmin = user?.phone === ADMIN_PHONE ||
-    (user?.email && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase());
 
   // Resource totals are cached locally so a temporary Firestore quota outage
   // never turns known course structure into misleading zero counts.
