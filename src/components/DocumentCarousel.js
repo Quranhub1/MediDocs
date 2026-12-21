@@ -22,7 +22,6 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
   const [isPaused, setIsPaused] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [actionMessage, setActionMessage] = useState('');
-  const touchStartX = useRef(null);
   const pointerStartX = useRef(null);
 
   const convertToDate = (timestamp) => {
@@ -90,22 +89,10 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
 
   const isInteractiveTarget = (target) => Boolean(target?.closest?.('button, a, input, select, textarea'));
 
-  const handleTouchStart = (event) => {
-    if (isInteractiveTarget(event.target)) return;
-    touchStartX.current = event.touches[0]?.clientX ?? null;
-  };
-
-  const handleTouchEnd = (event) => {
-    if (isInteractiveTarget(event.target) || touchStartX.current === null) return;
-    const endX = event.changedTouches[0]?.clientX ?? touchStartX.current;
-    const delta = touchStartX.current - endX;
-    touchStartX.current = null;
-    if (Math.abs(delta) > 45) delta > 0 ? goToNext() : goToPrevious();
-  };
-
   const handlePointerDown = (event) => {
     if (event.pointerType === 'mouse' || isInteractiveTarget(event.target)) return;
     pointerStartX.current = event.clientX;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
     setIsDragging(true);
   };
 
@@ -146,7 +133,7 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
   };
 
   const renderSlide = (doc, index) => (
-    <article key={doc.id || index} className="md-featured-slide w-full shrink-0" aria-hidden={index !== currentIndex}>
+    <article key={doc.id || index} className="md-featured-slide w-full shrink-0" aria-hidden={index !== currentIndex} inert={index !== currentIndex}>
       <div className="md-featured-panel">
         <div className="md-featured-copy">
           <div className="md-featured-eyebrow">
@@ -260,8 +247,6 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
       <div className="md-featured-carousel">
         <div
           className={`md-featured-viewport ${isDragging ? 'is-dragging' : ''}`}
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
           onPointerDown={handlePointerDown}
           onPointerUp={handlePointerUp}
           onPointerCancel={() => { pointerStartX.current = null; setIsDragging(false); }}
