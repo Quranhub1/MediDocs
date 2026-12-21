@@ -87,7 +87,7 @@ const StudentDashboard = ({
                     className="group flex w-full items-center gap-3 rounded-xl border border-gray-100 dark:border-gray-700 p-3 text-left transition-colors hover:border-emerald-300 hover:bg-emerald-50/60 disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-emerald-900/10"
                   >
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gray-100 dark:bg-gray-800">
-                      {item.thumbnailUrl ? <img src={item.thumbnailUrl} alt="" className="h-full w-full object-cover" loading="lazy" /> : <FileText size={19} className="text-gray-500" />}
+                      {item.thumbnailUrl ? <img src={item.thumbnailUrl} alt={item.title || "Study document thumbnail"} className="h-full w-full object-cover" loading="lazy" /> : <FileText size={19} className="text-gray-500" />}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-semibold text-gray-900 dark:text-dark-text">{item.title || 'Study document'}</span>
@@ -118,7 +118,7 @@ const StudentDashboard = ({
               <div className="space-y-2">
                 {saved.map((item) => (
                   <button key={item.id} type="button" onClick={() => onOpenBookmark?.(item)} className="flex w-full items-center gap-3 rounded-lg bg-gray-50 dark:bg-gray-800/60 p-3 text-left hover:bg-emerald-50 dark:hover:bg-emerald-900/20">
-                    {item.thumbnailUrl ? <img src={item.thumbnailUrl} alt="" className="h-9 w-9 rounded-md object-cover" loading="lazy" /> : <FileText size={18} className="shrink-0 text-gray-500" />}
+                    {item.thumbnailUrl ? <img src={item.thumbnailUrl} alt={item.title || "Saved document thumbnail"} className="h-9 w-9 rounded-md object-cover" loading="lazy" /> : <FileText size={18} className="shrink-0 text-gray-500" />}
                     <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-800 dark:text-dark-text">{item.title || 'Saved document'}</span>
                     <ArrowRight size={15} className="shrink-0 text-gray-400" />
                   </button>
