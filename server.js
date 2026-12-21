@@ -310,7 +310,11 @@ app.post('/api/admin/seed-placeholder-documents', async (req, res) => {
       created += chunk.length;
     }
 
-    await writeAdminAuditLog(decodedToken, 'documents.placeholder_seed.completed', 'resource_collection', 'RESOURCES_STUDYPEDIA', req, { processedUnits, created, skipped, excludedCourses });
+    try {
+      await writeAdminAuditLog(decodedToken, 'documents.placeholder_seed.completed', 'resource_collection', 'RESOURCES_STUDYPEDIA', req, { processedUnits, created, skipped, excludedCourses });
+    } catch (auditError) {
+      console.error('[ADMIN_AUDIT] Placeholder seeding completed but completion log failed:', auditError?.message || auditError);
+    }
     return res.json({ success: true, processedUnits, created, skipped, excludedCourses, totalPlaceholders: created + skipped });
   } catch (error) {
     console.error('[PLACEHOLDER_SEEDER] Failed:', error);
@@ -351,7 +355,11 @@ app.post('/api/admin/delete-course', async (req, res) => {
 
     await writeAdminAuditLog(decodedToken, 'course.delete.started', 'course', courseId, req);
     await adminDb.recursiveDelete(courseRef);
-    await writeAdminAuditLog(decodedToken, 'course.deleted', 'course', courseId, req);
+    try {
+      await writeAdminAuditLog(decodedToken, 'course.deleted', 'course', courseId, req);
+    } catch (auditError) {
+      console.error('[ADMIN_AUDIT] Course deleted but completion log failed:', auditError?.message || auditError);
+    }
     return res.json({ success: true, deletedCourseId: courseId });
   } catch (error) {
     console.error('[ADMIN_DELETE_COURSE] Failed:', error);
@@ -1824,7 +1832,13 @@ app.post('/api/resources/thumbnail', async (req, res) => {
       return { thumbnailUrl: parsedUrl.toString() };
     });
     if (result.missing) return res.status(404).json({ success: false, error: 'Document not found' });
-    if (!result.skipped) await writeAdminAuditLog(decodedToken, 'document.thumbnail_generated', 'document', documentPath, req);
+    if (!result.skipped) {
+      try {
+        await writeAdminAuditLog(decodedToken, 'document.thumbnail_generated', 'document', documentPath, req);
+      } catch (auditError) {
+        console.error('[ADMIN_AUDIT] Thumbnail saved but audit log failed:', auditError?.message || auditError);
+      }
+    }
     return res.json({ success: true, thumbnailUrl: result.thumbnailUrl, skipped: Boolean(result.skipped) });
   } catch (error) {
     console.error('[THUMBNAIL] Metadata persistence failed:', error?.message || error);
