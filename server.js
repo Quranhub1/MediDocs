@@ -101,6 +101,27 @@ const authenticateAdminRequest = async (req, res) => {
   return decodedToken;
 };
 
+const writeAdminAuditLog = async (actor, action, targetType, targetId, req, metadata = {}) => {
+  if (!adminDb || !global.FirestoreFieldValue) throw new Error('Admin audit logging is not configured');
+  const safeMetadata = Object.fromEntries(
+    Object.entries(metadata || {}).filter(([key, value]) =>
+      /^[a-zA-Z0-9_]{1,40}$/.test(key) &&
+      ['string', 'number', 'boolean'].includes(typeof value)
+    ).map(([key, value]) => [key, typeof value === 'string' ? value.slice(0, 240) : value])
+  );
+  await adminDb.collection('adminAuditLogs').add({
+    actorUid: actor.uid,
+    actorEmail: String(actor.email || '').trim().toLowerCase(),
+    action: String(action || '').slice(0, 80),
+    targetType: String(targetType || '').slice(0, 40),
+    targetId: String(targetId || '').slice(0, 180),
+    metadata: safeMetadata,
+    ipAddress: String(req?.ip || '').slice(0, 80),
+    userAgent: String(req?.headers?.['user-agent'] || '').slice(0, 240),
+    createdAt: global.FirestoreFieldValue.serverTimestamp()
+  });
+};
+
 const getAdminProfile = (uid, email, existing = {}) => ({
   uid,
   email: email || existing.email || ADMIN_EMAIL,
@@ -117,6 +138,49 @@ const getAdminProfile = (uid, email, existing = {}) => ({
   accountType: 'administrator',
   accessLevel: 'permanent',
   updatedAt: new Date().toISOString()
+});
+
+app.get('/api/admin/audit-logs', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    if (!adminDb) return res.status(503).json({ success: false, error: 'Audit database is not configured' });
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 50));
+    const snapshot = await adminDb.collection('adminAuditLogs').orderBy('createdAt', 'desc').limit(limit).get();
+    return res.json({
+      success: true,
+      data: snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+    });
+  } catch (error) {
+    console.error('[ADMIN_AUDIT] Failed to read audit log:', error?.message || error);
+    return res.status(500).json({ success: false, error: 'Unable to load administrator audit history' });
+  }
+});
+
+app.post('/api/admin/audit-log', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const allowedActions = new Set([
+      'payment.approved', 'payment.declined', 'subscription.activated',
+      'subscription.expiry_updated', 'user.banned', 'user.unbanned',
+      'document.created', 'document.updated', 'document.deleted',
+      'course.created', 'course.updated', 'course.deleted',
+      'semester.created', 'semester.updated', 'semester.deleted',
+      'unit.created', 'unit.updated', 'unit.deleted'
+    ]);
+    const action = String(req.body?.action || '');
+    const targetType = String(req.body?.targetType || '');
+    const targetId = String(req.body?.targetId || '');
+    if (!allowedActions.has(action) || !targetType || !targetId || targetId.length > 180) {
+      return res.status(400).json({ success: false, error: 'Invalid audit event' });
+    }
+    await writeAdminAuditLog(actor, action, targetType, targetId, req, req.body?.metadata || {});
+    return res.status(201).json({ success: true });
+  } catch (error) {
+    console.error('[ADMIN_AUDIT] Failed to record audit event:', error?.message || error);
+    return res.status(500).json({ success: false, error: 'Unable to record administrator activity' });
+  }
 });
 
 app.get('/api/admin/status', async (req, res) => {
@@ -188,6 +252,7 @@ app.post('/api/admin/seed-placeholder-documents', async (req, res) => {
     const email = (decodedToken.email || '').trim().toLowerCase();
     if (!isConfiguredAdmin(email)) return res.status(403).json({ success: false, error: 'Administrator access required' });
 
+    await writeAdminAuditLog(decodedToken, 'documents.placeholder_seed.started', 'resource_collection', 'RESOURCES_STUDYPEDIA', req);
     const placeholderPdf = 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf';
     const placeholderThumbnail = 'https://img.magnific.com/free-vector/eye-catching-coming-soon-web-page-background-with-megaphone-design_1017-50903.jpg?semt=ais_hybrid&w=740&q=80';
     const normalizeCourseName = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -238,6 +303,7 @@ app.post('/api/admin/seed-placeholder-documents', async (req, res) => {
       created += chunk.length;
     }
 
+    await writeAdminAuditLog(decodedToken, 'documents.placeholder_seed.completed', 'resource_collection', 'RESOURCES_STUDYPEDIA', req, { processedUnits, created, skipped, excludedCourses });
     return res.json({ success: true, processedUnits, created, skipped, excludedCourses, totalPlaceholders: created + skipped });
   } catch (error) {
     console.error('[PLACEHOLDER_SEEDER] Failed:', error);
@@ -276,7 +342,9 @@ app.post('/api/admin/delete-course', async (req, res) => {
       return res.status(404).json({ success: false, error: 'Course document not found' });
     }
 
+    await writeAdminAuditLog(decodedToken, 'course.delete.started', 'course', courseId, req);
     await adminDb.recursiveDelete(courseRef);
+    await writeAdminAuditLog(decodedToken, 'course.deleted', 'course', courseId, req);
     return res.json({ success: true, deletedCourseId: courseId });
   } catch (error) {
     console.error('[ADMIN_DELETE_COURSE] Failed:', error);
@@ -1704,95 +1772,13 @@ function scheduleFeaturedDocumentRotation() {
 }
 
 // Persist generated document thumbnails without granting clients general resource-write access.
-app.post('/api/resources/thumbnail', async (req, res) => {
-  try {
-    if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
-      return res.status(503).json({ success: false, error: 'Thumbnail metadata service is not configured' });
-    }
-
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    if (!token) return res.status(401).json({ success: false, error: 'Authentication is required' });
-
-    let decodedToken;
-    try {
-      decodedToken = await adminAuth.verifyIdToken(token);
-    } catch {
-      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
-    }
-
-    if (!isConfiguredAdmin(decodedToken.email)) {
-      return res.status(403).json({ success: false, error: 'Administrator access required' });
-    }
-
-    const documentPath = typeof req.body?.documentPath === 'string' ? req.body.documentPath.trim() : '';
-    const thumbnailUrl = typeof req.body?.thumbnailUrl === 'string' ? req.body.thumbnailUrl.trim() : '';
-    const pathParts = documentPath.split('/');
-    const isValidDocumentPath =
-      pathParts.length === 8 &&
-      pathParts[0] === 'RESOURCES_STUDYPEDIA' &&
-      pathParts[2] === 'semesters' &&
-      pathParts[4] === 'courseunits' &&
-      pathParts[6] === 'documents' &&
-      pathParts.every((part) => part && part !== '.' && part !== '..');
-
-    if (!isValidDocumentPath) {
-      return res.status(400).json({ success: false, error: 'Invalid document path' });
-    }
-
-    let parsedThumbnailUrl;
-    try {
-      parsedThumbnailUrl = new URL(thumbnailUrl);
-    } catch {
-      return res.status(400).json({ success: false, error: 'Invalid thumbnail URL' });
-    }
-    if (
-      parsedThumbnailUrl.protocol !== 'https:' ||
-      parsedThumbnailUrl.hostname !== 'res.cloudinary.com' ||
-      !parsedThumbnailUrl.pathname.startsWith('/')
-    ) {
-      return res.status(400).json({ success: false, error: 'Thumbnail must be a secure Cloudinary image URL' });
-    }
-
-    const documentRef = adminDb.doc(documentPath);
-    const result = await adminDb.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(documentRef);
-      if (!snapshot.exists) return { missing: true };
-      const existing = snapshot.data() || {};
-      const existingThumbnail = [
-        existing.thumbnailUrl,
-        existing.thumbnail,
-        existing.thumbnailURL,
-        existing.thumbnail_url,
-        existing.previewUrl,
-        existing.coverImageUrl
-      ].find((value) => typeof value === 'string' && value.trim());
-      if (existingThumbnail) return { skipped: true, thumbnailUrl: existingThumbnail.trim() };
-
-      transaction.update(documentRef, {
-        thumbnailUrl: parsedThumbnailUrl.toString(),
-        thumbnailUpdatedAt: global.FirestoreFieldValue.serverTimestamp()
-      });
-      return { thumbnailUrl: parsedThumbnailUrl.toString() };
-    });
-
-    if (result.missing) {
-      return res.status(404).json({ success: false, error: 'Document not found' });
-    }
-    return res.json({ success: true, thumbnailUrl: result.thumbnailUrl, skipped: Boolean(result.skipped) });
-  } catch (error) {
-    console.error('[THUMBNAIL] Metadata persistence failed:', error?.message || error);
-    return res.status(500).json({ success: false, error: 'Unable to save document thumbnail metadata' });
-  }
-});
-
 // Persist generated document thumbnails only for authenticated administrators.
 app.post('/api/resources/thumbnail', async (req, res) => {
   try {
     if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
       return res.status(503).json({ success: false, error: 'Thumbnail metadata service is not configured' });
     }
-    if (!(await authenticateAdminRequest(req, res))) return;
+    const decodedToken = await authenticateAdminRequest(req, res);\n    if (!decodedToken) return;
 
     const documentPath = typeof req.body?.documentPath === 'string' ? req.body.documentPath.trim() : '';
     const thumbnailUrl = typeof req.body?.thumbnailUrl === 'string' ? req.body.thumbnailUrl.trim() : '';
@@ -1830,6 +1816,7 @@ app.post('/api/resources/thumbnail', async (req, res) => {
       return { thumbnailUrl: parsedUrl.toString() };
     });
     if (result.missing) return res.status(404).json({ success: false, error: 'Document not found' });
+    if (!result.skipped) await writeAdminAuditLog(decodedToken, 'document.thumbnail_generated', 'document', documentPath, req);
     return res.json({ success: true, thumbnailUrl: result.thumbnailUrl, skipped: Boolean(result.skipped) });
   } catch (error) {
     console.error('[THUMBNAIL] Metadata persistence failed:', error?.message || error);
