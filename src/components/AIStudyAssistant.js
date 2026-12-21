@@ -86,17 +86,9 @@ const formatAIResponse = (text) => {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
 
-  html = html.replace(/\x60\x60\x60[\\w]*\\n?([\\s\\S]*?)\x60\x60\x60/g, (match, code) =>
+  html = html.replace(new RegExp('```[\\w]*\\n?([\\s\\S]*?)```', 'g'), (match, code) =>
     `<pre class="ai-code-block"><code>${code.trim()}</code></pre>`
   );
-
-  html = html.replace(/```[\w]*\n?([\s\S]*?)```/g, (match, code) => {
-    const escaped = code
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-    return `<pre class="ai-code-block"><code>${escaped.trim()}</code></pre>`;
-  });
 
   html = html.replace(/`([^`]+)`/g, '<code class="ai-inline-code">$1</code>');
 
