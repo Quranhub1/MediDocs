@@ -396,15 +396,31 @@ app.post('/api/payments/submit', manualPaymentLimiter, async (req, res) => {
     const userPaymentsQuery = payments.where('userId', '==', userId);
 
     await adminDb.runTransaction(async (transaction) => {
-      const [existingReference, duplicateReferences, legacyReferences, userPayments, userSnapshot] = await Promise.all([
+      const [existingReference, duplicateReferences, legacyReferences, allPayments, userPayments, userSnapshot] = await Promise.all([
         transaction.get(paymentRef),
         transaction.get(duplicateReferenceQuery),
         transaction.get(legacyReferenceQuery),
+        // Legacy records may not have referenceNormalized. Scan the existing
+        // payment collection until those historical records are migrated.
+        transaction.get(payments),
         transaction.get(userPaymentsQuery),
         transaction.get(userRef)
       ]);
 
-      if (existingReference.exists || !duplicateReferences.empty || !legacyReferences.empty) {
+      const legacyNormalizedDuplicate = allPayments.docs.some((paymentDoc) => {
+        const existingPayment = paymentDoc.data();
+        const existingReferenceValue = String(
+          existingPayment.referenceNormalized || existingPayment.reference || paymentDoc.id
+        ).trim().replace(/\s+/g, '').toUpperCase();
+        return existingReferenceValue === reference;
+      });
+
+      if (
+        existingReference.exists ||
+        !duplicateReferences.empty ||
+        !legacyReferences.empty ||
+        legacyNormalizedDuplicate
+      ) {
         throw new Error('This transaction ID has already been submitted. Check the ID or contact support if you believe this is an error.');
       }
       if (!userSnapshot.exists) throw new Error('Your account profile could not be found. Please sign in again.');
