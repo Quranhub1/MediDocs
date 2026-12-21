@@ -363,7 +363,7 @@ app.post('/api/payments/submit', manualPaymentLimiter, async (req, res) => {
     }
 
     const userId = decodedToken.uid;
-    const reference = String(req.body?.reference || '').trim().replace(/\\s+/g, '').toUpperCase();
+    const reference = String(req.body?.reference || '').trim().replace(/\s+/g, '').toUpperCase();
     if (!reference) return res.status(400).json({ success: false, error: 'A transaction ID is required.' });
     if (reference.length > 128 || !/^[A-Z0-9._~-]+$/.test(reference) ||
         reference === '.' || reference === '..' || /^__.*__$/.test(reference)) {
@@ -399,7 +399,7 @@ app.post('/api/payments/submit', manualPaymentLimiter, async (req, res) => {
       const legacyDuplicate = allPayments.docs.some((paymentDoc) => {
         const data = paymentDoc.data();
         const existing = String(data.referenceNormalized || data.reference || paymentDoc.id)
-          .trim().replace(/\\s+/g, '').toUpperCase();
+          .trim().replace(/\s+/g, '').toUpperCase();
         return existing === reference;
       });
       if (existingReference.exists || !normalizedMatches.empty || !exactMatches.empty || legacyDuplicate) {
