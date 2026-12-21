@@ -11,7 +11,7 @@ import {
   query,
   where
 } from 'firebase/firestore';
-import { db } from '../firebase';
+import { auth, db } from '../firebase';
 import { escapeHtml } from '../utils/documentActions';
 
 // Subscription plans configuration
@@ -960,9 +960,17 @@ export const generateAndSaveDocumentThumbnail = async (doc) => {
       return { success: false, error: 'Document is missing its Firestore path metadata' };
     }
 
+    const currentUser = auth?.currentUser;
+    if (!currentUser) {
+      return { success: false, error: 'Sign in is required to save document thumbnail metadata' };
+    }
+    const idToken = await currentUser.getIdToken();
     const response = await fetch('/api/resources/thumbnail', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`
+      },
       body: JSON.stringify({ documentPath: docRefPath, thumbnailUrl: uploadResult.url }),
     });
     const result = await response.json().catch(() => ({}));
