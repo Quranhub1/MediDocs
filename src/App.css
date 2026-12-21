@@ -921,3 +921,9 @@ body,
   transition: none !important;
 }
 
+
+
+html.dark, html.dark body, html.dark #root, html.dark #main-content {
+  background-color: #0f172a !important;
+  color-scheme: dark;
+}
