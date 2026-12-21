@@ -85,8 +85,10 @@ export const subscribeToAllResources = (onData, onError) => {
   };
 
   void load(false);
+  // Poll using the normal cache policy. Forcing a refresh here would bypass
+  // the client cache on every tab and amplify Firestore reads during traffic.
   refreshTimer = window.setInterval(() => {
-    void load(true);
+    void load(false);
   }, 5 * 60 * 1000);
 
   return () => {
@@ -349,33 +351,50 @@ export const fetchLatestDocuments = async (maxItems = 10, forceRefresh = false) 
 // Fetch all documents from the RESOURCES_STUDYPEDIA collection
 let resourceIndexCache = null;
 let resourceIndexCacheAt = 0;
-const RESOURCE_INDEX_CACHE_MS = 30 * 60 * 1000;
+const RESOURCE_INDEX_CACHE_MS = 5 * 60 * 1000;
 const RESOURCE_INDEX_FAILURE_BACKOFF_MS = 15 * 60 * 1000;
 let resourceIndexFailureAt = 0;
 let resourceIndexFailureError = null;
 
 const collectionCache = new Map();
+const COLLECTION_CACHE_MS = 5 * 60 * 1000;
 const getCachedCollection = async (path, forceRefresh = false) => {
   if (!db) return { success: false, error: 'Firestore is not configured', data: [] };
   const ref = collection(db, path);
-  if (!forceRefresh) {
+  const memory = collectionCache.get(path);
+
+  // Reuse a fresh in-memory result first, but do not let an old tab-local
+  // snapshot mask server changes indefinitely.
+  if (!forceRefresh && memory && Date.now() - memory.cachedAt < COLLECTION_CACHE_MS) {
+    return { success: true, data: memory.data, fromCache: true };
+  }
+
+  try {
+    // getDocs prefers the server and falls back according to the Firestore SDK's
+    // network/cache behavior, unlike getDocsFromCache which always returns stale
+    // local data whenever any cached snapshot exists.
+    const snapshot = await getDocs(ref);
+    const data = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+    collectionCache.set(path, { data, cachedAt: Date.now() });
+    return { success: true, data };
+  } catch (error) {
+    // Preserve offline access: use Firestore's local snapshot, then the last
+    // in-memory result if the SDK has no cached documents for this collection.
     try {
       const cached = await getDocsFromCache(ref);
       if (!cached.empty) {
         const data = cached.docs.map((item) => ({ id: item.id, ...item.data() }));
-        collectionCache.set(path, data);
-        return { success: true, data, fromCache: true };
+        collectionCache.set(path, { data, cachedAt: Date.now() });
+        return { success: true, data, fromCache: true, stale: true };
       }
-    } catch (error) {
+    } catch (cacheError) {
       console.info('[CACHE] No local cache for', path);
     }
-    const memory = collectionCache.get(path);
-    if (memory) return { success: true, data: memory, fromCache: true };
+    if (memory?.data?.length) {
+      return { success: true, data: memory.data, fromCache: true, stale: true };
+    }
+    throw error;
   }
-  const snapshot = await getDocs(ref);
-  const data = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-  collectionCache.set(path, data);
-  return { success: true, data };
 };
 
 const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) => {
@@ -453,7 +472,7 @@ const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) =>
 };
 
 const RESOURCE_COUNT_CACHE_KEY = 'medidocs_resource_count_v2';
-const RESOURCE_COUNT_CACHE_MS = 30 * 60 * 1000;
+const RESOURCE_COUNT_CACHE_MS = 5 * 60 * 1000;
 
 export const fetchTotalResourceCount = async (forceRefresh = false) => {
   if (!forceRefresh) {
@@ -523,7 +542,7 @@ export const fetchTotalResourceCount = async (forceRefresh = false) => {
 
 const USER_COUNT_CACHE_KEY = 'medidocs_user_count_v2';
 const LEGACY_USER_COUNT_CACHE_KEYS = ['medidocs_user_count_v1', 'medidocs_total_users_count'];
-const USER_COUNT_CACHE_MS = 30 * 60 * 1000;
+const USER_COUNT_CACHE_MS = 5 * 60 * 1000;
 
 const readCachedUserCount = () => {
   for (const key of [USER_COUNT_CACHE_KEY, ...LEGACY_USER_COUNT_CACHE_KEYS]) {
