@@ -24,7 +24,6 @@ import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
 import { StudyProvider, useStudy } from './context/StudyContext';
 import { BookmarkProvider } from './context/BookmarkContext';
-import { AnomalyProvider, useAnomaly } from './context/AnomalyContext';
 
 const PWA_PROMPT_SHOWN_KEY = 'medidocs_pwa_install_prompt_shown_v1';
 const PWA_INSTALLED_KEY = 'medidocs_pwa_installed_v1';
@@ -150,7 +149,6 @@ function AppContent() {
   const location = useLocation();
   const { currentUser, isAuthenticated, userProfile, isBanned, isAdmin, logout, refreshUserProfile } = useAuth();
   const displayUser = isAuthenticated ? currentUser : null;
-  const { checkLoginAnomaly } = useAnomaly();
   const { learningStatsByCourse, learningReviews } = useStudy();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [currentView, setCurrentView] = useState(getInitialView);
@@ -307,12 +305,6 @@ function AppContent() {
       observer.disconnect();
     };
   }, []);
-
-  useEffect(() => {
-    if (isAuthenticated && currentUser && checkLoginAnomaly) {
-      checkLoginAnomaly(currentUser.email, 'unknown', navigator.userAgent);
-    }
-  }, [currentUser, isAuthenticated, checkLoginAnomaly]);
 
   const toggleSidebar = () => setIsSidebarOpen((open) => !open);
   const closeSidebar = () => setIsSidebarOpen(false);
@@ -702,9 +694,7 @@ function App() {
         <ToastProvider>
           <StudyProvider>
             <BookmarkProvider>
-              <AnomalyProvider>
-                <AppContent />
-              </AnomalyProvider>
+              <AppContent />
             </BookmarkProvider>
           </StudyProvider>
         </ToastProvider>
