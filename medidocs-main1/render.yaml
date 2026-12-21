@@ -1,0 +1,52 @@
+services:
+  - type: web
+    name: medidocs
+    runtime: node
+    repo: https://github.com/Quranhub1/MediDocs
+    branch: main
+    buildCommand: npm install && npm run build
+    startCommand: node server.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: REACT_APP_SITE_URL
+        value: https://medidocs.onrender.com
+      - key: REACT_APP_FIREBASE_API_KEY
+        value: your_firebase_api_key
+      - key: REACT_APP_FIREBASE_AUTH_DOMAIN
+        value: your_project.firebaseapp.com
+      - key: REACT_APP_FIREBASE_PROJECT_ID
+        value: your_project_id
+      - key: REACT_APP_FIREBASE_STORAGE_BUCKET
+        value: your_project.firebasestorage.app
+      - key: REACT_APP_FIREBASE_MESSAGING_SENDER_ID
+        value: your_sender_id
+      - key: REACT_APP_FIREBASE_APP_ID
+        value: your_app_id
+      - key: REACT_APP_FIREBASE_MEASUREMENT_ID
+        value: your_measurement_id
+      # Cloudinary values are intentionally public client-side configuration.
+      # They must be present during the React build because CRA embeds REACT_APP_* values into the bundle.
+      - key: REACT_APP_CLOUDINARY_CLOUD_NAME
+        value: nasvtpxr
+      - key: REACT_APP_CLOUDINARY_UPLOAD_PRESET
+        value: medidocs_profile_photos
+      - key: REACT_APP_OPENAI_API_KEY
+        value: your_groq_api_key
+      - key: GROQ_MODEL
+        value: llama-3.3-70b-versatile
+      - key: REACT_APP_PAYSTACK_PUBLIC_KEY
+        value: pk_test_your_paystack_public_key
+      - key: PAYSTACK_SECRET_KEY
+        value: sk_test_your_paystack_secret_key
+      - key: EMAIL_USER
+        value: your_email@gmail.com
+      - key: EMAIL_PASS
+        value: your_app_password
+      - key: ADMIN_EMAIL
+        value: kaigwaakram123@gmail.com
+      # Public contact details are read at runtime by /api/site-config.
+      - key: SITE_CONTACT_EMAIL
+        sync: false
+      - key: SITE_CONTACT_PHONE
+        sync: false

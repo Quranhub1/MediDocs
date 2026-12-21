@@ -1,0 +1,2209 @@
+const express = require('express');
+const cors = require('cors');
+const bodyParser = require('body-parser');
+const path = require('path');
+const rateLimit = require('express-rate-limit');
+const app = express();
+
+app.use(cors());
+app.use(bodyParser.json());
+app.use(express.static(path.join(__dirname, 'build')));
+
+app.set('trust proxy', 1);
+
+const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
+const GROQ_API_KEY = process.env.REACT_APP_OPENAI_API_KEY || process.env.GROQ_API_KEY;
+const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
+const GOOGLE_APPS_SCRIPT_URL = (process.env.GOOGLE_APPS_SCRIPT_URL || '').trim();
+const GOOGLE_APPS_SCRIPT_SECRET = process.env.GOOGLE_APPS_SCRIPT_SECRET || '';
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+
+// Public contact details are read at runtime so they can change in Render
+// without rebuilding the React bundle.
+app.get('/api/site-config', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+  res.json({
+    email: (process.env.SITE_CONTACT_EMAIL || '').trim(),
+    phone: (process.env.SITE_CONTACT_PHONE || '').trim()
+  });
+});
+
+let paystackConfig = {
+  publicKey: process.env.REACT_APP_PAYSTACK_PUBLIC_KEY || '',
+  secretKey: PAYSTACK_SECRET_KEY || ''
+};
+
+const PAYSTACK_BASE_URL = 'https://api.paystack.co';
+const PAYSTACK_VERIFY_PATH = '/transaction/verify';
+
+const aiMemoryCache = new Map();
+const AI_CACHE_MAX_ENTRIES = 10000;
+
+// Short-lived admin profile cache prevents repeated Firestore reads/writes
+// when the frontend checks administrator access during startup/navigation.
+const adminProfileCache = new Map();
+const ADMIN_PROFILE_CACHE_MS = 5 * 60 * 1000;
+
+let adminDb = null;
+let adminAuth = null;
+
+try {
+  const { cert, getApps, initializeApp } = require('firebase-admin/app');
+  const { getAuth } = require('firebase-admin/auth');
+  const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+  global.FirestoreFieldValue = FieldValue;
+  if (process.env.FIREBASE_SERVICE_ACCOUNT) {
+    const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
+    const firebaseApp = getApps().length
+      ? getApps()[0]
+      : initializeApp({ credential: cert(serviceAccount) });
+    adminDb = getFirestore(firebaseApp);
+    adminAuth = getAuth(firebaseApp);
+    console.log('Firebase Admin initialized successfully');
+  } else {
+    console.warn('Firebase Admin not initialized: FIREBASE_SERVICE_ACCOUNT missing');
+  }
+} catch (error) {
+  console.error('Firebase Admin initialization error:', error);
+}
+
+const CONFIGURED_ADMIN_EMAILS = new Set([
+  ADMIN_EMAIL,
+  'kaigwaakram123@gmail.com',
+  'sshipher@gmail.com'
+].filter(Boolean));
+const isConfiguredAdmin = (email) => Boolean(email && CONFIGURED_ADMIN_EMAILS.has(email.trim().toLowerCase()));
+
+// Authenticate privileged API requests with a Firebase ID token. Never trust
+// a client-supplied email or role when granting administrator access.
+const authenticateAdminRequest = async (req, res) => {
+  if (!adminAuth) {
+    res.status(503).json({ success: false, error: 'Administrator authentication is not configured' });
+    return null;
+  }
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) {
+    res.status(401).json({ success: false, error: 'Missing authorization token' });
+    return null;
+  }
+  let decodedToken;
+  try {
+    decodedToken = await adminAuth.verifyIdToken(token);
+  } catch {
+    res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    return null;
+  }
+  if (!isConfiguredAdmin(decodedToken.email || '')) {
+    res.status(403).json({ success: false, error: 'Administrator access required' });
+    return null;
+  }
+  return decodedToken;
+};
+
+const writeAdminAuditLog = async (actor, action, targetType, targetId, req, metadata = {}) => {
+  if (!adminDb || !global.FirestoreFieldValue) throw new Error('Admin audit logging is not configured');
+  const safeMetadata = Object.fromEntries(
+    Object.entries(metadata || {}).filter(([key, value]) =>
+      /^[a-zA-Z0-9_]{1,40}$/.test(key) &&
+      ['string', 'number', 'boolean'].includes(typeof value)
+    ).map(([key, value]) => [key, typeof value === 'string' ? value.slice(0, 240) : value])
+  );
+  await adminDb.collection('adminAuditLogs').add({
+    actorUid: actor.uid,
+    actorEmail: String(actor.email || '').trim().toLowerCase(),
+    action: String(action || '').slice(0, 80),
+    targetType: String(targetType || '').slice(0, 40),
+    targetId: String(targetId || '').slice(0, 180),
+    metadata: safeMetadata,
+    ipAddress: String(req?.ip || '').slice(0, 80),
+    userAgent: String(req?.headers?.['user-agent'] || '').slice(0, 240),
+    createdAt: global.FirestoreFieldValue.serverTimestamp()
+  });
+};
+
+const getAdminProfile = (uid, email, existing = {}) => ({
+  uid,
+  email: email || existing.email || ADMIN_EMAIL,
+  name: existing.name || 'MediDocs Administrator',
+  phone: existing.phone || '',
+  createdAt: existing.createdAt || null,
+  role: 'admin',
+  subscription: 'lifetime',
+  subscriptionPlan: 'lifetime',
+  subscriptionApproved: true,
+  subscriptionStatus: 'active',
+  subscriptionExpiry: null,
+  banned: false,
+  accountType: 'administrator',
+  accessLevel: 'permanent',
+  updatedAt: new Date().toISOString()
+});
+
+app.get('/api/admin/audit-logs', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    if (!adminDb) return res.status(503).json({ success: false, error: 'Audit database is not configured' });
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 50));
+    const snapshot = await adminDb.collection('adminAuditLogs').orderBy('createdAt', 'desc').limit(limit).get();
+    return res.json({
+      success: true,
+      data: snapshot.docs.map((item) => {
+        const data = item.data();
+        return {
+          id: item.id,
+          ...data,
+          createdAt: data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : data.createdAt || null
+        };
+      })
+    });
+  } catch (error) {
+    console.error('[ADMIN_AUDIT] Failed to read audit log:', error?.message || error);
+    return res.status(500).json({ success: false, error: 'Unable to load administrator audit history' });
+  }
+});
+
+app.post('/api/admin/audit-log', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const allowedActions = new Set([
+      'payment.approved', 'payment.declined', 'subscription.activated',
+      'subscription.expiry_updated', 'user.banned', 'user.unbanned',
+      'document.created', 'document.updated', 'document.deleted',
+      'course.created', 'course.updated', 'course.deleted',
+      'semester.created', 'semester.updated', 'semester.deleted',
+      'unit.created', 'unit.updated', 'unit.deleted'
+    ]);
+    const action = String(req.body?.action || '');
+    const targetType = String(req.body?.targetType || '');
+    const targetId = String(req.body?.targetId || '');
+    if (!allowedActions.has(action) || !targetType || !targetId || targetId.length > 180) {
+      return res.status(400).json({ success: false, error: 'Invalid audit event' });
+    }
+    await writeAdminAuditLog(actor, action, targetType, targetId, req, req.body?.metadata || {});
+    return res.status(201).json({ success: true });
+  } catch (error) {
+    console.error('[ADMIN_AUDIT] Failed to record audit event:', error?.message || error);
+    return res.status(500).json({ success: false, error: 'Unable to record administrator activity' });
+  }
+});
+
+app.get('/api/admin/status', async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb) {
+      return res.status(503).json({ success: false, isAdmin: false, error: 'Admin authentication is not configured' });
+    }
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) return res.status(401).json({ success: false, isAdmin: false, error: 'Missing authorization token' });
+    let decodedToken;
+    try { decodedToken = await adminAuth.verifyIdToken(token); }
+    catch (error) { return res.status(401).json({ success: false, isAdmin: false, error: 'Invalid authentication token' }); }
+    const email = (decodedToken.email || '').trim().toLowerCase();
+    if (!isConfiguredAdmin(email)) return res.json({ success: true, isAdmin: false });
+    const cached = adminProfileCache.get(decodedToken.uid);
+    if (cached && Date.now() - cached.cachedAt < ADMIN_PROFILE_CACHE_MS) {
+      return res.json({ success: true, isAdmin: true, profile: cached.profile });
+    }
+
+    const userRef = adminDb.collection('users').doc(decodedToken.uid);
+    let existing = {};
+    try {
+      const userSnap = await userRef.get();
+      existing = userSnap.exists ? userSnap.data() : {};
+    } catch (error) {
+      console.error('[AdminStatus] Firestore profile read failed:', {
+        code: error?.code,
+        message: error?.message
+      });
+      // The configured admin email has already been verified by Firebase Auth.
+      // Do not turn a temporary Firestore quota failure into an admin lockout.
+      const profile = getAdminProfile(decodedToken.uid, email, {});
+      adminProfileCache.set(decodedToken.uid, { profile, cachedAt: Date.now() });
+      return res.json({ success: true, isAdmin: true, profile });
+    }
+
+    const profile = getAdminProfile(decodedToken.uid, email, existing);
+    const responseProfile = {
+      ...profile,
+      createdAt: existing.createdAt || profile.createdAt || null
+    };
+
+    // Cache the result. Do not write the profile on every status check.
+    adminProfileCache.set(decodedToken.uid, {
+      profile: responseProfile,
+      cachedAt: Date.now()
+    });
+
+    res.json({ success: true, isAdmin: true, profile: responseProfile });
+  } catch (error) {
+    console.error('Admin status error:', error);
+    res.status(500).json({ success: false, isAdmin: false, error: 'Unable to restore administrator access' });
+  }
+});
+
+
+app.post('/api/admin/seed-placeholder-documents', async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
+      return res.status(503).json({ success: false, error: 'Admin Firestore is not configured' });
+    }
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) return res.status(401).json({ success: false, error: 'Missing authorization token' });
+    let decodedToken;
+    try { decodedToken = await adminAuth.verifyIdToken(token); }
+    catch { return res.status(401).json({ success: false, error: 'Invalid authentication token' }); }
+    const email = (decodedToken.email || '').trim().toLowerCase();
+    if (!isConfiguredAdmin(email)) return res.status(403).json({ success: false, error: 'Administrator access required' });
+
+    await writeAdminAuditLog(decodedToken, 'documents.placeholder_seed.started', 'resource_collection', 'RESOURCES_STUDYPEDIA', req);
+    const placeholderPdf = 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf';
+    const placeholderThumbnail = 'https://img.magnific.com/free-vector/eye-catching-coming-soon-web-page-background-with-megaphone-design_1017-50903.jpg?semt=ais_hybrid&w=740&q=80';
+    const normalizeCourseName = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const coursesSnapshot = await adminDb.collection('RESOURCES_STUDYPEDIA').get();
+    let processedUnits = 0;
+    let created = 0;
+    let skipped = 0;
+    let excludedCourses = 0;
+    const pendingRefs = [];
+
+    for (const courseDoc of coursesSnapshot.docs) {
+      const courseData = courseDoc.data() || {};
+      const courseName = courseData.name || courseData.title || courseData.courseName || courseDoc.id;
+      if (normalizeCourseName(courseName) === 'certificate in pharmacy') {
+        excludedCourses += 1;
+        continue;
+      }
+      const semestersSnapshot = await courseDoc.ref.collection('semesters').get();
+      for (const semesterDoc of semestersSnapshot.docs) {
+        const unitsSnapshot = await semesterDoc.ref.collection('courseunits').get();
+        for (const unitDoc of unitsSnapshot.docs) {
+          processedUnits += 1;
+          const documentsRef = unitDoc.ref.collection('documents');
+          const refs = Array.from({ length: 5 }, (_, index) => documentsRef.doc('medidocs-placeholder-' + (index + 1)));
+          const existing = await adminDb.getAll(...refs);
+          for (let index = 0; index < existing.length; index += 1) {
+            if (existing[index].exists) skipped += 1;
+            else pendingRefs.push({ ref: refs[index] });
+          }
+        }
+      }
+    }
+
+    for (let offset = 0; offset < pendingRefs.length; offset += 450) {
+      const batch = adminDb.batch();
+      const chunk = pendingRefs.slice(offset, offset + 450);
+      chunk.forEach((item) => batch.create(item.ref, {
+        title: 'TO BE UPDATED SOON',
+        thumbnailUrl: placeholderThumbnail,
+        filePath: placeholderPdf,
+        fileUrl: placeholderPdf,
+        description: '',
+        time: 'normal',
+        status: 'free',
+        createdAt: global.FirestoreFieldValue.serverTimestamp()
+      }));
+      await batch.commit();
+      created += chunk.length;
+    }
+
+    try {
+      await writeAdminAuditLog(decodedToken, 'documents.placeholder_seed.completed', 'resource_collection', 'RESOURCES_STUDYPEDIA', req, { processedUnits, created, skipped, excludedCourses });
+    } catch (auditError) {
+      console.error('[ADMIN_AUDIT] Placeholder seeding completed but completion log failed:', auditError?.message || auditError);
+    }
+    return res.json({ success: true, processedUnits, created, skipped, excludedCourses, totalPlaceholders: created + skipped });
+  } catch (error) {
+    console.error('[PLACEHOLDER_SEEDER] Failed:', error);
+    return res.status(500).json({ success: false, error: error && error.message ? error.message : 'Unable to seed placeholder documents' });
+  }
+});
+
+
+// Delete a course and every nested Firestore document/subcollection.
+app.post('/api/admin/delete-course', async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb) {
+      return res.status(503).json({ success: false, error: 'Admin Firestore is not configured' });
+    }
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) return res.status(401).json({ success: false, error: 'Missing authorization token' });
+
+    let decodedToken;
+    try { decodedToken = await adminAuth.verifyIdToken(token); }
+    catch { return res.status(401).json({ success: false, error: 'Invalid authentication token' }); }
+
+    const email = (decodedToken.email || '').trim().toLowerCase();
+    if (!isConfiguredAdmin(email)) {
+      return res.status(403).json({ success: false, error: 'Administrator access required' });
+    }
+
+    const courseId = typeof req.body?.courseId === 'string' ? req.body.courseId.trim() : '';
+    if (!courseId || courseId.includes('/')) {
+      return res.status(400).json({ success: false, error: 'A valid course document ID is required' });
+    }
+
+    const courseRef = adminDb.collection('RESOURCES_STUDYPEDIA').doc(courseId);
+    const courseSnapshot = await courseRef.get();
+    if (!courseSnapshot.exists) {
+      return res.status(404).json({ success: false, error: 'Course document not found' });
+    }
+
+    await writeAdminAuditLog(decodedToken, 'course.delete.started', 'course', courseId, req);
+    await adminDb.recursiveDelete(courseRef);
+    try {
+      await writeAdminAuditLog(decodedToken, 'course.deleted', 'course', courseId, req);
+    } catch (auditError) {
+      console.error('[ADMIN_AUDIT] Course deleted but completion log failed:', auditError?.message || auditError);
+    }
+    return res.json({ success: true, deletedCourseId: courseId });
+  } catch (error) {
+    console.error('[ADMIN_DELETE_COURSE] Failed:', error);
+    return res.status(500).json({
+      success: false,
+      error: error && error.message ? error.message : 'Unable to recursively delete course'
+    });
+  }
+});
+
+async function loadPaystackConfig() {
+  try {
+    if (!adminDb) return;
+    const docRef = adminDb.collection('config').doc('paystack');
+    const docSnap = await docRef.get();
+    if (docSnap.exists) {
+      const data = docSnap.data();
+      if (data.publicKey) paystackConfig.publicKey = data.publicKey;
+      if (data.secretKey) paystackConfig.secretKey = data.secretKey;
+      console.log('Paystack config loaded from Firestore');
+    }
+  } catch (error) {
+    console.error('Error loading Paystack config from Firestore:', error);
+  }
+}
+
+loadPaystackConfig();
+
+const generalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 1000,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many requests, please try again later.' }
+});
+
+const paystackLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many payment verification requests, please try again later.' }
+});
+
+const manualPaymentLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many payment submissions. Please wait before trying again.' }
+});
+
+const emailNotificationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many notification requests. Please try again later.' }
+});
+
+const aiLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many AI requests, please try again later.' }
+});
+
+app.use(generalLimiter);
+
+// Submit manual mobile-money payments through the trusted backend.
+app.post('/api/payments/submit', manualPaymentLimiter, async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
+      return res.status(503).json({ success: false, error: 'Payment submission service is not configured' });
+    }
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) return res.status(401).json({ success: false, error: 'Authentication is required' });
+
+    let decodedToken;
+    try { decodedToken = await adminAuth.verifyIdToken(token); } catch {
+      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    }
+
+    const userId = decodedToken.uid;
+    const reference = String(req.body?.reference || '').trim().replace(/\s+/g, '').toUpperCase();
+    if (!reference) return res.status(400).json({ success: false, error: 'A transaction ID is required.' });
+    if (reference.length > 128 || !/^[A-Z0-9._~-]+$/.test(reference) ||
+        reference === '.' || reference === '..' || /^__.*__$/.test(reference)) {
+      return res.status(400).json({ success: false, error: 'Enter a valid transaction ID (up to 128 characters).' });
+    }
+
+    const phoneNumber = String(req.body?.phoneNumber || '').trim();
+    const email = String(req.body?.email || decodedToken.email || '').trim().toLowerCase();
+    const planKey = String(req.body?.plan || 'monthly');
+    const plans = {
+      weekly: { amount: 5000, label: 'Weekly · 7 days' },
+      monthly: { amount: 10000, label: 'Monthly · 30 days' },
+      quarterly: { amount: 25000, label: 'Quarterly · 13 weeks' },
+      semester: { amount: 30000, label: 'Semester · 6 months' },
+      yearly: { amount: 100000, label: 'Annual · 12 months' }
+    };
+    const plan = plans[planKey];
+    if (!phoneNumber || !email) return res.status(400).json({ success: false, error: 'A mobile money number and email address are required.' });
+    if (!plan) return res.status(400).json({ success: false, error: 'Select a valid subscription plan.' });
+
+    const paymentRef = adminDb.collection('payments').doc(reference);
+    const userRef = adminDb.collection('users').doc(userId);
+    const payments = adminDb.collection('payments');
+    await adminDb.runTransaction(async (transaction) => {
+      const [existingReference, normalizedMatches, exactMatches, allPayments, userPayments, userSnapshot] = await Promise.all([
+        transaction.get(paymentRef),
+        transaction.get(payments.where('referenceNormalized', '==', reference)),
+        transaction.get(payments.where('reference', '==', reference)),
+        transaction.get(payments),
+        transaction.get(payments.where('userId', '==', userId)),
+        transaction.get(userRef)
+      ]);
+      const legacyDuplicate = allPayments.docs.some((paymentDoc) => {
+        const data = paymentDoc.data();
+        const existing = String(data.referenceNormalized || data.reference || paymentDoc.id)
+          .trim().replace(/\s+/g, '').toUpperCase();
+        return existing === reference;
+      });
+      if (existingReference.exists || !normalizedMatches.empty || !exactMatches.empty || legacyDuplicate) {
+        throw new Error('This transaction ID has already been submitted. Check the ID or contact support if you believe this is an error.');
+      }
+      if (!userSnapshot.exists) throw new Error('Your account profile could not be found. Please sign in again.');
+      const profile = userSnapshot.data();
+      const pending = userPayments.docs.some((paymentDoc) =>
+        ['pending_review', 'pending_verification', 'pending'].includes(String(paymentDoc.data().status || '').toLowerCase())
+      );
+      if (pending || profile.pendingPaymentId) {
+        throw new Error('You already have a payment awaiting verification. Please wait for the review before submitting another payment.');
+      }
+      const rawExpiry = profile.subscriptionExpiry;
+      const expiry = rawExpiry && typeof rawExpiry.toDate === 'function' ? rawExpiry.toDate() : rawExpiry ? new Date(rawExpiry) : null;
+      if (profile.subscriptionApproved === true && expiry && expiry.getTime() > Date.now()) {
+        throw new Error(`Your subscription is already active until ${expiry.toLocaleDateString()}. A second payment submission is not required.`);
+      }
+      transaction.create(paymentRef, {
+        userId, reference, referenceNormalized: reference, amount: plan.amount,
+        phoneNumber, email, plan: planKey, planLabel: plan.label,
+        status: 'pending_review', createdAt: global.FirestoreFieldValue.serverTimestamp()
+      });
+      transaction.update(userRef, {
+        pendingPaymentId: reference,
+        pendingPaymentReference: reference,
+        updatedAt: global.FirestoreFieldValue.serverTimestamp()
+      });
+    });
+    return res.status(201).json({ success: true, id: reference });
+  } catch (error) {
+    const message = error?.message || 'Unable to submit payment for review.';
+    if (/already been submitted|awaiting verification|already active|profile could not be found/i.test(message)) {
+      return res.status(409).json({ success: false, error: message });
+    }
+    console.error('[PAYMENTS] Manual payment submission failed:', error);
+    return res.status(500).json({ success: false, error: 'Unable to submit payment for review. Please try again.' });
+  }
+});
+
+const icedrivePreviewCache = new Map();
+const ICEDRIVE_PREVIEW_CACHE_MS = 5 * 60 * 1000;
+
+const isAllowedIcedriveShareUrl = (value) => {
+  try {
+    const parsed = new URL(String(value || '').trim());
+    const hostname = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    return parsed.protocol === 'https:' &&
+      hostname === 'icedrive.net' &&
+      /^\/s\/[A-Za-z0-9_-]+$/.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+};
+
+const normalizeRemoteUrl = (value) => {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  return value.trim().replace(/\\\//g, '/').replace(/&amp;/g, '&');
+};
+
+const findPreviewResource = (node, found = { direct: '', thumbnail: '' }) => {
+  if (!node || (found.direct && found.thumbnail)) return found;
+
+  if (Array.isArray(node)) {
+    for (const item of node) findPreviewResource(item, found);
+    return found;
+  }
+
+  if (typeof node !== 'object') return found;
+
+  const downloadUrl = normalizeRemoteUrl(node.download_url || node.downloadUrl);
+  const thumbnail = normalizeRemoteUrl(node.thumbnail || node.thumbnail_url || node.thumbnailUrl);
+  const url = normalizeRemoteUrl(node.url);
+
+  if (!found.direct && downloadUrl) found.direct = downloadUrl;
+  if (!found.thumbnail && thumbnail) found.thumbnail = thumbnail;
+  if (!found.direct && url && /^https:\/\//i.test(url)) found.direct = url;
+
+  for (const value of Object.values(node)) {
+    if (typeof value === 'object' && value !== null) findPreviewResource(value, found);
+    if (found.direct && found.thumbnail) break;
+  }
+  return found;
+};
+
+const extractIcedriveShareMetadata = (html) => {
+  let shareData = null;
+
+  // Current public-share pages initialise the page with encoded JSON.
+  const initMatch = html.match(/initPublicSharePage\(\s*['"]([^'"]+)['"]/);
+  if (initMatch?.[1]) {
+    try {
+      const decoded = Buffer.from(initMatch[1], 'base64').toString('utf8');
+      shareData = JSON.parse(decoded);
+    } catch (error) {
+      console.warn('[ICEDRIVE] Unable to decode share metadata:', error?.message || error);
+    }
+  }
+
+  const fileIdMatch = html.match(/previewItem\(\s*['"]([^'"]+)['"]/i);
+  const fileId = String(
+    shareData?.id ||
+    shareData?.share_record?.item_id ||
+    fileIdMatch?.[1] ||
+    ''
+  ).trim();
+
+  return {
+    shareData,
+    fileId
+  };
+};
+
+const fetchIcedrivePreview = async (shareUrl) => {
+  const cached = icedrivePreviewCache.get(shareUrl);
+  if (cached && Date.now() - cached.cachedAt < ICEDRIVE_PREVIEW_CACHE_MS) return cached.value;
+
+  const shareResponse = await fetch(shareUrl, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (compatible; MediDocs/1.0; document-preview)',
+      'Accept': 'text/html,application/xhtml+xml'
+    },
+    redirect: 'follow'
+  });
+
+  if (!shareResponse.ok) {
+    throw new Error(`Icedrive share page returned HTTP ${shareResponse.status}`);
+  }
+
+  const canonicalShareUrl = isAllowedIcedriveShareUrl(shareResponse.url)
+    ? shareResponse.url
+    : shareUrl;
+
+  // Icedrive's public-share API is session-aware. The public share page can
+  // establish an anonymous Icedrive session/cookie even though no login is
+  // required. Preserve that cookie for the follow-up API request; otherwise
+  // Icedrive responds with HTTP 403.
+  const shareCookie = getSetCookieHeader(shareResponse);
+  const html = await shareResponse.text();
+  const metadata = extractIcedriveShareMetadata(html);
+
+  if (!metadata.fileId || !/^\d+$/.test(metadata.fileId)) {
+    throw new Error(`Icedrive share did not expose a file ID (HTTP ${shareResponse.status}, final URL: ${canonicalShareUrl})`);
+  }
+
+  let directUrl = '';
+
+  const isAllowedIcedriveResourceUrl = (value) => {
+    try {
+      const parsed = new URL(String(value || '').trim());
+      const hostname = parsed.hostname.replace(/^www\./, '').toLowerCase();
+      return parsed.protocol === 'https:' &&
+        (
+          hostname === 'icedrive.net' ||
+          hostname === 'icedrive.io' ||
+          hostname.endsWith('.icedrive.net') ||
+          hostname.endsWith('.icedrive.io')
+        );
+    } catch {
+      return false;
+    }
+  };
+
+  const takeIcedriveDirectUrl = (value) => {
+    const candidate = normalizeRemoteUrl(value);
+    return isAllowedIcedriveResourceUrl(candidate) ? candidate : '';
+  };
+
+  // Some Icedrive page/API revisions expose the signed full-file URL directly
+  // in the share metadata. Prefer it when present.
+  const metadataResource = findPreviewResource(metadata.shareData);
+  directUrl = takeIcedriveDirectUrl(
+    metadata.shareData?.download_url ||
+    metadata.shareData?.downloadUrl ||
+    metadataResource.direct
+  );
+
+  // Icedrive's preview endpoint may return a direct URL or a thumbnail.
+  // Keep it as a secondary source for PDFs, Office files, and other types.
+  const apiUrl = `https://icedrive.net/API/Internal/V1/?request=file-preview&id=${encodeURIComponent(metadata.fileId)}&sess=1`;
+  const previewHeaders = {
+    'User-Agent': 'Mozilla/5.0 (compatible; MediDocs/1.0; document-preview)',
+    'Accept': 'application/json,text/plain,*/*',
+    'Referer': canonicalShareUrl,
+    'Origin': 'https://icedrive.net'
+  };
+  if (shareCookie) previewHeaders.Cookie = shareCookie;
+
+  try {
+    const previewResponse = await fetch(apiUrl, {
+      headers: previewHeaders,
+      redirect: 'follow'
+    });
+
+    const responseText = await previewResponse.text();
+    if (previewResponse.ok && responseText) {
+      try {
+        const previewData = JSON.parse(responseText);
+        const found = findPreviewResource(previewData);
+        directUrl = takeIcedriveDirectUrl(found.direct) || directUrl;
+      } catch {
+        const directMatch = responseText.match(/["']download_url["']\s*:\s*["']([^"']+)["']/i);
+        directUrl = takeIcedriveDirectUrl(directMatch?.[1]) || directUrl;
+      }
+    } else {
+      console.warn('[ICEDRIVE] Preview API returned no usable response:', previewResponse.status);
+    }
+  } catch (error) {
+    console.warn('[ICEDRIVE] Preview API request failed:', error?.message || error);
+  }
+
+  // The preview endpoint is not the only Icedrive endpoint that can mint a
+  // signed file-server URL. The web app also uses download-multi, which is
+  // the appropriate fallback when preview is forbidden (HTTP 403).
+  if (!directUrl) {
+    const downloadApiUrl =
+      `https://icedrive.net/API/Internal/V1/?request=download-multi&items=file-${encodeURIComponent(metadata.fileId)}&sess=1`;
+
+    try {
+      const downloadResponse = await fetch(downloadApiUrl, {
+        headers: previewHeaders,
+        redirect: 'follow'
+      });
+
+      const downloadText = await downloadResponse.text();
+      if (downloadResponse.ok && downloadText) {
+        try {
+          const downloadData = JSON.parse(downloadText);
+          const candidate =
+            downloadData?.urls?.[0]?.url ||
+            downloadData?.urls?.[0]?.download_url ||
+            findPreviewResource(downloadData).direct;
+          directUrl = takeIcedriveDirectUrl(candidate);
+        } catch {
+          const directMatch = downloadText.match(/["'](?:url|download_url)["']\s*:\s*["']([^"']+)["']/i);
+          directUrl = takeIcedriveDirectUrl(directMatch?.[1]);
+        }
+      } else {
+        console.warn('[ICEDRIVE] Download URL API returned no usable response:', downloadResponse.status);
+      }
+    } catch (error) {
+      console.warn('[ICEDRIVE] Download URL API request failed:', error?.message || error);
+    }
+  }
+
+  // A thumbnail is never a valid substitute for the original document.
+  // Read Online and Download must use the signed full-file URL returned by Icedrive.
+  const previewUrl = directUrl;
+  if (!previewUrl) {
+    throw new Error('Icedrive did not expose a full-file download URL for this share');
+  }
+
+  const result = {
+    success: true,
+    fileId: metadata.fileId,
+    fileName: metadata.shareData?.filename || metadata.shareData?.title || '',
+    extension: metadata.shareData?.extension || '',
+    canonicalShareUrl,
+    previewUrl,
+    direct: true,
+    source: 'icedrive-full-file'
+  };
+
+  icedrivePreviewCache.set(shareUrl, { value: result, cachedAt: Date.now() });
+  return result;
+};
+
+app.get('/api/icedrive/preview', async (req, res) => {
+  const shareUrl = String(req.query.url || '').trim();
+
+  if (!isAllowedIcedriveShareUrl(shareUrl)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Only valid Icedrive public file-share URLs are supported.'
+    });
+  }
+
+  try {
+    const result = await fetchIcedrivePreview(shareUrl);
+    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+    return res.json(result);
+  } catch (error) {
+    console.error('[ICEDRIVE] Preview resolution failed:', {
+      url: shareUrl,
+      message: error?.message || String(error)
+    });
+    return res.status(502).json({
+      success: false,
+      error: error?.message || 'Unable to resolve the Icedrive preview resource.'
+    });
+  }
+});
+
+// Receives sanitized browser-side Cloudinary failures so they are visible in Render logs.
+// Never send secrets, tokens, the upload preset, or full Cloudinary URLs here.
+// ============================================================
+// FULL DOCUMENT CLOUD PROXY
+// ============================================================
+
+let MegaFile = null;
+try {
+  ({ File: MegaFile } = require('megajs'));
+  console.info('[CLOUD] MEGAJS loaded');
+} catch (error) {
+  console.warn('[CLOUD] MEGAJS is unavailable. MEGA links will return a clear error:', error?.message || error);
+}
+
+const getCloudProvider = (value) => {
+  try {
+    const host = new URL(String(value || '').trim()).hostname
+      .replace(/^www\./, '')
+      .toLowerCase();
+
+    if (host === 'icedrive.net' || host === 'icedrive.io') return 'icedrive';
+    if (host === 'mega.nz' || host === 'mega.io' || host === 'mega.co.nz') return 'mega';
+    if (
+      host === 'drive.google.com' ||
+      host === 'docs.google.com' ||
+      host === 'drive.usercontent.google.com' ||
+      host === 'docs.googleusercontent.com'
+    ) return 'google-drive';
+    if (host === 'dropbox.com' || host === 'dl.dropboxusercontent.com') return 'dropbox';
+    if (host === '1drv.ms' || host === 'onedrive.live.com' || host.endsWith('.sharepoint.com')) return 'onedrive';
+    if (host === 'app.box.com' || host === 'pcloud.com') return 'direct-cloud';
+    return '';
+  } catch {
+    return '';
+  }
+};
+
+const getSafeFilename = (value, fallback = 'document') => {
+  const filename = String(value || '').trim()
+    .replace(/[\\/:*?"<>|]+/g, '_')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .slice(0, 180);
+
+  return filename || fallback;
+};
+
+const mimeTypeFromFilename = (filename) => {
+  const ext = String(filename || '').toLowerCase().split('.').pop();
+  const types = {
+    pdf: 'application/pdf',
+    txt: 'text/plain',
+    csv: 'text/csv',
+    html: 'text/html',
+    htm: 'text/html',
+    json: 'application/json',
+    xml: 'application/xml',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    ppt: 'application/vnd.ms-powerpoint',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    xls: 'application/vnd.ms-excel',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    odt: 'application/vnd.oasis.opendocument.text',
+    ods: 'application/vnd.oasis.opendocument.spreadsheet',
+    odp: 'application/vnd.oasis.opendocument.presentation',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    svg: 'image/svg+xml',
+    mp4: 'video/mp4',
+    webm: 'video/webm',
+    ogg: 'video/ogg',
+    mov: 'video/quicktime',
+    mp3: 'audio/mpeg',
+    wav: 'audio/wav',
+    zip: 'application/zip'
+  };
+
+  return types[ext] || 'application/octet-stream';
+};
+
+const getSetCookieHeader = (response) => {
+  try {
+    if (typeof response.headers.getSetCookie === 'function') {
+      return response.headers.getSetCookie().map((item) => item.split(';')[0]).join('; ');
+    }
+  } catch {
+    // Fall through to the single-header implementation below.
+  }
+
+  const value = response.headers.get('set-cookie');
+  if (!value) return '';
+
+  return value
+    .split(/,(?=[^;,]+=)/)
+    .map((item) => item.split(';')[0].trim())
+    .filter(Boolean)
+    .join('; ');
+};
+
+const getFilenameFromDisposition = (value) => {
+  if (!value) return '';
+
+  const utf8 = String(value).match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8?.[1]) {
+    try {
+      return decodeURIComponent(utf8[1]);
+    } catch {
+      return utf8[1];
+    }
+  }
+
+  const quoted = String(value).match(/filename="([^"]+)"/i);
+  if (quoted?.[1]) return quoted[1];
+
+  const plain = String(value).match(/filename=([^;]+)/i);
+  return plain?.[1]?.trim() || '';
+};
+
+const parseGoogleDriveSource = (sourceUrl) => {
+  const parsed = new URL(sourceUrl);
+  const pathname = parsed.pathname;
+  let fileId = '';
+  let workspaceType = '';
+
+  const patterns = [
+    [/\/file\/d\/([^/]+)/, 'blob'],
+    [/\/document\/d\/([^/]+)/, 'document'],
+    [/\/spreadsheets\/d\/([^/]+)/, 'spreadsheet'],
+    [/\/presentation\/d\/([^/]+)/, 'presentation']
+  ];
+
+  for (const [pattern, type] of patterns) {
+    const match = pathname.match(pattern);
+    if (match?.[1]) {
+      fileId = decodeURIComponent(match[1]);
+      workspaceType = type;
+      break;
+    }
+  }
+
+  if (!fileId && parsed.searchParams.get('id')) {
+    fileId = parsed.searchParams.get('id');
+    workspaceType = 'blob';
+  }
+
+  if (!fileId) {
+    throw new Error('Google Drive link does not contain a supported file ID');
+  }
+
+  const resourceKey =
+    parsed.searchParams.get('resourcekey') ||
+    parsed.searchParams.get('resourceKey') ||
+    '';
+
+  return { fileId, workspaceType, resourceKey };
+};
+
+const buildGoogleDriveDownloadUrl = (sourceUrl) => {
+  const parsed = parseGoogleDriveSource(sourceUrl);
+  const key = parsed.resourceKey
+    ? '&resourcekey=' + encodeURIComponent(parsed.resourceKey)
+    : '';
+
+  if (parsed.workspaceType === 'document') {
+    return 'https://docs.google.com/document/d/' + encodeURIComponent(parsed.fileId) + '/export?format=pdf';
+  }
+
+  if (parsed.workspaceType === 'spreadsheet') {
+    return 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(parsed.fileId) + '/export?format=xlsx';
+  }
+
+  if (parsed.workspaceType === 'presentation') {
+    return 'https://docs.google.com/presentation/d/' + encodeURIComponent(parsed.fileId) + '/export/pptx';
+  }
+
+  return 'https://drive.usercontent.google.com/download?id=' +
+    encodeURIComponent(parsed.fileId) +
+    '&export=download&confirm=t' +
+    key;
+};
+
+const extractGoogleDriveConfirmation = (html) => {
+  const patterns = [
+    /[?&]confirm=([0-9A-Za-z_-]+)/i,
+    /name=["']confirm["'][^>]*value=["']([^"']+)["']/i,
+    /confirm=([0-9A-Za-z_-]+)[^"'\s<]*/i
+  ];
+
+  for (const pattern of patterns) {
+    const match = String(html || '').match(pattern);
+    if (match?.[1]) return match[1];
+  }
+
+  return '';
+};
+
+const appendGoogleConfirmation = (url, token) => {
+  const parsed = new URL(url);
+  parsed.searchParams.set('confirm', token);
+  return parsed.toString();
+};
+
+const fetchGoogleDriveDocument = async (sourceUrl, rangeHeader = '') => {
+  const parsed = parseGoogleDriveSource(sourceUrl);
+  const targetUrl = buildGoogleDriveDownloadUrl(sourceUrl);
+
+  const requestHeaders = {
+    'User-Agent': 'MediDocs/1.0 full-document-proxy',
+    'Accept': '*/*'
+  };
+
+  if (rangeHeader) requestHeaders.Range = rangeHeader;
+
+  let response = await fetch(targetUrl, {
+    headers: requestHeaders,
+    redirect: 'follow'
+  });
+
+  const responseContentType = String(response.headers.get('content-type') || '').toLowerCase();
+  if (responseContentType.includes('text/html')) {
+    const html = await response.text();
+    const confirmToken = extractGoogleDriveConfirmation(html);
+
+    if (confirmToken) {
+      const cookie = getSetCookieHeader(response);
+      const confirmedUrl = appendGoogleConfirmation(targetUrl, confirmToken);
+      const confirmedHeaders = { ...requestHeaders };
+      if (cookie) confirmedHeaders.Cookie = cookie;
+
+      response = await fetch(confirmedUrl, {
+        headers: confirmedHeaders,
+        redirect: 'follow'
+      });
+    } else if (parsed.workspaceType === 'document' || parsed.workspaceType === 'spreadsheet' || parsed.workspaceType === 'presentation') {
+      throw new Error('Google Workspace export was returned as HTML instead of document bytes');
+    } else {
+      throw new Error('Google Drive returned an access page instead of the file. Check that the file is shared publicly and downloadable.');
+    }
+  }
+
+  if (!response.ok) {
+    throw new Error('Google Drive returned HTTP ' + response.status);
+  }
+
+  return response;
+};
+
+const buildDropboxSourceUrl = (sourceUrl) => {
+  const parsed = new URL(sourceUrl);
+  const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+
+  if (host === 'dropbox.com') {
+    parsed.searchParams.set('dl', '1');
+  }
+
+  return parsed.toString();
+};
+
+const buildOneDriveSourceUrl = (sourceUrl) => {
+  const parsed = new URL(sourceUrl);
+  parsed.searchParams.set('download', '1');
+  return parsed.toString();
+};
+
+const streamWebResponseToExpress = async (response, res, options = {}) => {
+  const { filename, download = false, fallbackMime = '' } = options;
+  const { Readable } = require('stream');
+
+  res.status(response.status === 206 ? 206 : 200);
+
+  const contentType = response.headers.get('content-type') || fallbackMime || 'application/octet-stream';
+  const contentLength = response.headers.get('content-length');
+  const contentRange = response.headers.get('content-range');
+  const acceptRanges = response.headers.get('accept-ranges');
+
+  res.setHeader('Content-Type', contentType);
+  if (contentLength) res.setHeader('Content-Length', contentLength);
+  if (contentRange) res.setHeader('Content-Range', contentRange);
+  res.setHeader('Accept-Ranges', acceptRanges || 'bytes');
+
+  const upstreamDisposition = response.headers.get('content-disposition');
+  const upstreamFilename = getFilenameFromDisposition(upstreamDisposition);
+  const finalFilename = getSafeFilename(filename || upstreamFilename || 'document', 'document');
+
+  res.setHeader(
+    'Content-Disposition',
+    (download ? 'attachment' : 'inline') +
+      '; filename="' + finalFilename.replace(/"/g, '\\"') + '"'
+  );
+  res.setHeader('Cache-Control', 'private, no-store');
+
+  if (!response.body) return res.end();
+  Readable.fromWeb(response.body).pipe(res);
+};
+
+const streamMegaDocument = async (sourceUrl, res, options = {}) => {
+  if (!MegaFile) {
+    throw new Error('MEGA support is not available on the server yet. The MEGAJS dependency is missing.');
+  }
+
+  const { filename: filenameHint, download = false, rangeHeader = '' } = options;
+  const mainFile = MegaFile.fromURL(sourceUrl);
+  mainFile.api.userAgent = 'MediDocs/1.0 full-document-proxy';
+
+  let selectedFile = await mainFile.loadAttributes();
+  if (!selectedFile) selectedFile = mainFile;
+
+  if (selectedFile.children) {
+    throw new Error('The supplied MEGA link points to a folder. Use a shared link to the individual file.');
+  }
+
+  const finalFilename = getSafeFilename(selectedFile.name || filenameHint || 'document', getSafeFilename(filenameHint || 'document'));
+  const totalSize = Number(selectedFile.size) || 0;
+  const fallbackMime = mimeTypeFromFilename(finalFilename);
+
+  let downloadOptions = { maxConnections: 4 };
+  let status = 200;
+  let contentLength = totalSize;
+  let contentRange = '';
+
+  const rangeMatch = String(rangeHeader || '').match(/^bytes=(\d*)-(\d*)$/i);
+  if (rangeMatch && totalSize > 0) {
+    const requestedStart = rangeMatch[1]
+      ? Number(rangeMatch[1])
+      : Math.max(0, totalSize - Number(rangeMatch[2] || 0));
+    const requestedEnd = rangeMatch[2]
+      ? Number(rangeMatch[2])
+      : totalSize - 1;
+
+    const start = Math.max(0, Math.min(requestedStart, totalSize - 1));
+    const end = Math.max(start, Math.min(requestedEnd, totalSize - 1));
+
+    downloadOptions = { ...downloadOptions, start, end };
+    status = 206;
+    contentLength = end - start + 1;
+    contentRange = 'bytes ' + start + '-' + end + '/' + totalSize;
+  }
+
+  const stream = selectedFile.download(downloadOptions);
+  stream.on('error', (error) => {
+    console.error('[MEGA] Full-file stream failed:', error?.message || error);
+    if (!res.headersSent) {
+      res.status(502).json({
+        success: false,
+        error: 'MEGA could not provide the full document.'
+      });
+    } else {
+      res.destroy(error);
+    }
+  });
+
+  res.status(status);
+  res.setHeader('Content-Type', fallbackMime);
+  res.setHeader('Accept-Ranges', 'bytes');
+  if (contentLength) res.setHeader('Content-Length', String(contentLength));
+  if (contentRange) res.setHeader('Content-Range', contentRange);
+  res.setHeader(
+    'Content-Disposition',
+    (download ? 'attachment' : 'inline') +
+      '; filename="' + finalFilename.replace(/"/g, '\\"') + '"'
+  );
+  res.setHeader('Cache-Control', 'private, no-store');
+
+  stream.pipe(res);
+};
+
+app.get('/api/document/content', async (req, res) => {
+  if (!adminAuth || !adminDb) {
+    return res.status(503).json({ success: false, error: 'Document access service is not configured' });
+  }
+
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) return res.status(401).json({ success: false, error: 'Sign in to open this document.' });
+
+  let decodedToken;
+  try {
+    decodedToken = await adminAuth.verifyIdToken(token);
+  } catch {
+    return res.status(401).json({ success: false, error: 'Your session has expired. Sign in again.' });
+  }
+
+  if (decodedToken.firebase?.sign_in_provider === 'anonymous') {
+    return res.status(403).json({ success: false, error: 'A registered account is required to open documents.' });
+  }
+
+  const documentPath = String(req.query.documentPath || '').trim();
+  const pathParts = documentPath.split('/');
+  const validDocumentPath =
+    pathParts.length === 8 &&
+    pathParts[0] === 'RESOURCES_STUDYPEDIA' &&
+    pathParts[2] === 'semesters' &&
+    pathParts[4] === 'courseunits' &&
+    pathParts[6] === 'documents' &&
+    pathParts.every((part) => part && part !== '.' && part !== '..');
+
+  if (!validDocumentPath) {
+    return res.status(400).json({ success: false, error: 'A valid MediDocs document reference is required.' });
+  }
+
+  const isAdmin = isConfiguredAdmin(decodedToken.email || '');
+  try {
+    const documentRef = adminDb.doc(documentPath);
+    const userRef = adminDb.collection('users').doc(decodedToken.uid);
+    const accessId = require('crypto').createHash('sha256').update(documentPath).digest('hex');
+    const accessRef = userRef.collection('freeDocumentViews').doc(accessId);
+
+    const accessResult = await adminDb.runTransaction(async (transaction) => {
+      const [documentSnapshot, userSnapshot, accessSnapshot] = await Promise.all([
+        transaction.get(documentRef),
+        isAdmin ? Promise.resolve(null) : transaction.get(userRef),
+        isAdmin ? Promise.resolve(null) : transaction.get(accessRef)
+      ]);
+
+      if (!documentSnapshot.exists) return { errorStatus: 404, error: 'This document is no longer available.' };
+      const documentData = documentSnapshot.data() || {};
+      if (String(documentData.status || '').toLowerCase() === 'deleted') {
+        return { errorStatus: 404, error: 'This document is no longer available.' };
+      }
+      if (isAdmin) return { documentData };
+
+      if (!userSnapshot?.exists) {
+        return { errorStatus: 403, error: 'Your MediDocs account profile could not be verified.' };
+      }
+      const profile = userSnapshot.data() || {};
+      if (profile.banned === true) {
+        return { errorStatus: 403, error: 'This account is not permitted to access documents.' };
+      }
+
+      const expiry = toDate(profile.subscriptionExpiry);
+      const hasActiveSubscription =
+        profile.subscriptionApproved === true &&
+        profile.subscriptionStatus === 'active' &&
+        (!profile.subscriptionExpiry || (expiry && expiry.getTime() > Date.now()));
+      const isPremiumDocument = String(documentData.status || 'free').toLowerCase() === 'premium';
+
+      if (isPremiumDocument && !hasActiveSubscription) {
+        return { errorStatus: 403, error: 'An active subscription is required for this premium document.' };
+      }
+
+      // Enforce the same three-distinct-document free allowance on the server.
+      // The transaction makes concurrent requests for different documents safe.
+      if (!hasActiveSubscription && !accessSnapshot.exists) {
+        const freeDocumentViewCount = Math.max(0, Number(profile.freeDocumentViewCount) || 0);
+        if (freeDocumentViewCount >= 3) {
+          return { errorStatus: 429, error: 'Your three free document views have been used. An active subscription is required to continue.' };
+        }
+        const timestamp = global.FirestoreFieldValue.serverTimestamp();
+        transaction.create(accessRef, {
+          documentPath,
+          viewedAt: timestamp
+        });
+        transaction.update(userRef, {
+          freeDocumentViewCount: freeDocumentViewCount + 1,
+          freeDocumentLastViewedAt: timestamp
+        });
+      }
+
+      return { documentData };
+    });
+
+    if (accessResult.errorStatus) {
+      return res.status(accessResult.errorStatus).json({
+        success: false,
+        error: accessResult.error,
+        limitReached: accessResult.errorStatus === 429
+      });
+    }
+
+    const documentData = accessResult.documentData;
+    const sourceCandidates = [
+      documentData.fileUrl, documentData.fileURL, documentData.file_url,
+      documentData.downloadUrl, documentData.downloadURL, documentData.download_url,
+      documentData.downloadLink, documentData.download_link,
+      documentData.documentUrl, documentData.documentURL, documentData.document_url,
+      documentData.documentLink, documentData.document_link,
+      documentData.sourceUrl, documentData.sourceURL, documentData.source_url,
+      documentData.storageUrl, documentData.storageURL, documentData.storage_url,
+      documentData.icedriveUrl, documentData.cloudinaryUrl,
+      documentData.url, documentData.link,
+      documentData.file && typeof documentData.file === 'object' ? documentData.file.url : null,
+      documentData.file && typeof documentData.file === 'object' ? documentData.file.downloadUrl : null,
+      typeof documentData.file === 'string' ? documentData.file : null,
+      documentData.filePath, documentData.filepath
+    ];
+    const sourceUrl = sourceCandidates.find((candidate) => {
+      if (typeof candidate !== 'string' || !candidate.trim()) return false;
+      try {
+        const parsed = new URL(candidate.trim());
+        return parsed.protocol === 'https:';
+      } catch {
+        return false;
+      }
+    })?.trim() || '';
+    const provider = getCloudProvider(sourceUrl);
+
+    if (!sourceUrl || !provider) {
+      return res.status(400).json({ success: false, error: 'This document does not have a supported secure cloud-file link.' });
+    }
+
+    const filenameHint = getSafeFilename(
+      documentData.fileName || documentData.filename || documentData.name || documentData.title || '',
+      'document'
+    );
+    const download = String(req.query.download || '') === '1';
+
+    res.setHeader('Cache-Control', 'private, no-store');
+    const rangeHeader = String(req.headers.range || '');
+
+    if (provider === 'icedrive') {
+      const resolved = await fetchIcedrivePreview(sourceUrl);
+      if (!resolved?.direct || !resolved?.previewUrl) {
+        throw new Error('Icedrive did not provide the full document file.');
+      }
+
+      const response = await fetch(resolved.previewUrl, {
+        headers: {
+          'User-Agent': 'MediDocs/1.0 full-document-proxy',
+          'Accept': '*/*',
+          ...(rangeHeader ? { Range: rangeHeader } : {})
+        },
+        redirect: 'follow'
+      });
+
+      if (!response.ok) throw new Error('Icedrive file returned HTTP ' + response.status);
+      return await streamWebResponseToExpress(response, res, {
+        filename: filenameHint,
+        download,
+        fallbackMime: mimeTypeFromFilename(filenameHint)
+      });
+    }
+
+    if (provider === 'mega') {
+      return await streamMegaDocument(sourceUrl, res, {
+        filename: filenameHint,
+        download,
+        rangeHeader
+      });
+    }
+
+    if (provider === 'google-drive') {
+      const response = await fetchGoogleDriveDocument(sourceUrl, rangeHeader);
+      const upstreamFilename = getFilenameFromDisposition(response.headers.get('content-disposition'));
+      return await streamWebResponseToExpress(response, res, {
+        filename: filenameHint !== 'document' ? filenameHint : upstreamFilename,
+        download,
+        fallbackMime: mimeTypeFromFilename(filenameHint)
+      });
+    }
+
+    if (provider === 'dropbox') {
+      const response = await fetch(buildDropboxSourceUrl(sourceUrl), {
+        headers: {
+          'User-Agent': 'MediDocs/1.0 full-document-proxy',
+          'Accept': '*/*',
+          ...(rangeHeader ? { Range: rangeHeader } : {})
+        },
+        redirect: 'follow'
+      });
+      if (!response.ok) throw new Error('Dropbox returned HTTP ' + response.status);
+      if (String(response.headers.get('content-type') || '').toLowerCase().includes('text/html')) {
+        throw new Error('Dropbox returned its share page instead of the file. Use a public share that permits downloading.');
+      }
+      return await streamWebResponseToExpress(response, res, {
+        filename: filenameHint,
+        download,
+        fallbackMime: mimeTypeFromFilename(filenameHint)
+      });
+    }
+
+    if (provider === 'onedrive') {
+      const response = await fetch(buildOneDriveSourceUrl(sourceUrl), {
+        headers: {
+          'User-Agent': 'MediDocs/1.0 full-document-proxy',
+          'Accept': '*/*',
+          ...(rangeHeader ? { Range: rangeHeader } : {})
+        },
+        redirect: 'follow'
+      });
+      if (!response.ok) throw new Error('OneDrive returned HTTP ' + response.status);
+      if (String(response.headers.get('content-type') || '').toLowerCase().includes('text/html')) {
+        throw new Error('OneDrive returned its share page instead of the file. Use a public share that permits downloading.');
+      }
+      return await streamWebResponseToExpress(response, res, {
+        filename: filenameHint,
+        download,
+        fallbackMime: mimeTypeFromFilename(filenameHint)
+      });
+    }
+
+    const response = await fetch(sourceUrl, {
+      headers: {
+        'User-Agent': 'MediDocs/1.0 full-document-proxy',
+        'Accept': '*/*',
+        ...(rangeHeader ? { Range: rangeHeader } : {})
+      },
+      redirect: 'follow'
+    });
+    if (!response.ok) throw new Error('Cloud file returned HTTP ' + response.status);
+    if (String(response.headers.get('content-type') || '').toLowerCase().includes('text/html')) {
+      throw new Error('This cloud URL returned a web page instead of the document file.');
+    }
+    return await streamWebResponseToExpress(response, res, {
+      filename: filenameHint,
+      download,
+      fallbackMime: mimeTypeFromFilename(filenameHint)
+    });
+  } catch (error) {
+    console.error('[DOCUMENT] Authenticated cloud document request failed:', {
+      documentPath,
+      error: error?.message || String(error)
+    });
+    return res.status(502).json({
+      success: false,
+      error: error?.message || 'Unable to retrieve the document from its cloud provider.'
+    });
+  }
+});
+app.post('/api/debug/cloudinary', (req, res) => {
+  const {
+    stage,
+    cloudNameConfigured,
+    uploadPresetConfigured,
+    fileType,
+    fileSize,
+    httpStatus,
+    errorCode,
+    errorMessage,
+    browser
+  } = req.body || {};
+
+  console.error('[CLOUDINARY DEBUG] Profile photo upload event');
+  console.error('[CLOUDINARY DEBUG] Stage:', String(stage || 'unknown').slice(0, 80));
+  console.error('[CLOUDINARY DEBUG] Cloud name configured:', Boolean(cloudNameConfigured));
+  console.error('[CLOUDINARY DEBUG] Upload preset configured:', Boolean(uploadPresetConfigured));
+  console.error('[CLOUDINARY DEBUG] File type:', String(fileType || 'unknown').slice(0, 80));
+  console.error('[CLOUDINARY DEBUG] File size:', Number(fileSize) || 0, 'bytes');
+  console.error('[CLOUDINARY DEBUG] Cloudinary HTTP status:', Number(httpStatus) || 0);
+  console.error('[CLOUDINARY DEBUG] Error code:', String(errorCode || 'none').slice(0, 120));
+  console.error('[CLOUDINARY DEBUG] Error message:', String(errorMessage || 'none').slice(0, 500));
+  console.error('[CLOUDINARY DEBUG] Browser:', String(browser || 'unknown').slice(0, 200));
+  console.error('[CLOUDINARY DEBUG] Timestamp:', new Date().toISOString());
+
+  res.status(204).end();
+});
+
+const toDate = (value) => {
+  if (!value) return null;
+  if (typeof value.toDate === 'function') return value.toDate();
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const resourceIndexCache = { data: null, cachedAt: 0 };
+const RESOURCE_INDEX_CACHE_MS = 60 * 60 * 1000; // Reuse the catalogue index for one hour to limit full collection-group scans.
+const RESOURCE_INDEX_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
+let resourceIndexFailureAt = 0;
+let resourceIndexFailureError = null;
+// Prevent several users hitting the first-load cache miss from launching
+// identical Firestore hierarchy scans at the same time.
+let resourceIndexRefreshPromise = null;
+let resourceCountCache = { value: null, cachedAt: 0 };
+const RESOURCE_COUNT_CACHE_MS = 60 * 60 * 1000;
+
+async function buildResourceIndex() {
+  if (!adminDb) throw new Error('Firebase Admin SDK is not initialized');
+
+  // Build the index with collection-group reads instead of walking every
+  // course -> semester -> unit -> documents branch. Firebase Admin bypasses
+  // client security rules, while these queries drastically reduce read count.
+  const [coursesSnapshot, semestersSnapshot, unitsSnapshot, documentsSnapshot] = await Promise.all([
+    adminDb.collection('RESOURCES_STUDYPEDIA').get(),
+    adminDb.collectionGroup('semesters').get(),
+    adminDb.collectionGroup('courseunits').get(),
+    adminDb.collectionGroup('documents').get()
+  ]);
+
+  const courses = coursesSnapshot.docs.map((item) => ({
+    id: item.id,
+    name: item.data()?.name || item.id
+  }));
+
+  const semesters = semestersSnapshot.docs.map((item) => {
+    const parts = item.ref.path.split('/');
+    const courseId = parts[1] || item.data()?.courseId || '';
+    return {
+      id: item.id,
+      name: item.data()?.name || item.id,
+      courseId
+    };
+  });
+
+  const units = unitsSnapshot.docs.map((item) => {
+    const parts = item.ref.path.split('/');
+    return {
+      id: item.id,
+      name: item.data()?.name || item.id,
+      courseId: parts[1] || item.data()?.courseId || '',
+      semesterId: parts[3] || item.data()?.semesterId || ''
+    };
+  });
+
+  const courseNames = new Map(courses.map((item) => [item.id, item.name]));
+
+  const semesterNames = new Map();
+  for (const item of semestersSnapshot.docs) {
+    const parts = item.ref.path.split('/');
+    const courseId = parts[1] || item.data()?.courseId || '';
+    const semesterId = parts[3] || item.id;
+    semesterNames.set(
+      `${courseId}/${semesterId}`,
+      item.data()?.name || item.id
+    );
+  }
+
+  const unitNames = new Map();
+  for (const item of unitsSnapshot.docs) {
+    const parts = item.ref.path.split('/');
+    const courseId = parts[1] || item.data()?.courseId || '';
+    const semesterId = parts[3] || item.data()?.semesterId || '';
+    const unitId = parts[5] || item.id;
+    unitNames.set(
+      `${courseId}/${semesterId}/${unitId}`,
+      item.data()?.name || item.id
+    );
+  }
+
+  const toMillis = (value) => {
+    if (!value) return 0;
+    if (typeof value.toMillis === 'function') return value.toMillis();
+    if (typeof value.toDate === 'function') return value.toDate().getTime();
+    const parsed = new Date(value).getTime();
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+
+  const allDocuments = documentsSnapshot.docs.map((document) => {
+    const data = document.data() || {};
+    const parts = document.ref.path.split('/');
+
+    const courseId = parts[1] || data.courseId || '';
+    const semesterId = parts[3] || data.semesterId || '';
+    const unitId = parts[5] === 'courseunits' ? parts[6] : (data.unitId || null);
+
+    const courseName =
+      data.courseName ||
+      data.course ||
+      courseNames.get(courseId) ||
+      courseId;
+
+    const semesterName =
+      data.semesterName ||
+      semesterNames.get(`${courseId}/${semesterId}`) ||
+      semesterId;
+
+    const unitName = unitId
+      ? (
+          data.unitName ||
+          unitNames.get(`${courseId}/${semesterId}/${unitId}`) ||
+          unitId
+        )
+      : null;
+
+    return {
+      id: document.id,
+      ...data,
+      courseId,
+      courseName,
+      semesterId,
+      semesterName,
+      unitId,
+      unitName,
+      fullPath: document.ref.path
+    };
+  });
+
+  allDocuments.sort((a, b) => {
+    if (a.time === 'latest' && b.time !== 'latest') return -1;
+    if (a.time !== 'latest' && b.time === 'latest') return 1;
+    return toMillis(b.createdAt) - toMillis(a.createdAt);
+  });
+
+  const courseCounts = Object.values(allDocuments.reduce((counts, item) => {
+    const key = item.courseId || item.courseName || 'Other';
+    if (!counts[key]) {
+      counts[key] = {
+        courseId: key,
+        courseName: item.courseName || key,
+        count: 0
+      };
+    }
+    counts[key].count += 1;
+    return counts;
+  }, {})).sort((a, b) => b.count - a.count);
+
+  const data = allDocuments.map((item) => {
+    const createdAtMillis = toMillis(item.createdAt);
+    return {
+      ...item,
+      createdAtDate: createdAtMillis
+        ? new Date(createdAtMillis).toISOString()
+        : null
+    };
+  });
+
+  return {
+    success: true,
+    data,
+    courses,
+    semesters,
+    units,
+    courseCounts,
+    totalCourses: courses.length,
+    totalSemesters: semesters.length,
+    totalUnits: units.length,
+    totalDocuments: data.length,
+    generatedAt: new Date().toISOString()
+  };
+}
+
+// Rotate homepage featured documents across the complete Firestore hierarchy.
+// Each document remains featured for 30 days. Documents never featured before
+// are selected first (oldest first); after the full catalogue has appeared,
+// previously featured documents cycle by their oldest lastFeaturedAt value.
+const FEATURED_DOCUMENT_LIMIT = 10;
+const FEATURED_DOCUMENT_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const FEATURED_ROTATION_CHECK_MS = 24 * 60 * 60 * 1000;
+let featuredRotationInProgress = false;
+
+const getFeaturedTimestampMillis = (value) => {
+  if (!value) return 0;
+  if (typeof value.toMillis === 'function') return value.toMillis();
+  if (typeof value.toDate === 'function') return value.toDate().getTime();
+  const parsed = new Date(value).getTime();
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+async function rotateFeaturedDocuments() {
+  if (!adminDb || featuredRotationInProgress) return;
+  featuredRotationInProgress = true;
+
+  const now = new Date();
+  const lockRef = adminDb.collection('config').doc('featuredDocumentRotation');
+  let lockAcquired = false;
+
+  try {
+    lockAcquired = await adminDb.runTransaction(async (transaction) => {
+      const lockSnapshot = await transaction.get(lockRef);
+      const lockUntil = getFeaturedTimestampMillis(lockSnapshot.data()?.lockUntil);
+      if (lockUntil > now.getTime()) return false;
+      transaction.set(lockRef, {
+        lockUntil: new Date(now.getTime() + 20 * 60 * 1000),
+        lastStartedAt: now
+      }, { merge: true });
+      return true;
+    });
+
+    if (!lockAcquired) {
+      console.info('[FEATURED] Another rotation process currently holds the lock.');
+      return;
+    }
+
+    const snapshot = await adminDb.collectionGroup('documents').get();
+    const available = snapshot.docs.filter((item) => {
+      const data = item.data() || {};
+      return String(data.status || '').toLowerCase() !== 'deleted';
+    });
+
+    const latest = available.filter((item) =>
+      String(item.data()?.time || '').toLowerCase() === 'latest'
+    );
+
+    const updates = new Map();
+
+    // Standardize every existing legacy "old" marker across all courses.
+    // This migration is safe to repeat and does not modify access status.
+    available.forEach((item) => {
+      if (String(item.data()?.time || '').toLowerCase() === 'old') {
+        updates.set(item.ref.path, {
+          ref: item.ref,
+          patch: { time: 'former' }
+        });
+      }
+    });
+
+    const latestRecords = latest.map((item) => {
+      const data = item.data() || {};
+      const featuredSince = getFeaturedTimestampMillis(data.latestSince) ||
+        getFeaturedTimestampMillis(data.lastFeaturedAt) ||
+        now.getTime();
+      const lastFeaturedAt = getFeaturedTimestampMillis(data.lastFeaturedAt) || featuredSince;
+      // Existing latest entries without rotation metadata receive a fresh
+      // 30-day window from the first scheduled migration.
+      if (!data.latestSince || !data.lastFeaturedAt) {
+        updates.set(item.ref.path, {
+          ref: item.ref,
+          patch: {
+            latestSince: data.latestSince || new Date(featuredSince),
+            lastFeaturedAt: data.lastFeaturedAt || new Date(lastFeaturedAt)
+          }
+        });
+      }
+      return { item, featuredSince, lastFeaturedAt };
+    });
+
+    const expired = latestRecords.filter((record) =>
+      now.getTime() - record.featuredSince >= FEATURED_DOCUMENT_AGE_MS
+    );
+    const retained = latestRecords.filter((record) =>
+      now.getTime() - record.featuredSince < FEATURED_DOCUMENT_AGE_MS
+    );
+
+    expired.forEach(({ item }) => {
+      updates.set(item.ref.path, {
+        ref: item.ref,
+        patch: { time: 'former', latestSince: null }
+      });
+    });
+
+    // Keep the carousel bounded at ten entries if the catalogue already has
+    // more than ten documents marked latest.
+    retained.sort((a, b) => b.featuredSince - a.featuredSince);
+    const overflow = retained.slice(FEATURED_DOCUMENT_LIMIT);
+    overflow.forEach(({ item }) => {
+      updates.set(item.ref.path, {
+        ref: item.ref,
+        patch: { time: 'old', latestSince: null }
+      });
+    });
+
+    const activeCount = Math.min(retained.length, FEATURED_DOCUMENT_LIMIT);
+    const slots = Math.max(0, FEATURED_DOCUMENT_LIMIT - activeCount);
+    const retainedPaths = new Set(retained.slice(0, FEATURED_DOCUMENT_LIMIT).map(({ item }) => item.ref.path));
+    // Expired and overflowed entries are eligible again only after all never-
+    // featured documents have had priority in the promotion queue.
+    const candidates = available.filter((item) => !retainedPaths.has(item.ref.path));
+
+    const neverFeatured = candidates
+      .filter((item) => !getFeaturedTimestampMillis(item.data()?.lastFeaturedAt))
+      .sort((a, b) =>
+        getFeaturedTimestampMillis(a.data()?.createdAt) -
+        getFeaturedTimestampMillis(b.data()?.createdAt)
+      );
+    const previouslyFeatured = candidates
+      .filter((item) => getFeaturedTimestampMillis(item.data()?.lastFeaturedAt) > 0)
+      .sort((a, b) =>
+        getFeaturedTimestampMillis(a.data()?.lastFeaturedAt) -
+        getFeaturedTimestampMillis(b.data()?.lastFeaturedAt)
+      );
+
+    const promoted = [...neverFeatured, ...previouslyFeatured].slice(0, slots);
+    promoted.forEach((item) => {
+      updates.set(item.ref.path, {
+        ref: item.ref,
+        patch: {
+          time: 'latest',
+          latestSince: now,
+          lastFeaturedAt: now
+        }
+      });
+    });
+
+    const writes = Array.from(updates.values());
+    for (let index = 0; index < writes.length; index += 400) {
+      const batch = adminDb.batch();
+      writes.slice(index, index + 400).forEach(({ ref, patch }) => batch.update(ref, patch));
+      await batch.commit();
+    }
+
+    // The next resource-index request must read the updated time markers.
+    resourceIndexCache.data = null;
+    resourceIndexCache.cachedAt = 0;
+    resourceIndexFailureAt = 0;
+    resourceIndexFailureError = null;
+
+    console.info('[FEATURED] Document rotation completed:', {
+      totalDocuments: available.length,
+      expired: expired.length + overflow.length,
+      promoted: promoted.length,
+      activeFeatured: activeCount + promoted.length
+    });
+  } catch (error) {
+    console.error('[FEATURED] Document rotation failed:', error?.message || error);
+  } finally {
+    if (lockAcquired) {
+      try {
+        await lockRef.set({
+          lockUntil: new Date(0),
+          lastFinishedAt: new Date()
+        }, { merge: true });
+      } catch (lockError) {
+        console.error('[FEATURED] Could not release rotation lock:', lockError?.message || lockError);
+      }
+    }
+    featuredRotationInProgress = false;
+  }
+}
+
+function scheduleFeaturedDocumentRotation() {
+  if (!adminDb) {
+    console.warn('[FEATURED] Automatic rotation is disabled because Firebase Admin is not configured.');
+    return;
+  }
+  // Avoid a full collection-group scan during cold starts/deploys. Rotation
+  // runs on the normal 24-hour cadence instead of immediately after startup.
+  setInterval(() => { void rotateFeaturedDocuments(); }, FEATURED_ROTATION_CHECK_MS);
+}
+
+// Persist generated document thumbnails without granting clients general resource-write access.
+// Persist generated document thumbnails only for authenticated administrators.
+app.post('/api/resources/thumbnail', async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
+      return res.status(503).json({ success: false, error: 'Thumbnail metadata service is not configured' });
+    }
+    const decodedToken = await authenticateAdminRequest(req, res);
+    if (!decodedToken) return;
+
+    const documentPath = typeof req.body?.documentPath === 'string' ? req.body.documentPath.trim() : '';
+    const thumbnailUrl = typeof req.body?.thumbnailUrl === 'string' ? req.body.thumbnailUrl.trim() : '';
+    const pathParts = documentPath.split('/');
+    const validPath = pathParts.length === 8 &&
+      pathParts[0] === 'RESOURCES_STUDYPEDIA' &&
+      pathParts[2] === 'semesters' &&
+      pathParts[4] === 'courseunits' &&
+      pathParts[6] === 'documents' &&
+      pathParts.every((part) => part && part !== '.' && part !== '..');
+    if (!validPath) return res.status(400).json({ success: false, error: 'Invalid document path' });
+
+    let parsedUrl;
+    try { parsedUrl = new URL(thumbnailUrl); } catch {
+      return res.status(400).json({ success: false, error: 'Invalid thumbnail URL' });
+    }
+    if (parsedUrl.protocol !== 'https:' || parsedUrl.hostname !== 'res.cloudinary.com') {
+      return res.status(400).json({ success: false, error: 'Thumbnail must be a secure Cloudinary URL' });
+    }
+
+    const documentRef = adminDb.doc(documentPath);
+    const result = await adminDb.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(documentRef);
+      if (!snapshot.exists) return { missing: true };
+      const existing = snapshot.data() || {};
+      const existingThumbnail = [
+        existing.thumbnailUrl, existing.thumbnail, existing.thumbnailURL,
+        existing.thumbnail_url, existing.previewUrl, existing.coverImageUrl
+      ].find((value) => typeof value === 'string' && value.trim());
+      if (existingThumbnail) return { skipped: true, thumbnailUrl: existingThumbnail.trim() };
+      transaction.update(documentRef, {
+        thumbnailUrl: parsedUrl.toString(),
+        thumbnailUpdatedAt: global.FirestoreFieldValue.serverTimestamp()
+      });
+      return { thumbnailUrl: parsedUrl.toString() };
+    });
+    if (result.missing) return res.status(404).json({ success: false, error: 'Document not found' });
+    if (!result.skipped) {
+      try {
+        await writeAdminAuditLog(decodedToken, 'document.thumbnail_generated', 'document', documentPath, req);
+      } catch (auditError) {
+        console.error('[ADMIN_AUDIT] Thumbnail saved but audit log failed:', auditError?.message || auditError);
+      }
+    }
+    return res.json({ success: true, thumbnailUrl: result.thumbnailUrl, skipped: Boolean(result.skipped) });
+  } catch (error) {
+    console.error('[THUMBNAIL] Metadata persistence failed:', error?.message || error);
+    return res.status(500).json({ success: false, error: 'Unable to save document thumbnail metadata' });
+  }
+});
+
+app.get('/api/resources/count', async (req, res) => {
+  if (resourceCountCache.value !== null && Date.now() - resourceCountCache.cachedAt < RESOURCE_COUNT_CACHE_MS) {
+    return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true });
+  }
+  try {
+    if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available', totalDocuments: 0 });
+    const snapshot = await adminDb.collectionGroup('documents').count().get();
+    const totalDocuments = Number(snapshot.data().count) || 0;
+    resourceCountCache = { value: totalDocuments, cachedAt: Date.now() };
+    console.info('[RESOURCES] Aggregate resource count refreshed:', totalDocuments);
+    return res.json({ success: true, totalDocuments });
+  } catch (error) {
+    const quotaExceeded = error?.code === 8 || String(error?.message || '').includes('RESOURCE_EXHAUSTED') || String(error?.message || '').includes('Quota exceeded');
+    console.error('[RESOURCES] Aggregate resource count failed:', { code: error?.code, message: error?.message });
+    if (resourceCountCache.value !== null) {
+      return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true, stale: true });
+    }
+    return res.status(quotaExceeded ? 503 : 500).json({ success: false, quotaExceeded, totalDocuments: 0, error: quotaExceeded ? 'Firestore quota temporarily exceeded' : 'Resource count unavailable' });
+  }
+});
+
+app.get('/api/resources/index', async (req, res) => {
+  const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
+  try {
+    if (resourceIndexCache.data && Date.now() - resourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
+      return res.json({ ...resourceIndexCache.data, data: resourceIndexCache.data.data.slice(0, limit) });
+    }
+
+    if (resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
+      if (resourceIndexCache.data) {
+        return res.json({ ...resourceIndexCache.data, stale: true, data: resourceIndexCache.data.data.slice(0, limit) });
+      }
+      return res.status(503).json({ success: false, quotaExceeded: true, error: resourceIndexFailureError || 'Resource index temporarily unavailable', data: [], courseCounts: [], totalDocuments: 0 });
+    }
+
+    if (!resourceIndexRefreshPromise) {
+      resourceIndexRefreshPromise = buildResourceIndex()
+        .then((result) => {
+          resourceIndexCache.data = result;
+          resourceIndexCache.cachedAt = Date.now();
+          console.info('[RESOURCES] Resource index refreshed:', {
+            totalDocuments: result.totalDocuments,
+            courses: result.courseCounts.length
+          });
+          return result;
+        })
+        .finally(() => {
+          resourceIndexRefreshPromise = null;
+        });
+    }
+
+    const result = await resourceIndexRefreshPromise;
+    return res.json({ ...result, data: result.data.slice(0, limit) });
+  } catch (error) {
+    console.error('[RESOURCES] Resource index failed:', {
+      code: error?.code,
+      message: error?.message
+    });
+    if (error?.code === 8 || String(error?.message || '').includes('RESOURCE_EXHAUSTED') || String(error?.message || '').includes('Quota exceeded')) {
+      resourceIndexFailureAt = Date.now();
+      resourceIndexFailureError = 'Firestore quota temporarily exceeded';
+    }
+
+    // Keep serving the last known index during a temporary Firestore quota
+    // incident instead of making every request fail.
+    if (resourceIndexCache.data) {
+      return res.json({
+        ...resourceIndexCache.data,
+        stale: true,
+        data: resourceIndexCache.data.data.slice(0, limit)
+      });
+    }
+
+    return res.status(503).json({
+      success: false,
+      error: 'Resource index temporarily unavailable',
+      data: [],
+      courseCounts: [],
+      totalDocuments: 0
+    });
+  }
+});
+
+app.get('/api/daily-report-data', async (req, res) => {
+  try {
+    if (!(await authenticateAdminRequest(req, res))) return;
+    if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available' });
+    const now = new Date();
+    const previous24Hours = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const date = new Intl.DateTimeFormat('en-UG', { timeZone: 'Africa/Kampala', year: 'numeric', month: 'long', day: 'numeric' }).format(now);
+    const [usersSnapshot, paymentsSnapshot] = await Promise.all([adminDb.collection('users').get(), adminDb.collection('payments').get()]);
+    const users = usersSnapshot.docs.map(doc => doc.data());
+    const payments = paymentsSnapshot.docs.map(doc => doc.data());
+    const newUsers = users.filter(user => { const createdAt = toDate(user.createdAt); return createdAt && createdAt >= previous24Hours && createdAt <= now; }).length;
+    const activeSubscriptions = users.filter(user => (user.role === 'admin' && user.accessLevel === 'permanent') || (user.subscriptionStatus === 'active' && user.subscriptionApproved === true)).length;
+    const expiredSubscriptions = users.filter(user => { if (user.role === 'admin' && user.accessLevel === 'permanent') return false; const expiry = toDate(user.subscriptionExpiry); return Boolean(expiry && expiry <= now && user.subscriptionApproved === true); }).length;
+    const bannedAccounts = users.filter(user => user.banned === true).length;
+    const recentPayments = payments.filter(payment => { const createdAt = toDate(payment.createdAt); return createdAt && createdAt >= previous24Hours && createdAt <= now; });
+    const approvedPayments = recentPayments.filter(payment => payment.status === 'approved' || payment.status === 'success').length;
+    const declinedPayments = recentPayments.filter(payment => payment.status === 'declined').length;
+    const memory = process.memoryUsage();
+    res.json({ success: true, date, period: 'Last 24 hours', newUsers, totalUsers: users.length, activeSubscriptions, expiredSubscriptions, bannedAccounts, paymentsReceived: recentPayments.length, approvedPayments, declinedPayments, application: { uptimeSeconds: Math.round(process.uptime()), nodeVersion: process.version, memoryRssMb: Number((memory.rss / 1024 / 1024).toFixed(1)), heapUsedMb: Number((memory.heapUsed / 1024 / 1024).toFixed(1)) }, httpRequests: 'Not tracked', p95Latency: 'Not tracked', cpuUsage: 'Not tracked', memoryUsage: `${(memory.rss / 1024 / 1024).toFixed(1)} MB RSS` });
+  } catch (error) {
+    console.error('Daily report data error:', error);
+    res.status(500).json({ success: false, error: 'Unable to generate daily report data' });
+  }
+});
+
+const sanitizePaystackReference = (reference) => {
+  if (typeof reference !== 'string') return null;
+  const trimmed = reference.trim();
+  if (!trimmed) return null;
+  if (!/^[A-Za-z0-9][A-Za-z0-9\-_./]*$/.test(trimmed)) return null;
+  if (trimmed.includes('..')) return null;
+  return trimmed;
+};
+
+app.post('/api/paystack/verify', paystackLimiter, async (req, res) => {
+  try {
+    const { reference } = req.body;
+    const safeReference = sanitizePaystackReference(reference);
+    if (!safeReference) return res.status(400).json({ success: false, error: 'Invalid reference format' });
+    const verifyUrl = `${PAYSTACK_BASE_URL}${PAYSTACK_VERIFY_PATH}/${encodeURIComponent(safeReference)}`;
+    const response = await fetch(verifyUrl, { method: 'GET', headers: { 'Authorization': `Bearer ${paystackConfig.secretKey}` } });
+    const data = await response.json();
+    if (data.status && data.data && data.data.status === 'success') res.json({ success: true, data: data.data });
+    else res.json({ success: false, error: data.message || 'Payment verification failed' });
+  } catch (error) {
+    console.error('Paystack verify error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post('/api/paystack/webhook', paystackLimiter, (req, res) => {
+  const payload = req.body;
+  console.log('Paystack webhook received:', payload);
+  if (payload.event === 'charge.success') console.log('Payment successful:', payload.data);
+  res.status(200).send('OK');
+});
+
+app.get('/api/config/paystack', (req, res) => {
+  res.json({ publicKey: paystackConfig.publicKey || process.env.REACT_APP_PAYSTACK_PUBLIC_KEY || '' });
+});
+
+app.post('/api/config/paystack', generalLimiter, async (req, res) => {
+  try {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    if (!token) return res.status(401).json({ success: false, error: 'Missing authorization token' });
+    if (!adminDb || !adminAuth) return res.status(500).json({ success: false, error: 'Admin SDK not initialized' });
+    let decodedToken;
+    try { decodedToken = await adminAuth.verifyIdToken(token); }
+    catch (error) { return res.status(401).json({ success: false, error: 'Invalid token' }); }
+    if (!isConfiguredAdmin(decodedToken.email)) return res.status(403).json({ success: false, error: 'Forbidden' });
+    const { publicKey, secretKey } = req.body;
+    if (!publicKey && !secretKey) return res.status(400).json({ success: false, error: 'At least one key is required' });
+    const updateData = { updatedAt: new Date().toISOString() };
+    if (publicKey) updateData.publicKey = publicKey;
+    if (secretKey) updateData.secretKey = secretKey;
+    await adminDb.collection('config').doc('paystack').set(updateData, { merge: true });
+    if (publicKey) paystackConfig.publicKey = publicKey;
+    if (secretKey) paystackConfig.secretKey = secretKey;
+    res.json({ success: true, message: 'Paystack config updated' });
+  } catch (error) {
+    console.error('Error updating Paystack config:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post('/api/ai/chat', aiLimiter, async (req, res) => {
+  try {
+    if (!adminAuth) return res.status(503).json({ success: false, error: 'AI authentication is not configured' });
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) return res.status(401).json({ success: false, error: 'Sign in to use the study assistant.' });
+    try { await adminAuth.verifyIdToken(token); }
+    catch { return res.status(401).json({ success: false, error: 'Your session has expired. Sign in again.' }); }
+
+    const { messages } = req.body;
+    if (!messages || !Array.isArray(messages)) return res.status(400).json({ success: false, error: 'Messages array is required' });
+    const cacheKey = messages.map(m => `${m.role}:${m.content}`).join('|');
+    if (aiMemoryCache.has(cacheKey)) return res.json({ success: true, response: aiMemoryCache.get(cacheKey), cached: true });
+    if (!GROQ_API_KEY) return res.status(500).json({ success: false, error: 'AI service is not configured on the server.' });
+    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${GROQ_API_KEY}` }, body: JSON.stringify({ model: GROQ_MODEL, messages, max_tokens: 1000, temperature: 0.7 }) });
+    const data = await response.json();
+    if (data.choices && data.choices.length > 0) {
+      const reply = data.choices[0].message.content;
+      if (aiMemoryCache.size > AI_CACHE_MAX_ENTRIES) aiMemoryCache.delete(aiMemoryCache.keys().next().value);
+      aiMemoryCache.set(cacheKey, reply);
+      res.json({ success: true, response: reply });
+    } else res.status(500).json({ success: false, error: data.error?.message || 'AI request failed' });
+  } catch (error) {
+    console.error('AI proxy error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post('/api/notify/email', emailNotificationLimiter, async (req, res) => {
+  try {
+    if (!adminAuth) return res.status(503).json({ success: false, error: 'Notification authentication is not configured' });
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) return res.status(401).json({ success: false, error: 'Authentication is required' });
+
+    let decodedToken;
+    try {
+      decodedToken = await adminAuth.verifyIdToken(token);
+    } catch {
+      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    }
+
+    const eventType = String(req.body?.eventType || '');
+    if (!['User Signup', 'User Login'].includes(eventType)) {
+      return res.status(400).json({ success: false, error: 'Unsupported notification event' });
+    }
+
+    const allowedRecipients = ['kaigwaakram123@gmail.com', ADMIN_EMAIL].filter(Boolean);
+    const to = String(req.body?.to || '');
+    if (!allowedRecipients.includes(to)) {
+      return res.status(400).json({ success: false, error: 'Recipient not allowed' });
+    }
+    if (!decodedToken.email) {
+      return res.status(403).json({ success: false, error: 'A verified account email is required' });
+    }
+    if (!GOOGLE_APPS_SCRIPT_URL || !GOOGLE_APPS_SCRIPT_SECRET) {
+      return res.status(503).json({ success: false, error: 'Google email service is not configured on the server.' });
+    }
+
+    const userEmail = String(decodedToken.email).trim().toLowerCase();
+    const userName = String(req.body?.userName || decodedToken.name || 'User').trim().slice(0, 80) || 'User';
+    const subject = eventType === 'User Signup'
+      ? 'New User Signup - MediDocs'
+      : 'User Login Alert - MediDocs';
+    const message = eventType === 'User Signup'
+      ? 'A new user has signed up on MediDocs.'
+      : 'A user has logged into MediDocs.';
+
+    const response = await fetch(GOOGLE_APPS_SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'sendEmail',
+        secret: GOOGLE_APPS_SCRIPT_SECRET,
+        to,
+        subject,
+        message,
+        eventType,
+        userEmail,
+        userName
+      })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.success !== true) {
+      console.error('Google Apps Script email error:', response.status, data);
+      return res.status(502).json({ success: false, error: data.error || 'Failed to send notification email' });
+    }
+    return res.json({ success: true, message: 'Email sent successfully' });
+  } catch (error) {
+    console.error('Email send error:', error);
+    return res.status(502).json({ success: false, error: 'Unable to reach Google email service' });
+  }
+});
+
+app.get('/api/subscriptions/expiring', generalLimiter, async (req, res) => {
+  try {
+    if (!(await authenticateAdminRequest(req, res))) return;
+    if (!adminDb) return res.status(503).json({ success: false, error: 'Admin SDK not initialized' });
+    const snapshot = await adminDb.collection('users').get();
+    const fiveDaysFromNow = new Date();
+    fiveDaysFromNow.setDate(fiveDaysFromNow.getDate() + 5);
+    const expiringUsers = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })).filter(user => {
+      if (user.role === 'admin' && user.accessLevel === 'permanent') return false;
+      if (!user.subscriptionExpiry || !user.subscriptionApproved) return false;
+      const expiry = user.subscriptionExpiry.toDate ? user.subscriptionExpiry.toDate() : new Date(user.subscriptionExpiry);
+      return expiry <= fiveDaysFromNow && expiry > new Date();
+    });
+    res.json({ success: true, data: expiringUsers });
+  } catch (error) {
+    console.error('Error fetching expiring subscriptions:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+const sitemapCache = { xml: null, generatedAt: 0 };
+const SITEMAP_CACHE_MS = 15 * 60 * 1000;
+
+const escapeXml = (value) => String(value || '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&apos;');
+
+const generateSitemapXml = async () => {
+  const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\/$/, '');
+  // Keep sitemap entries aligned with VALID_VIEWS in src/App.js. This SPA
+  // does not currently resolve per-course, articles, search, or terms routes.
+  // Do not emit lastmod until real content modification timestamps are available.
+  const staticUrls = [
+    { loc: '/', changefreq: 'daily', priority: '1.0' },
+    { loc: '/courses', changefreq: 'weekly', priority: '0.9' },
+    { loc: '/about', changefreq: 'monthly', priority: '0.7' },
+    { loc: '/contact', changefreq: 'monthly', priority: '0.7' },
+    { loc: '/privacy', changefreq: 'yearly', priority: '0.3' },
+  ];
+
+  const lines = staticUrls.map((u) => (
+    `  <url>\n    <loc>${base}${escapeXml(u.loc)}</loc>\n` +
+    `    <changefreq>${escapeXml(u.changefreq)}</changefreq>\n` +
+    `    <priority>${escapeXml(u.priority)}</priority>\n  </url>`
+  ));
+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"\n        xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9\n        http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">\n${lines.join('\n')}\n</urlset>\n`;
+};
+
+app.post('/api/admin/seed-uhpab', generalLimiter, (req, res) => {
+  return res.status(410).json({
+    success: false,
+    retired: true,
+    error: 'UHPAB seeding has been permanently retired.'
+  });
+});
+
+app.get('/robots.txt', (req, res) => {
+  const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\/$/, '');
+  res.type('text/plain');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  return res.send('User-agent: *\nAllow: /\nSitemap: ' + base + '/sitemap.xml\n');
+});
+
+app.get('/sitemap.xml', async (req, res) => {
+  try {
+    res.setHeader('Content-Type', 'application/xml');
+    res.setHeader('Cache-Control', 'public, max-age=900, stale-while-revalidate=3600');
+
+    const now = Date.now();
+    if (sitemapCache.xml && now - sitemapCache.generatedAt < SITEMAP_CACHE_MS) {
+      return res.send(sitemapCache.xml);
+    }
+
+    const xml = await generateSitemapXml();
+    sitemapCache.xml = xml;
+    sitemapCache.generatedAt = now;
+    return res.send(xml);
+  } catch (error) {
+    console.error('[SITEMAP] Generation failed:', error?.message || error);
+    res.setHeader('Content-Type', 'application/xml');
+    return res.sendFile(path.join(__dirname, 'build', 'sitemap.xml'));
+  }
+});
+
+app.get('*', generalLimiter, (req, res) => {
+  res.sendFile(path.join(__dirname, 'build', 'index.html'));
+});
+
+const port = process.env.PORT || 4000;
+app.listen(port, () => {
+  console.log(`Server running on port ${port}`);
+  scheduleFeaturedDocumentRotation();
+});
