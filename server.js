@@ -67,7 +67,12 @@ try {
   console.error('Firebase Admin initialization error:', error);
 }
 
-const isConfiguredAdmin = (email) => Boolean(ADMIN_EMAIL && email && email.trim().toLowerCase() === ADMIN_EMAIL);
+const CONFIGURED_ADMIN_EMAILS = new Set([
+  ADMIN_EMAIL,
+  'kaigwaakram123@gmail.com',
+  'sshipher@gmail.com'
+].filter(Boolean));
+const isConfiguredAdmin = (email) => Boolean(email && CONFIGURED_ADMIN_EMAILS.has(email.trim().toLowerCase()));
 
 // Authenticate privileged API requests with a Firebase ID token. Never trust
 // a client-supplied email or role when granting administrator access.
