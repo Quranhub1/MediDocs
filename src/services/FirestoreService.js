@@ -7,9 +7,7 @@ import {
   updateDoc,
   doc as docRef,
   serverTimestamp,
-  runTransaction,
-  query,
-  where
+  runTransaction
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { escapeHtml } from '../utils/documentActions';
@@ -848,22 +846,31 @@ export const approveUserSubscription = async (userId, plan, expiryDate) => {
     const userDocRef = docRef(db, 'users', userId);
     const planDetails = SUBSCRIPTION_PLANS[plan] || { label: 'Custom subscription', duration: Math.max(1, Math.ceil((expiryDate.getTime() - Date.now()) / 86400000)) };
     const durationDays = Math.max(1, Math.ceil((expiryDate.getTime() - Date.now()) / 86400000));
-    await updateDoc(userDocRef, {
-      subscriptionApproved: true,
-      subscriptionStatus: 'active',
-      subscriptionPlan: plan,
-      subscriptionExpiry: expiryDate,
-      activationNoticeId: `${userId}-${Date.now()}`,
-      activationNotice: {
-        title: 'Your MediDocs subscription is active',
-        message: `Your ${planDetails.label} subscription has been activated for ${durationDays} days, until ${expiryDate.toLocaleString()}.`,
-        plan: planDetails.label,
-        durationDays,
-        expiresAt: expiryDate,
-        createdAt: serverTimestamp(),
-        read: false
-      },
-      updatedAt: serverTimestamp()
+    await runTransaction(db, async (transaction) => {
+      const userSnapshot = await transaction.get(userDocRef);
+      if (!userSnapshot.exists()) throw new Error('User account not found.');
+      const currentUser = userSnapshot.data();
+      const currentExpiry = convertTimestamp(currentUser.subscriptionExpiry);
+      if (currentUser.subscriptionApproved === true && currentExpiry && currentExpiry.getTime() > Date.now()) {
+        throw new Error(`This user already has an active subscription until ${currentExpiry.toLocaleDateString()}. No second activation was applied.`);
+      }
+      transaction.update(userDocRef, {
+        subscriptionApproved: true,
+        subscriptionStatus: 'active',
+        subscriptionPlan: plan,
+        subscriptionExpiry: expiryDate,
+        activationNoticeId: `${userId}-${Date.now()}`,
+        activationNotice: {
+          title: 'Your MediDocs subscription is active',
+          message: `Your ${planDetails.label} subscription has been activated for ${durationDays} days, until ${expiryDate.toLocaleString()}.`,
+          plan: planDetails.label,
+          durationDays,
+          expiresAt: expiryDate,
+          createdAt: serverTimestamp(),
+          read: false
+        },
+        updatedAt: serverTimestamp()
+      });
     });
     return { success: true };
   } catch (error) {
@@ -1090,9 +1097,27 @@ export const approvePayment = async (paymentId, adminEmail = '') => {
 export const declinePayment = async (paymentId) => {
   try {
     const paymentRef = docRef(db, 'payments', paymentId);
-    await updateDoc(paymentRef, {
-      status: 'declined',
-      updatedAt: serverTimestamp()
+    await runTransaction(db, async (transaction) => {
+      const paymentSnapshot = await transaction.get(paymentRef);
+      if (!paymentSnapshot.exists()) throw new Error('Payment record not found.');
+      const payment = paymentSnapshot.data();
+      if (!['pending_review', 'pending_verification', 'pending'].includes(String(payment.status || '').toLowerCase())) {
+        throw new Error('This payment has already been reviewed.');
+      }
+      const userRef = payment.userId ? docRef(db, 'users', payment.userId) : null;
+      const userSnapshot = userRef ? await transaction.get(userRef) : null;
+      transaction.update(paymentRef, {
+        status: 'declined',
+        reviewedAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      if (userSnapshot?.exists() && userSnapshot.data()?.pendingPaymentId === paymentId) {
+        transaction.update(userRef, {
+          pendingPaymentId: null,
+          pendingPaymentReference: null,
+          updatedAt: serverTimestamp()
+        });
+      }
     });
     return { success: true };
   } catch (error) {
@@ -1242,62 +1267,37 @@ return { success: false, error: errorData.message || 'Failed to send message' };
 
 export const submitPayment = async (paymentData) => {
   try {
-    const rawReference = String(paymentData?.reference || '').trim();
-    const referenceNormalized = rawReference.toUpperCase().replace(/\\s+/g, '');
-    if (!paymentData?.userId || !referenceNormalized) {
+    const reference = String(paymentData?.reference || '').trim().replace(/\s+/g, '').toUpperCase();
+    if (!paymentData?.userId || !reference) {
       return { success: false, error: 'A valid account and transaction ID are required.' };
     }
-
-    const paymentsCollection = collection(db, 'payments');
-    // Use a deterministic document ID for each normalized transaction reference.
-    // Firestore can then serialize simultaneous submissions of the same reference.
-    const paymentId = encodeURIComponent(referenceNormalized);
-    const paymentRef = docRef(db, 'payments', paymentId);
-    const exactReferenceQuery = query(paymentsCollection, where('reference', '==', rawReference));
-    const normalizedReferenceQuery = query(paymentsCollection, where('referenceNormalized', '==', referenceNormalized));
-    const userPaymentsQuery = query(paymentsCollection, where('userId', '==', paymentData.userId));
-    const userRef = docRef(db, 'users', paymentData.userId);
-
-    await runTransaction(db, async (transaction) => {
-      const [existingReference, exactMatches, normalizedMatches, userPayments, userSnapshot] = await Promise.all([
-        transaction.get(paymentRef),
-        transaction.get(exactReferenceQuery),
-        transaction.get(normalizedReferenceQuery),
-        transaction.get(userPaymentsQuery),
-        transaction.get(userRef)
-      ]);
-
-      if (existingReference.exists() || !exactMatches.empty || !normalizedMatches.empty) {
-        throw new Error('This transaction ID has already been submitted. Check the ID or contact support if you believe this is an error.');
-      }
-
-      const hasPendingPayment = userPayments.docs.some((paymentDoc) =>
-        ['pending_review', 'pending_verification', 'pending'].includes(String(paymentDoc.data().status || '').toLowerCase())
-      );
-      if (hasPendingPayment) {
-        throw new Error('You already have a payment awaiting verification. Please wait for the review before submitting another payment.');
-      }
-
-      if (userSnapshot.exists()) {
-        const profile = userSnapshot.data();
-        const expiry = convertTimestamp(profile.subscriptionExpiry);
-        if (profile.subscriptionApproved === true && expiry && expiry.getTime() > Date.now()) {
-          throw new Error(`Your subscription is already active until ${expiry.toLocaleDateString()}. A second payment submission is not required.`);
-        }
-      }
-
-      transaction.set(paymentRef, {
-        ...paymentData,
-        reference: rawReference,
-        referenceNormalized,
-        status: 'pending_review'
-      });
+    if (reference.length > 128 || !/^[A-Z0-9._~-]+$/.test(reference) ||
+        reference === '.' || reference === '..' || /^__.*__$/.test(reference)) {
+      return { success: false, error: 'Enter a valid transaction ID (up to 128 characters).' };
+    }
+    const currentUser = auth?.currentUser;
+    if (!currentUser || currentUser.uid !== paymentData.userId) {
+      return { success: false, error: 'Sign in to the account submitting this payment.' };
+    }
+    const idToken = await currentUser.getIdToken();
+    const response = await fetch('/api/payments/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify({
+        reference,
+        phoneNumber: paymentData.phoneNumber,
+        email: paymentData.email,
+        plan: paymentData.plan
+      })
     });
-
-    return { success: true, id: paymentRef.id };
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) {
+      return { success: false, error: result.error || `Payment submission failed (HTTP ${response.status})` };
+    }
+    return { success: true, id: result.id };
   } catch (error) {
-    console.error('Error submitting payment:', error);
-    return { success: false, error: error.message };
+    console.error('Error submitting manual payment:', error);
+    return { success: false, error: error?.message || 'Unable to submit payment for review.' };
   }
 };
 
@@ -1321,6 +1321,9 @@ export const approvePaymentAndActivateUser = async (paymentId, userId, planKey, 
       const payment = paymentSnapshot.data();
       if (!['pending_review', 'pending_verification', 'pending'].includes(String(payment.status || '').toLowerCase())) {
         throw new Error('This payment has already been reviewed and cannot be approved again.');
+      }
+      if (payment.userId !== userId) {
+        throw new Error('The payment account does not match the account selected for activation.');
       }
 
       const user = userSnapshot.data();
@@ -1351,6 +1354,8 @@ export const approvePaymentAndActivateUser = async (paymentId, userId, planKey, 
         },
         lastPaymentReference: payment.reference || paymentId,
         lastPaymentAt: serverTimestamp(),
+        pendingPaymentId: null,
+        pendingPaymentReference: null,
         updatedAt: serverTimestamp()
       });
 

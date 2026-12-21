@@ -321,6 +321,14 @@ const paystackLimiter = rateLimit({
   message: { success: false, error: 'Too many payment verification requests, please try again later.' }
 });
 
+const manualPaymentLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many payment submissions. Please wait before trying again.' }
+});
+
 const emailNotificationLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
@@ -338,6 +346,99 @@ const aiLimiter = rateLimit({
 });
 
 app.use(generalLimiter);
+
+// Submit manual mobile-money payments through the trusted backend.
+app.post('/api/payments/submit', manualPaymentLimiter, async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
+      return res.status(503).json({ success: false, error: 'Payment submission service is not configured' });
+    }
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) return res.status(401).json({ success: false, error: 'Authentication is required' });
+
+    let decodedToken;
+    try { decodedToken = await adminAuth.verifyIdToken(token); } catch {
+      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    }
+
+    const userId = decodedToken.uid;
+    const reference = String(req.body?.reference || '').trim().replace(/\s+/g, '').toUpperCase();
+    if (!reference) return res.status(400).json({ success: false, error: 'A transaction ID is required.' });
+    if (reference.length > 128 || !/^[A-Z0-9._~-]+$/.test(reference) ||
+        reference === '.' || reference === '..' || /^__.*__$/.test(reference)) {
+      return res.status(400).json({ success: false, error: 'Enter a valid transaction ID (up to 128 characters).' });
+    }
+
+    const phoneNumber = String(req.body?.phoneNumber || '').trim();
+    const email = String(req.body?.email || decodedToken.email || '').trim().toLowerCase();
+    const planKey = String(req.body?.plan || 'monthly');
+    const plans = {
+      weekly: { amount: 5000, label: 'Weekly · 7 days' },
+      monthly: { amount: 10000, label: 'Monthly · 30 days' },
+      quarterly: { amount: 25000, label: 'Quarterly · 13 weeks' },
+      semester: { amount: 30000, label: 'Semester · 6 months' },
+      yearly: { amount: 100000, label: 'Annual · 12 months' }
+    };
+    const plan = plans[planKey];
+    if (!phoneNumber || !email) return res.status(400).json({ success: false, error: 'A mobile money number and email address are required.' });
+    if (!plan) return res.status(400).json({ success: false, error: 'Select a valid subscription plan.' });
+
+    const paymentRef = adminDb.collection('payments').doc(reference);
+    const userRef = adminDb.collection('users').doc(userId);
+    const payments = adminDb.collection('payments');
+    await adminDb.runTransaction(async (transaction) => {
+      const [existingReference, normalizedMatches, exactMatches, allPayments, userPayments, userSnapshot] = await Promise.all([
+        transaction.get(paymentRef),
+        transaction.get(payments.where('referenceNormalized', '==', reference)),
+        transaction.get(payments.where('reference', '==', reference)),
+        transaction.get(payments),
+        transaction.get(payments.where('userId', '==', userId)),
+        transaction.get(userRef)
+      ]);
+      const legacyDuplicate = allPayments.docs.some((paymentDoc) => {
+        const data = paymentDoc.data();
+        const existing = String(data.referenceNormalized || data.reference || paymentDoc.id)
+          .trim().replace(/\s+/g, '').toUpperCase();
+        return existing === reference;
+      });
+      if (existingReference.exists || !normalizedMatches.empty || !exactMatches.empty || legacyDuplicate) {
+        throw new Error('This transaction ID has already been submitted. Check the ID or contact support if you believe this is an error.');
+      }
+      if (!userSnapshot.exists) throw new Error('Your account profile could not be found. Please sign in again.');
+      const profile = userSnapshot.data();
+      const pending = userPayments.docs.some((paymentDoc) =>
+        ['pending_review', 'pending_verification', 'pending'].includes(String(paymentDoc.data().status || '').toLowerCase())
+      );
+      if (pending || profile.pendingPaymentId) {
+        throw new Error('You already have a payment awaiting verification. Please wait for the review before submitting another payment.');
+      }
+      const rawExpiry = profile.subscriptionExpiry;
+      const expiry = rawExpiry && typeof rawExpiry.toDate === 'function' ? rawExpiry.toDate() : rawExpiry ? new Date(rawExpiry) : null;
+      if (profile.subscriptionApproved === true && expiry && expiry.getTime() > Date.now()) {
+        throw new Error(`Your subscription is already active until ${expiry.toLocaleDateString()}. A second payment submission is not required.`);
+      }
+      transaction.create(paymentRef, {
+        userId, reference, referenceNormalized: reference, amount: plan.amount,
+        phoneNumber, email, plan: planKey, planLabel: plan.label,
+        status: 'pending_review', createdAt: global.FirestoreFieldValue.serverTimestamp()
+      });
+      transaction.update(userRef, {
+        pendingPaymentId: reference,
+        pendingPaymentReference: reference,
+        updatedAt: global.FirestoreFieldValue.serverTimestamp()
+      });
+    });
+    return res.status(201).json({ success: true, id: reference });
+  } catch (error) {
+    const message = error?.message || 'Unable to submit payment for review.';
+    if (/already been submitted|awaiting verification|already active|profile could not be found/i.test(message)) {
+      return res.status(409).json({ success: false, error: message });
+    }
+    console.error('[PAYMENTS] Manual payment submission failed:', error);
+    return res.status(500).json({ success: false, error: 'Unable to submit payment for review. Please try again.' });
+  }
+});
 
 const icedrivePreviewCache = new Map();
 const ICEDRIVE_PREVIEW_CACHE_MS = 5 * 60 * 1000;

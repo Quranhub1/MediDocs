@@ -46,12 +46,25 @@ service cloud.firestore {
           request.auth.token.email == 'sshipher@gmail.com'
         );
 
-      // Users may edit only non-privileged profile fields.
+      // Users may edit profile fields or mark an administrator-issued activation notice as read.
       allow update: if request.auth != null &&
         request.auth.uid == userId &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'name', 'phone', 'photoURL', 'photoUpdatedAt', 'updatedAt'
-        ]);
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'phone', 'photoURL', 'photoUpdatedAt', 'updatedAt'
+          ]) ||
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'activationNotice', 'activationNoticeReadAt'
+            ]) &&
+            resource.data.activationNotice is map &&
+            request.resource.data.activationNotice is map &&
+            request.resource.data.activationNotice.diff(resource.data.activationNotice).affectedKeys().hasOnly(['read']) &&
+            request.resource.data.activationNotice.read == true &&
+            request.resource.data.activationNoticeId == resource.data.activationNoticeId &&
+            request.resource.data.activationNoticeReadAt is timestamp
+          )
+        );
 
       allow write: if request.auth != null &&
         (
@@ -164,13 +177,8 @@ service cloud.firestore {
           request.auth.token.email == 'sshipher@gmail.com'
         );
 
-      // Manual payment records must belong to the authenticated account.
-      allow create: if request.auth != null &&
-        request.resource.data.userId == request.auth.uid &&
-        request.resource.data.status == 'pending_review' &&
-        request.resource.data.reference is string &&
-        request.resource.data.reference.size() > 0 &&
-        !exists(/databases/$(database)/documents/payments/$(paymentId));
+      // Payment creation is restricted to the authenticated backend submission API.
+      allow create: if false;
 
       allow update, delete: if request.auth != null &&
         (
