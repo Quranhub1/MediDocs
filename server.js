@@ -1719,7 +1719,7 @@ app.get('/robots.txt', (req, res) => {
   const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\/$/, '');
   res.type('text/plain');
   res.setHeader('Cache-Control', 'public, max-age=3600');
-  return res.send(\`User-agent: *\nAllow: /\nSitemap: \${base}/sitemap.xml\n\`);
+  return res.send('User-agent: *\nAllow: /\nSitemap: ' + base + '/sitemap.xml\n');
 });
 
 app.get('/sitemap.xml', async (req, res) => {
