@@ -155,13 +155,13 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
           )}
         </div>
 
-        <div className="relative" onMouseEnter={() => setIsPaused(true)} onMouseLeave={() => setIsPaused(false)}>
+        <div className="relative" onMouseEnter={() => setIsPaused(true)} onMouseLeave={() => setIsPaused(false)} onFocus={() => setIsPaused(true)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setIsPaused(false); }}>
           <div className="overflow-hidden rounded-2xl">
             <div className="flex transition-transform duration-700 ease-in-out" style={{ transform: `translateX(-${currentIndex * 100}%)` }}>
               {displayDocuments.map((doc, index) => {
                 const viewed = hasViewed(doc.id);
                 return (
-                  <div key={doc.id || index} className="w-full shrink-0">
+                  <div key={doc.id || index} className="w-full shrink-0" aria-hidden={index !== currentIndex}>
                     <div className="bg-white rounded-2xl shadow-lg hover:shadow-2xl transition-all duration-500 border border-gray-100 overflow-hidden mx-auto max-w-3xl">
                       <div className="relative h-48 bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50 overflow-hidden">
                         {getThumbnailUrl(doc) ? (
@@ -187,13 +187,13 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
                           <span className="px-2 py-1 bg-teal-50 text-teal-700 text-xs rounded-lg">{doc.semesterId?.toUpperCase()}</span>
                         </div>
                         <div className="flex flex-col gap-3">
-                          <button onClick={() => handleReadOnline(doc)} onPointerDown={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()} data-disabled={!getDocumentUrl(doc)} aria-disabled={!getDocumentUrl(doc)} className="group relative isolate flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 px-4 py-3.5 text-base font-bold text-white shadow-lg shadow-emerald-900/15 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-emerald-900/25 active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 data-[disabled='true']:pointer-events-none data-[disabled='true']:opacity-45 data-[disabled='true']:shadow-none">
+                          <button type="button" tabIndex={index === currentIndex ? 0 : -1} disabled={!getDocumentUrl(doc)} onClick={() => handleReadOnline(doc)} onPointerDown={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()} data-disabled={!getDocumentUrl(doc)} aria-disabled={!getDocumentUrl(doc)} className="group relative isolate flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 px-4 py-3.5 text-base font-bold text-white shadow-lg shadow-emerald-900/15 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-emerald-900/25 active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 data-[disabled='true']:pointer-events-none data-[disabled='true']:opacity-45 data-[disabled='true']:shadow-none">
                             <span className="absolute inset-0 -z-10 translate-x-[-120%] skew-x-[-18deg] bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 group-hover:translate-x-[120%]" aria-hidden="true" />
                             <BookOpen className="h-5 w-5 transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110" aria-hidden="true" />
                             <span>Read Online</span>
                             <ArrowUpRight className="h-4 w-4 opacity-70 transition-all duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" aria-hidden="true" />
                           </button>
-                          <button onClick={() => handleDownload(doc)} onPointerDown={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()} data-disabled={!getDocumentUrl(doc)} aria-disabled={!getDocumentUrl(doc)} className="group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl border border-emerald-200 bg-white px-4 py-3.5 text-base font-bold text-emerald-800 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-400 hover:bg-emerald-50 hover:shadow-lg active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 data-[disabled='true']:pointer-events-none data-[disabled='true']:opacity-45 data-[disabled='true']:shadow-none dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/50">
+                          <button type="button" tabIndex={index === currentIndex ? 0 : -1} disabled={!getDocumentUrl(doc)} onClick={() => handleDownload(doc)} onPointerDown={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()} data-disabled={!getDocumentUrl(doc)} aria-disabled={!getDocumentUrl(doc)} className="group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl border border-emerald-200 bg-white px-4 py-3.5 text-base font-bold text-emerald-800 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-400 hover:bg-emerald-50 hover:shadow-lg active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 data-[disabled='true']:pointer-events-none data-[disabled='true']:opacity-45 data-[disabled='true']:shadow-none dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/50">
                             <Download className="h-5 w-5 transition-transform duration-300 group-hover:translate-y-0.5 group-hover:scale-110" aria-hidden="true" />
                             <span>Download</span>
                           </button>
