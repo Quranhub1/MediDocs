@@ -118,20 +118,21 @@ const [statsLoading, setStatsLoading] = useState(true);
     queryKey: ['course-hierarchy-stats', courses.map((course) => course.id).sort()],
     enabled: courses.length > 0,
     queryFn: async () => {
-      const semesterResults = await Promise.all(courses.map((course) => fetchSemesters(course.id)));
-      const semestersFound = semesterResults.flatMap((result) => result?.success ? result.data : []);
-      const unitResults = await Promise.all(
-        semestersFound.map((semester) => {
-          const course = courses.find((item) => item.id === semester.courseId) || courses.find((item) =>
-            semester.fullPath?.includes(item.id)
-          );
-          return course ? fetchCourseUnits(course.id, semester.id) : Promise.resolve({ success: false, data: [] });
-        })
-      );
-      return {
-        totalSemesters: semestersFound.length,
-        totalCourseUnits: unitResults.reduce((total, result) => total + (result?.success ? result.data.length : 0), 0)
-      };
+      const courseResults = await Promise.all(courses.map(async (course) => {
+        const semesterResult = await fetchSemesters(course.id);
+        if (!semesterResult?.success) return { semesters: 0, units: 0 };
+        const unitResults = await Promise.all(
+          semesterResult.data.map((semester) => fetchCourseUnits(course.id, semester.id))
+        );
+        return {
+          semesters: semesterResult.data.length,
+          units: unitResults.reduce((total, result) => total + (result?.success ? result.data.length : 0), 0)
+        };
+      }));
+      return courseResults.reduce((totals, result) => ({
+        totalSemesters: totals.totalSemesters + result.semesters,
+        totalCourseUnits: totals.totalCourseUnits + result.units
+      }), { totalSemesters: 0, totalCourseUnits: 0 });
     },
     staleTime: 5 * 60 * 1000
   });
