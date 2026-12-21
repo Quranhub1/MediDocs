@@ -1,4 +1,5 @@
 // Shared helpers for "Read Online" and "Download" actions on documents.
+import { auth } from '../firebase';
 
 export const getDocumentUrl = (doc) => {
   if (!doc || typeof doc !== 'object') return null;
@@ -104,13 +105,11 @@ export const getDocumentFileName = (doc) => {
 
 export const getDocumentContentUrl = (doc, options = {}) => {
   const url = getDocumentUrl(doc);
-  if (!url || !isCloudDocumentUrl(url)) return null;
+  const documentPath = typeof doc?.fullPath === 'string' ? doc.fullPath.trim() : '';
+  if (!url || !isCloudDocumentUrl(url) || !documentPath) return null;
 
   const params = new URLSearchParams();
-  params.set('url', url);
-
-  const fileName = getDocumentFileName(doc);
-  if (fileName && fileName !== 'document') params.set('filename', fileName);
+  params.set('documentPath', documentPath);
   if (options.download) params.set('download', '1');
 
   return '/api/document/content?' + params.toString();
@@ -157,15 +156,39 @@ export const downloadDocument = async (doc) => {
   const fileName = getDocumentFileName(normalizedDoc);
   const cloudDownloadUrl = getDocumentContentUrl(normalizedDoc, { download: true });
 
-  if (cloudDownloadUrl) {
-    const link = document.createElement('a');
-    link.href = cloudDownloadUrl;
-    link.download = fileName;
-    link.rel = 'noopener';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    return;
+  if (isCloudDocumentUrl(url)) {
+    if (!cloudDownloadUrl || !auth?.currentUser || auth.currentUser.isAnonymous) {
+      window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
+        detail: { action: 'download', message: 'Sign in with a registered MediDocs account to download this document.' }
+      }));
+      return;
+    }
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const response = await fetch(cloudDownloadUrl, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || `Download request failed: ${response.status}`);
+      }
+      const blob = await response.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = blobUrl;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
+      return;
+    } catch (error) {
+      console.error('[DocumentActions] authenticated cloud download failed:', error);
+      window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
+        detail: { action: 'download', message: error?.message || 'Unable to download this document.' }
+      }));
+      return;
+    }
   }
 
   try {

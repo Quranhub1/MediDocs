@@ -986,7 +986,7 @@ const streamWebResponseToExpress = async (response, res, options = {}) => {
     (download ? 'attachment' : 'inline') +
       '; filename="' + finalFilename.replace(/"/g, '\\"') + '"'
   );
-  res.setHeader('Cache-Control', 'private, max-age=300');
+  res.setHeader('Cache-Control', 'private, no-store');
 
   if (!response.body) return res.end();
   Readable.fromWeb(response.body).pipe(res);
@@ -1058,25 +1058,152 @@ const streamMegaDocument = async (sourceUrl, res, options = {}) => {
     (download ? 'attachment' : 'inline') +
       '; filename="' + finalFilename.replace(/"/g, '\\"') + '"'
   );
-  res.setHeader('Cache-Control', 'private, max-age=300');
+  res.setHeader('Cache-Control', 'private, no-store');
 
   stream.pipe(res);
 };
 
 app.get('/api/document/content', async (req, res) => {
-  const sourceUrl = String(req.query.url || '').trim();
-  const filenameHint = getSafeFilename(req.query.filename || '', 'document');
-  const download = String(req.query.download || '') === '1';
-  const provider = getCloudProvider(sourceUrl);
-
-  if (!sourceUrl || !provider) {
-    return res.status(400).json({
-      success: false,
-      error: 'Only supported public cloud-drive document links can be opened here.'
-    });
+  if (!adminAuth || !adminDb) {
+    return res.status(503).json({ success: false, error: 'Document access service is not configured' });
   }
 
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) return res.status(401).json({ success: false, error: 'Sign in to open this document.' });
+
+  let decodedToken;
   try {
+    decodedToken = await adminAuth.verifyIdToken(token);
+  } catch {
+    return res.status(401).json({ success: false, error: 'Your session has expired. Sign in again.' });
+  }
+
+  if (decodedToken.firebase?.sign_in_provider === 'anonymous') {
+    return res.status(403).json({ success: false, error: 'A registered account is required to open documents.' });
+  }
+
+  const documentPath = String(req.query.documentPath || '').trim();
+  const pathParts = documentPath.split('/');
+  const validDocumentPath =
+    pathParts.length === 8 &&
+    pathParts[0] === 'RESOURCES_STUDYPEDIA' &&
+    pathParts[2] === 'semesters' &&
+    pathParts[4] === 'courseunits' &&
+    pathParts[6] === 'documents' &&
+    pathParts.every((part) => part && part !== '.' && part !== '..');
+
+  if (!validDocumentPath) {
+    return res.status(400).json({ success: false, error: 'A valid MediDocs document reference is required.' });
+  }
+
+  const isAdmin = isConfiguredAdmin(decodedToken.email || '');
+  try {
+    const documentRef = adminDb.doc(documentPath);
+    const userRef = adminDb.collection('users').doc(decodedToken.uid);
+    const accessId = require('crypto').createHash('sha256').update(documentPath).digest('hex');
+    const accessRef = userRef.collection('freeDocumentViews').doc(accessId);
+
+    const accessResult = await adminDb.runTransaction(async (transaction) => {
+      const [documentSnapshot, userSnapshot, accessSnapshot] = await Promise.all([
+        transaction.get(documentRef),
+        isAdmin ? Promise.resolve(null) : transaction.get(userRef),
+        isAdmin ? Promise.resolve(null) : transaction.get(accessRef)
+      ]);
+
+      if (!documentSnapshot.exists) return { errorStatus: 404, error: 'This document is no longer available.' };
+      const documentData = documentSnapshot.data() || {};
+      if (String(documentData.status || '').toLowerCase() === 'deleted') {
+        return { errorStatus: 404, error: 'This document is no longer available.' };
+      }
+      if (isAdmin) return { documentData };
+
+      if (!userSnapshot?.exists) {
+        return { errorStatus: 403, error: 'Your MediDocs account profile could not be verified.' };
+      }
+      const profile = userSnapshot.data() || {};
+      if (profile.banned === true) {
+        return { errorStatus: 403, error: 'This account is not permitted to access documents.' };
+      }
+
+      const expiry = toDate(profile.subscriptionExpiry);
+      const hasActiveSubscription =
+        profile.subscriptionApproved === true &&
+        profile.subscriptionStatus === 'active' &&
+        (!profile.subscriptionExpiry || (expiry && expiry.getTime() > Date.now()));
+      const isPremiumDocument = String(documentData.status || 'free').toLowerCase() === 'premium';
+
+      if (isPremiumDocument && !hasActiveSubscription) {
+        return { errorStatus: 403, error: 'An active subscription is required for this premium document.' };
+      }
+
+      // Enforce the same three-distinct-document free allowance on the server.
+      // The transaction makes concurrent requests for different documents safe.
+      if (!hasActiveSubscription && !accessSnapshot.exists) {
+        const freeDocumentViewCount = Math.max(0, Number(profile.freeDocumentViewCount) || 0);
+        if (freeDocumentViewCount >= 3) {
+          return { errorStatus: 429, error: 'Your three free document views have been used. An active subscription is required to continue.' };
+        }
+        const timestamp = global.FirestoreFieldValue.serverTimestamp();
+        transaction.create(accessRef, {
+          documentPath,
+          viewedAt: timestamp
+        });
+        transaction.update(userRef, {
+          freeDocumentViewCount: freeDocumentViewCount + 1,
+          freeDocumentLastViewedAt: timestamp
+        });
+      }
+
+      return { documentData };
+    });
+
+    if (accessResult.errorStatus) {
+      return res.status(accessResult.errorStatus).json({
+        success: false,
+        error: accessResult.error,
+        limitReached: accessResult.errorStatus === 429
+      });
+    }
+
+    const documentData = accessResult.documentData;
+    const sourceCandidates = [
+      documentData.fileUrl, documentData.fileURL, documentData.file_url,
+      documentData.downloadUrl, documentData.downloadURL, documentData.download_url,
+      documentData.downloadLink, documentData.download_link,
+      documentData.documentUrl, documentData.documentURL, documentData.document_url,
+      documentData.documentLink, documentData.document_link,
+      documentData.sourceUrl, documentData.sourceURL, documentData.source_url,
+      documentData.storageUrl, documentData.storageURL, documentData.storage_url,
+      documentData.icedriveUrl, documentData.cloudinaryUrl,
+      documentData.url, documentData.link,
+      documentData.file && typeof documentData.file === 'object' ? documentData.file.url : null,
+      documentData.file && typeof documentData.file === 'object' ? documentData.file.downloadUrl : null,
+      typeof documentData.file === 'string' ? documentData.file : null,
+      documentData.filePath, documentData.filepath
+    ];
+    const sourceUrl = sourceCandidates.find((candidate) => {
+      if (typeof candidate !== 'string' || !candidate.trim()) return false;
+      try {
+        const parsed = new URL(candidate.trim());
+        return parsed.protocol === 'https:';
+      } catch {
+        return false;
+      }
+    })?.trim() || '';
+    const provider = getCloudProvider(sourceUrl);
+
+    if (!sourceUrl || !provider) {
+      return res.status(400).json({ success: false, error: 'This document does not have a supported secure cloud-file link.' });
+    }
+
+    const filenameHint = getSafeFilename(
+      documentData.fileName || documentData.filename || documentData.name || documentData.title || '',
+      'document'
+    );
+    const download = String(req.query.download || '') === '1';
+
+    res.setHeader('Cache-Control', 'private, no-store');
     const rangeHeader = String(req.headers.range || '');
 
     if (provider === 'icedrive') {
@@ -1094,14 +1221,11 @@ app.get('/api/document/content', async (req, res) => {
         redirect: 'follow'
       });
 
-      if (!response.ok) {
-        throw new Error('Icedrive file returned HTTP ' + response.status);
-      }
-
+      if (!response.ok) throw new Error('Icedrive file returned HTTP ' + response.status);
       return await streamWebResponseToExpress(response, res, {
-        filename: filenameHint !== 'document' ? filenameHint : resolved.fileName,
+        filename: filenameHint,
         download,
-        fallbackMime: mimeTypeFromFilename(resolved.fileName || filenameHint)
+        fallbackMime: mimeTypeFromFilename(filenameHint)
       });
     }
 
@@ -1116,7 +1240,6 @@ app.get('/api/document/content', async (req, res) => {
     if (provider === 'google-drive') {
       const response = await fetchGoogleDriveDocument(sourceUrl, rangeHeader);
       const upstreamFilename = getFilenameFromDisposition(response.headers.get('content-disposition'));
-
       return await streamWebResponseToExpress(response, res, {
         filename: filenameHint !== 'document' ? filenameHint : upstreamFilename,
         download,
@@ -1125,8 +1248,7 @@ app.get('/api/document/content', async (req, res) => {
     }
 
     if (provider === 'dropbox') {
-      const targetUrl = buildDropboxSourceUrl(sourceUrl);
-      const response = await fetch(targetUrl, {
+      const response = await fetch(buildDropboxSourceUrl(sourceUrl), {
         headers: {
           'User-Agent': 'MediDocs/1.0 full-document-proxy',
           'Accept': '*/*',
@@ -1134,14 +1256,10 @@ app.get('/api/document/content', async (req, res) => {
         },
         redirect: 'follow'
       });
-
       if (!response.ok) throw new Error('Dropbox returned HTTP ' + response.status);
-
-      const contentType = String(response.headers.get('content-type') || '').toLowerCase();
-      if (contentType.includes('text/html')) {
+      if (String(response.headers.get('content-type') || '').toLowerCase().includes('text/html')) {
         throw new Error('Dropbox returned its share page instead of the file. Use a public share that permits downloading.');
       }
-
       return await streamWebResponseToExpress(response, res, {
         filename: filenameHint,
         download,
@@ -1150,8 +1268,7 @@ app.get('/api/document/content', async (req, res) => {
     }
 
     if (provider === 'onedrive') {
-      const targetUrl = buildOneDriveSourceUrl(sourceUrl);
-      const response = await fetch(targetUrl, {
+      const response = await fetch(buildOneDriveSourceUrl(sourceUrl), {
         headers: {
           'User-Agent': 'MediDocs/1.0 full-document-proxy',
           'Accept': '*/*',
@@ -1159,14 +1276,10 @@ app.get('/api/document/content', async (req, res) => {
         },
         redirect: 'follow'
       });
-
       if (!response.ok) throw new Error('OneDrive returned HTTP ' + response.status);
-
-      const contentType = String(response.headers.get('content-type') || '').toLowerCase();
-      if (contentType.includes('text/html')) {
+      if (String(response.headers.get('content-type') || '').toLowerCase().includes('text/html')) {
         throw new Error('OneDrive returned its share page instead of the file. Use a public share that permits downloading.');
       }
-
       return await streamWebResponseToExpress(response, res, {
         filename: filenameHint,
         download,
@@ -1182,34 +1295,26 @@ app.get('/api/document/content', async (req, res) => {
       },
       redirect: 'follow'
     });
-
     if (!response.ok) throw new Error('Cloud file returned HTTP ' + response.status);
-
-    const contentType = String(response.headers.get('content-type') || '').toLowerCase();
-    if (contentType.includes('text/html')) {
-      throw new Error('This cloud URL returned a web page instead of the document file. Store the provider download/share URL for a public file.');
+    if (String(response.headers.get('content-type') || '').toLowerCase().includes('text/html')) {
+      throw new Error('This cloud URL returned a web page instead of the document file.');
     }
-
     return await streamWebResponseToExpress(response, res, {
       filename: filenameHint,
       download,
       fallbackMime: mimeTypeFromFilename(filenameHint)
     });
   } catch (error) {
-    console.error('[DOCUMENT] Full cloud document request failed:', {
-      provider,
-      url: sourceUrl,
+    console.error('[DOCUMENT] Authenticated cloud document request failed:', {
+      documentPath,
       error: error?.message || String(error)
     });
-
     return res.status(502).json({
       success: false,
-      provider,
-      error: error?.message || 'Unable to retrieve the full document from the cloud provider.'
+      error: error?.message || 'Unable to retrieve the document from its cloud provider.'
     });
   }
 });
-
 app.post('/api/debug/cloudinary', (req, res) => {
   const {
     stage,
