@@ -69,6 +69,33 @@ try {
 
 const isConfiguredAdmin = (email) => Boolean(ADMIN_EMAIL && email && email.trim().toLowerCase() === ADMIN_EMAIL);
 
+// Authenticate privileged API requests with a Firebase ID token. Never trust
+// a client-supplied email or role when granting administrator access.
+const authenticateAdminRequest = async (req, res) => {
+  if (!adminAuth) {
+    res.status(503).json({ success: false, error: 'Administrator authentication is not configured' });
+    return null;
+  }
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) {
+    res.status(401).json({ success: false, error: 'Missing authorization token' });
+    return null;
+  }
+  let decodedToken;
+  try {
+    decodedToken = await adminAuth.verifyIdToken(token);
+  } catch {
+    res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    return null;
+  }
+  if (!isConfiguredAdmin(decodedToken.email || '')) {
+    res.status(403).json({ success: false, error: 'Administrator access required' });
+    return null;
+  }
+  return decodedToken;
+};
+
 const getAdminProfile = (uid, email, existing = {}) => ({
   uid,
   email: email || existing.email || ADMIN_EMAIL,
@@ -1535,6 +1562,8 @@ app.get('/api/resources/index', async (req, res) => {
 
 app.get('/api/daily-report-data', async (req, res) => {
   try {
+    const admin = await authenticateAdminRequest(req, res);
+    if (!admin) return;
     if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available' });
     const now = new Date();
     const previous24Hours = new Date(now.getTime() - 24 * 60 * 60 * 1000);
@@ -1658,7 +1687,9 @@ app.post('/api/notify/email', generalLimiter, async (req, res) => {
 
 app.get('/api/subscriptions/expiring', generalLimiter, async (req, res) => {
   try {
-    if (!adminDb) return res.status(500).json({ success: false, error: 'Admin SDK not initialized' });
+    const admin = await authenticateAdminRequest(req, res);
+    if (!admin) return;
+    if (!adminDb) return res.status(503).json({ success: false, error: 'Admin SDK not initialized' });
     const snapshot = await adminDb.collection('users').get();
     const fiveDaysFromNow = new Date();
     fiveDaysFromNow.setDate(fiveDaysFromNow.getDate() + 5);
