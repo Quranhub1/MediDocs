@@ -1562,8 +1562,7 @@ app.get('/api/resources/index', async (req, res) => {
 
 app.get('/api/daily-report-data', async (req, res) => {
   try {
-    const admin = await authenticateAdminRequest(req, res);
-    if (!admin) return;
+    if (!(await authenticateAdminRequest(req, res))) return;
     if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available' });
     const now = new Date();
     const previous24Hours = new Date(now.getTime() - 24 * 60 * 60 * 1000);
