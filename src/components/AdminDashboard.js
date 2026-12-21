@@ -806,7 +806,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
         uploadedFile: Boolean(newDoc.documentFile)
       });
 
-      await addDoc(documentsRef, documentData);
+      const createdDocument = await addDoc(documentsRef, documentData);
+      await recordAdminAuditEvent('document.created', 'document', createdDocument.id, { courseId: newDoc.courseId, semesterId: newDoc.semesterId, unitId: newDoc.unitId, title: documentData.title, status: documentData.status });
 
       alert('Document added successfully!');
       setNewDoc({
@@ -838,6 +839,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     try {
       const docRefUpdate = docRef(db, document.fullPath);
       await updateDoc(docRefUpdate, { time: 'latest' });
+      await recordAdminAuditEvent('document.updated', 'document', document.fullPath, { time: 'latest' });
       setDocuments((items) => items.map((item) => item.fullPath === document.fullPath ? { ...item, time: 'latest' } : item));
       alert('Document marked as latest!');
       loadData();
@@ -851,6 +853,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     try {
       const docRefUpdate = docRef(db, document.fullPath);
       await updateDoc(docRefUpdate, { time: 'normal' });
+      await recordAdminAuditEvent('document.updated', 'document', document.fullPath, { time: 'normal' });
       setDocuments((items) => items.map((item) => item.fullPath === document.fullPath ? { ...item, time: 'normal' } : item));
       alert('Latest status removed!');
       loadData();
@@ -866,6 +869,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     try {
       const docRefDelete = docRef(db, document.fullPath);
       await deleteDoc(docRefDelete);
+      await recordAdminAuditEvent('document.deleted', 'document', document.fullPath, { title: document.title || '' });
       setDocuments((items) => items.filter((item) => item.fullPath !== document.fullPath));
       alert('Document deleted!');
       loadData();
