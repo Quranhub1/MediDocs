@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 
 /**
@@ -7,12 +7,21 @@ import { useWindowVirtualizer } from '@tanstack/react-virtual';
  * Firestore document collections inexpensive to render.
  */
 const VirtualizedDocumentGrid = ({ items, renderItem }) => {
+  const listRef = useRef(null);
+  const [scrollMargin, setScrollMargin] = useState(0);
   const [columns, setColumns] = useState(() => {
     if (typeof window === 'undefined') return 1;
     if (window.innerWidth >= 1280) return 3;
     if (window.innerWidth >= 640) return 2;
     return 1;
   });
+
+  useLayoutEffect(() => {
+    const measureListOffset = () => setScrollMargin(listRef.current?.offsetTop || 0);
+    measureListOffset();
+    window.addEventListener('resize', measureListOffset, { passive: true });
+    return () => window.removeEventListener('resize', measureListOffset);
+  }, []);
 
   useEffect(() => {
     const updateColumns = () => {
@@ -33,7 +42,8 @@ const VirtualizedDocumentGrid = ({ items, renderItem }) => {
   const virtualizer = useWindowVirtualizer({
     count: rows.length,
     estimateSize: () => 440,
-    overscan: 3
+    overscan: 3,
+    scrollMargin
   });
 
   if (items.length <= 18) {
@@ -45,14 +55,14 @@ const VirtualizedDocumentGrid = ({ items, renderItem }) => {
   }
 
   return (
-    <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+    <div ref={listRef} className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
       {virtualizer.getVirtualItems().map((virtualRow) => (
         <div
           key={virtualRow.key}
           data-index={virtualRow.index}
           ref={virtualizer.measureElement}
           className="absolute left-0 top-0 grid w-full grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3"
-          style={{ transform: `translateY(${virtualRow.start}px)` }}
+          style={{ transform: `translateY(${virtualRow.start - scrollMargin}px)` }}
         >
           {rows[virtualRow.index].map((item) => renderItem(item))}
         </div>
