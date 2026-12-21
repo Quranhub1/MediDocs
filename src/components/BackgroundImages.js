@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
 const BACKGROUND_IMAGES = [
-  'https://images.unsplash.com/photo-1551434678-e076c223a692?q=80&w=1600&auto=format&fit=crop',
   'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?q=80&w=1600&auto=format&fit=crop',
   'https://images.pexels.com/photos/30902100/pexels-photo-30902100.jpeg?auto=compress&cs=tinysrgb&w=1600',
   'https://images.unsplash.com/photo-1758691461973-553db5285280?auto=format&fit=crop&w=1600&q=80',
