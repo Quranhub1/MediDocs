@@ -1686,8 +1686,7 @@ app.post('/api/notify/email', generalLimiter, async (req, res) => {
 
 app.get('/api/subscriptions/expiring', generalLimiter, async (req, res) => {
   try {
-    const admin = await authenticateAdminRequest(req, res);
-    if (!admin) return;
+    if (!(await authenticateAdminRequest(req, res))) return;
     if (!adminDb) return res.status(503).json({ success: false, error: 'Admin SDK not initialized' });
     const snapshot = await adminDb.collection('users').get();
     const fiveDaysFromNow = new Date();
