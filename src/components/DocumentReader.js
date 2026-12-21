@@ -3,7 +3,7 @@ import WebViewer from '@pdftron/webviewer';
 import { useTheme } from '../context/ThemeContext';
 import { downloadDocument, getDocumentContentUrl, getDocumentFileName, getDocumentHostName, getDocumentUrl, isCloudDocumentUrl, isValidDocumentUrl } from '../utils/documentActions';
 import { getBlob, ref } from 'firebase/storage';
-import { storage } from '../firebase';
+import { auth, storage } from '../firebase';
 import AdUnit from './AdUnit';
 
 const getFileTypeIcon = (fileName) => {
@@ -37,11 +37,6 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
   const contentUrl = cloudSource
     ? getDocumentContentUrl(doc)
     : (validUrl ? filePath : '');
-
-  // Icedrive's public share page provides its own document viewer. Use the provider
-  // viewer directly instead of proxying the file through Apryse; this also avoids
-  // Icedrive signed-URL/streaming incompatibilities for public shares.
-  const useIcedriveEmbed = provider === 'icedrive.net' || provider.endsWith('.icedrive.net') || provider === 'icedrive.io' || provider.endsWith('.icedrive.io');
 
   const flushProgress = useCallback(() => {
     if (!sessionStartedRef.current || !onProgress) return;
@@ -98,7 +93,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
     // Do not initialize Apryse for them: doing so causes an unnecessary
     // request to /api/document/content and can surface 502 errors even though
     // the embedded Icedrive viewer is already usable.
-    if (useIcedriveEmbed || !viewerElementRef.current || !doc) return undefined;
+    if (!viewerElementRef.current || !doc) return undefined;
 
     const webViewerOptions = {
       path: '/lib/webviewer',
@@ -181,9 +176,17 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
         }
 
         if (!cancelled && sourceToLoad) {
-          await instance.UI.loadDocument(sourceToLoad, {
-            filename: fileName || 'document'
-          });
+          const loadOptions = { filename: fileName || 'document' };
+          if (cloudSource) {
+            const currentUser = auth?.currentUser;
+            if (!currentUser || currentUser.isAnonymous) {
+              throw new Error('Sign in with a registered MediDocs account to open this document.');
+            }
+            loadOptions.customHeaders = {
+              Authorization: `Bearer ${await currentUser.getIdToken()}`
+            };
+          }
+          await instance.UI.loadDocument(sourceToLoad, loadOptions);
         } else if (!cancelled) {
           setContentError(
             filePath
@@ -216,7 +219,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
       }
       storageBlob = null;
     };
-  }, [doc, filePath, fileName, provider, cloudSource, contentUrl, validUrl, theme, useIcedriveEmbed]);
+  }, [doc, filePath, fileName, provider, cloudSource, contentUrl, validUrl, theme]);
 
   const toggleFullscreen = async () => {
     try {
@@ -305,17 +308,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
 
         <div className="relative flex-1 min-h-0 bg-gray-100 dark:bg-gray-900">
 
-          {useIcedriveEmbed && validUrl ? (
-            <iframe
-              src={filePath}
-              title={doc.title || fileName || 'Icedrive Document Viewer'}
-              className="w-full h-full border-0"
-              allowFullScreen
-              allow="fullscreen"
-              referrerPolicy="strict-origin-when-cross-origin"
-            />
-          ) : (
-            <>
+          <>
               <div ref={viewerElementRef} className="w-full h-full" />
 
               {!viewerReady && !contentError && (
@@ -338,8 +331,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
                   </div>
                 </div>
               )}
-            </>
-          )}
+          </>
 
           {showFallback && contentError && (
             <div className="absolute inset-0 flex items-center justify-center p-6 overflow-auto bg-white dark:bg-dark-card">
