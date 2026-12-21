@@ -1248,8 +1248,14 @@ export const submitPayment = async (paymentData) => {
     if (!paymentData?.userId || !reference) {
       return { success: false, error: 'A valid account and transaction ID are required.' };
     }
-    if (!/^[A-Z0-9._~-]+$/.test(reference)) {
-      return { success: false, error: 'Transaction IDs may contain only letters, numbers, dots, underscores, and hyphens.' };
+    if (
+      reference.length > 128 ||
+      !/^[A-Z0-9._~-]+$/.test(reference) ||
+      reference === '.' ||
+      reference === '..' ||
+      /^__.*__$/.test(reference)
+    ) {
+      return { success: false, error: 'Enter a transaction ID up to 128 characters using letters, numbers, dots, underscores, or hyphens.' };
     }
 
     const currentUser = auth?.currentUser;
