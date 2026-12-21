@@ -1686,7 +1686,6 @@ const escapeXml = (value) => String(value || '')
   .replace(/'/g, '&apos;');
 
 const generateSitemapXml = async () => {
-  const now = new Date().toISOString();
   const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\/$/, '');
   // Keep sitemap entries aligned with VALID_VIEWS in src/App.js. This SPA
   // does not currently resolve per-course, articles, search, or terms routes.
@@ -1717,10 +1716,10 @@ app.post('/api/admin/seed-uhpab', generalLimiter, (req, res) => {
 });
 
 app.get('/robots.txt', (req, res) => {
-  const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\\/$/, '');
+  const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\/$/, '');
   res.type('text/plain');
   res.setHeader('Cache-Control', 'public, max-age=3600');
-  return res.send(`User-agent: *\\nAllow: /\\nSitemap: ${base}/sitemap.xml\\n`);
+  return res.send(\`User-agent: *\nAllow: /\nSitemap: \${base}/sitemap.xml\n\`);
 });
 
 app.get('/sitemap.xml', async (req, res) => {
