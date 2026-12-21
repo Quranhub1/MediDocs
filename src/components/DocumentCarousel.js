@@ -133,7 +133,7 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
   };
 
   const renderSlide = (doc, index) => (
-    <article key={doc.id || index} className="md-featured-slide w-full shrink-0" aria-hidden={index !== currentIndex} inert={index !== currentIndex}>
+    <article key={doc.id || index} className="md-featured-slide w-full shrink-0" aria-hidden={index !== currentIndex}>
       <div className="md-featured-panel">
         <div className="md-featured-copy">
           <div className="md-featured-eyebrow">
@@ -154,6 +154,7 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
           <div className="md-featured-actions">
             <button
               type="button"
+              tabIndex={index === currentIndex ? 0 : -1}
               onPointerDown={(event) => event.stopPropagation()}
               onTouchStart={(event) => event.stopPropagation()}
               onClick={() => handleRead(doc)}
@@ -168,6 +169,7 @@ const DocumentCarousel = ({ documents, user, userProfile, onReadDocument, onDown
             </button>
             <button
               type="button"
+              tabIndex={index === currentIndex ? 0 : -1}
               onPointerDown={(event) => event.stopPropagation()}
               onTouchStart={(event) => event.stopPropagation()}
               onClick={() => handleDownload(doc)}
