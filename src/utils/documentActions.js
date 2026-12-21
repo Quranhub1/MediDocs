@@ -103,9 +103,34 @@ export const getDocumentFileName = (doc) => {
   return preferred || 'document';
 };
 
+export const getDocumentFullPath = (doc) => {
+  if (!doc || typeof doc !== 'object') return '';
+  const directPath = [doc.fullPath, doc.path, doc.documentPath]
+    .find((value) => typeof value === 'string' && value.trim());
+  if (directPath) {
+    const trimmed = directPath.trim().replace(/^\\/+/, '');
+    const parts = trimmed.split('/');
+    if (
+      parts.length === 8 &&
+      parts[0] === 'RESOURCES_STUDYPEDIA' &&
+      parts[2] === 'semesters' &&
+      parts[4] === 'courseunits' &&
+      parts[6] === 'documents' &&
+      parts.every((part) => part && part !== '.' && part !== '..')
+    ) {
+      return trimmed;
+    }
+  }
+  const { courseId, semesterId, unitId, id } = doc;
+  if ([courseId, semesterId, unitId, id].every((value) => typeof value === 'string' && value.trim() && !value.includes('/'))) {
+    return `RESOURCES_STUDYPEDIA/${courseId.trim()}/semesters/${semesterId.trim()}/courseunits/${unitId.trim()}/documents/${id.trim()}`;
+  }
+  return '';
+};
+
 export const getDocumentContentUrl = (doc, options = {}) => {
   const url = getDocumentUrl(doc);
-  const documentPath = typeof doc?.fullPath === 'string' ? doc.fullPath.trim() : '';
+  const documentPath = getDocumentFullPath(doc);
   if (!url || !isCloudDocumentUrl(url) || !documentPath) return null;
 
   const params = new URLSearchParams();
