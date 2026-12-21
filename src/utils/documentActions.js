@@ -108,7 +108,7 @@ export const getDocumentFullPath = (doc) => {
   const directPath = [doc.fullPath, doc.path, doc.documentPath]
     .find((value) => typeof value === 'string' && value.trim());
   if (directPath) {
-    const trimmed = directPath.trim().replace(/^\\/+/, '');
+        const trimmed = directPath.trim().replace(/^\/+/, '');
     const parts = trimmed.split('/');
     if (
       parts.length === 8 &&
