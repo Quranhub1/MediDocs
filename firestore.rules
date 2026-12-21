@@ -169,6 +169,17 @@ service cloud.firestore {
         request.auth.uid == userId;
     }
 
+    // Administrator audit history is append-only from trusted server code.
+    // Clients may read it only when authenticated as a configured administrator.
+    match /adminAuditLogs/{logId} {
+      allow read: if request.auth != null &&
+        (
+          request.auth.token.email == 'kaigwaakram123@gmail.com' ||
+          request.auth.token.email == 'sshipher@gmail.com'
+        );
+      allow create, update, delete: if false;
+    }
+
     match /payments/{paymentId} {
       allow read: if request.auth != null &&
         (
