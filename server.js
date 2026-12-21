@@ -1778,7 +1778,8 @@ app.post('/api/resources/thumbnail', async (req, res) => {
     if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
       return res.status(503).json({ success: false, error: 'Thumbnail metadata service is not configured' });
     }
-    const decodedToken = await authenticateAdminRequest(req, res);\n    if (!decodedToken) return;
+    const decodedToken = await authenticateAdminRequest(req, res);
+    if (!decodedToken) return;
 
     const documentPath = typeof req.body?.documentPath === 'string' ? req.body.documentPath.trim() : '';
     const thumbnailUrl = typeof req.body?.thumbnailUrl === 'string' ? req.body.thumbnailUrl.trim() : '';
