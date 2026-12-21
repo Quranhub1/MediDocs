@@ -50,8 +50,19 @@ service cloud.firestore {
       allow update: if request.auth != null &&
         request.auth.uid == userId &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'name', 'phone', 'photoURL', 'photoUpdatedAt', 'updatedAt'
-        ]);
+          'name', 'phone', 'photoURL', 'photoUpdatedAt', 'updatedAt',
+          'pendingPaymentId', 'pendingPaymentReference'
+        ]) &&
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['pendingPaymentId']) ||
+          request.resource.data.pendingPaymentId == null ||
+          (
+            request.resource.data.pendingPaymentId is string &&
+            getAfter(/databases/$(database)/documents/payments/$(request.resource.data.pendingPaymentId)).data.userId == userId &&
+            getAfter(/databases/$(database)/documents/payments/$(request.resource.data.pendingPaymentId)).data.status == 'pending_review' &&
+            getAfter(/databases/$(database)/documents/payments/$(request.resource.data.pendingPaymentId)).data.reference == request.resource.data.pendingPaymentReference
+          )
+        );
 
       allow write: if request.auth != null &&
         (
