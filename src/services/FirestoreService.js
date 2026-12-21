@@ -7,9 +7,7 @@ import {
   updateDoc,
   doc as docRef,
   serverTimestamp,
-  runTransaction,
-  query,
-  where
+  runTransaction
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { escapeHtml } from '../utils/documentActions';
