@@ -1234,16 +1234,19 @@ return { success: false, error: errorData.message || 'Failed to send message' };
 
 export const submitPayment = async (paymentData) => {
   try {
-    const rawReference = String(paymentData?.reference || '').trim();
-    const referenceNormalized = rawReference.toUpperCase().replace(/\s+/g, '');
+    const rawReference = String(paymentData?.reference || '').trim().replace(/\s+/g, '').toUpperCase();
+    const referenceNormalized = rawReference;
     if (!paymentData?.userId || !referenceNormalized) {
       return { success: false, error: 'A valid account and transaction ID are required.' };
+    }
+    if (!/^[A-Z0-9._~-]+$/.test(referenceNormalized)) {
+      return { success: false, error: 'Transaction IDs may contain only letters, numbers, dots, underscores, and hyphens.' };
     }
 
     const paymentsCollection = collection(db, 'payments');
     // Use a deterministic document ID for each normalized transaction reference.
     // Firestore can then serialize simultaneous submissions of the same reference.
-    const paymentId = encodeURIComponent(referenceNormalized);
+    const paymentId = referenceNormalized;
     const paymentRef = docRef(db, 'payments', paymentId);
     const exactReferenceQuery = query(paymentsCollection, where('reference', '==', rawReference));
     const normalizedReferenceQuery = query(paymentsCollection, where('referenceNormalized', '==', referenceNormalized));
