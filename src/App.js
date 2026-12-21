@@ -6,6 +6,7 @@ import Header from './components/Header';
 import Sidebar from './components/Sidebar';
 import BottomNav from './components/BottomNav';
 import MainContent from './components/MainContent';
+import AdSensePlacement from './components/AdSensePlacement';
 import AdminDashboard from './components/AdminDashboard';
 import SubscriptionManager from './components/SubscriptionManager';
 import AdminUserRegistry from './components/AdminUserRegistry';
@@ -464,6 +465,9 @@ function AppContent() {
                 />
               )}
             </div>
+            {(currentView === 'home' || currentView === 'courses') && (
+              <AdSensePlacement slot={process.env.REACT_APP_ADSENSE_CONTENT_SLOT} />
+            )}
           </main>
 
           <BottomNav
