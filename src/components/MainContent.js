@@ -429,12 +429,17 @@ const [statsLoading, setStatsLoading] = useState(true);
   }, [selectedCourse?.id, selectedSemester?.id, selectedUnit?.id, contentRetryKey]);
 
 
-  // Generate missing document-card thumbnails as soon as a course unit is opened.
+  // Generate missing thumbnails for visible course-unit cards and homepage carousel items.
   // Jobs run sequentially to avoid bursts of Cloudinary uploads and backend writes.
+  // Metadata persistence is restricted to administrators on both client and server.
   useEffect(() => {
-    if (view !== 'documents' || !selectedUnit?.id || documents.length === 0) return;
+    if (!isAdmin) return;
+    const sourceDocuments = view === 'documents' && selectedUnit?.id
+      ? documents
+      : view === 'home' ? latestDocuments : [];
+    if (sourceDocuments.length === 0) return;
 
-    const documentsNeedingThumbnails = documents.filter((item) => {
+    const documentsNeedingThumbnails = sourceDocuments.filter((item) => {
       const hasThumbnail = item?.thumbnailUrl || item?.thumbnail || item?.thumbnailURL ||
         item?.thumbnail_url || item?.previewUrl || item?.coverImageUrl;
       const jobKey = item?.fullPath || [item?.courseId, item?.semesterId, item?.unitId, item?.id].join('/');
@@ -486,7 +491,7 @@ const [statsLoading, setStatsLoading] = useState(true);
     };
 
     void generateMissingThumbnails();
-  }, [view, selectedUnit?.id, documents, thumbnailQueueVersion]);
+  }, [view, selectedUnit?.id, documents, latestDocuments, isAdmin, thumbnailQueueVersion]);
 
   const hasFullDocumentAccess = isAdmin || isSubscriber;
 
@@ -598,9 +603,9 @@ const [statsLoading, setStatsLoading] = useState(true);
       description: doc?.description || null
     });
     setShowReader(true);
-    // Generate and persist the thumbnail on first view without delaying the reader.
-    // Update the visible document collections when the Cloudinary URL is saved.
-    void generateAndSaveDocumentThumbnail(doc).then((result) => {
+    // Only administrators may generate and persist missing thumbnails.
+    // Readers can open documents normally without triggering media uploads.
+    if (isAdmin) void generateAndSaveDocumentThumbnail(doc).then((result) => {
       if (!result?.success || !result.thumbnailUrl) return;
 
       const matchesDocument = (item) => {

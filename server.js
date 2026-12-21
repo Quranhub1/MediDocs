@@ -1580,6 +1580,57 @@ app.post('/api/resources/thumbnail', async (req, res) => {
   }
 });
 
+// Persist generated document thumbnails only for authenticated administrators.
+app.post('/api/resources/thumbnail', async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
+      return res.status(503).json({ success: false, error: 'Thumbnail metadata service is not configured' });
+    }
+    if (!(await authenticateAdminRequest(req, res))) return;
+
+    const documentPath = typeof req.body?.documentPath === 'string' ? req.body.documentPath.trim() : '';
+    const thumbnailUrl = typeof req.body?.thumbnailUrl === 'string' ? req.body.thumbnailUrl.trim() : '';
+    const pathParts = documentPath.split('/');
+    const validPath = pathParts.length === 8 &&
+      pathParts[0] === 'RESOURCES_STUDYPEDIA' &&
+      pathParts[2] === 'semesters' &&
+      pathParts[4] === 'courseunits' &&
+      pathParts[6] === 'documents' &&
+      pathParts.every((part) => part && part !== '.' && part !== '..');
+    if (!validPath) return res.status(400).json({ success: false, error: 'Invalid document path' });
+
+    let parsedUrl;
+    try { parsedUrl = new URL(thumbnailUrl); } catch {
+      return res.status(400).json({ success: false, error: 'Invalid thumbnail URL' });
+    }
+    if (parsedUrl.protocol !== 'https:' || parsedUrl.hostname !== 'res.cloudinary.com') {
+      return res.status(400).json({ success: false, error: 'Thumbnail must be a secure Cloudinary URL' });
+    }
+
+    const documentRef = adminDb.doc(documentPath);
+    const result = await adminDb.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(documentRef);
+      if (!snapshot.exists) return { missing: true };
+      const existing = snapshot.data() || {};
+      const existingThumbnail = [
+        existing.thumbnailUrl, existing.thumbnail, existing.thumbnailURL,
+        existing.thumbnail_url, existing.previewUrl, existing.coverImageUrl
+      ].find((value) => typeof value === 'string' && value.trim());
+      if (existingThumbnail) return { skipped: true, thumbnailUrl: existingThumbnail.trim() };
+      transaction.update(documentRef, {
+        thumbnailUrl: parsedUrl.toString(),
+        thumbnailUpdatedAt: global.FirestoreFieldValue.serverTimestamp()
+      });
+      return { thumbnailUrl: parsedUrl.toString() };
+    });
+    if (result.missing) return res.status(404).json({ success: false, error: 'Document not found' });
+    return res.json({ success: true, thumbnailUrl: result.thumbnailUrl, skipped: Boolean(result.skipped) });
+  } catch (error) {
+    console.error('[THUMBNAIL] Metadata persistence failed:', error?.message || error);
+    return res.status(500).json({ success: false, error: 'Unable to save document thumbnail metadata' });
+  }
+});
+
 app.get('/api/resources/count', async (req, res) => {
   try {
     if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available', totalDocuments: 0 });
