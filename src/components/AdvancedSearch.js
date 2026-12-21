@@ -56,6 +56,14 @@ const AdvancedSearch = ({ onClose, onViewChange, onSelectResult }) => {
     if (recentSearches.length && !searchQuery) setSearchQuery(recentSearches[0].term);
   }, [recentSearches, searchQuery]);
 
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') onClose?.();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
   const runSearch = async (term = searchQuery) => {
     const clean = term.trim();
     if (!clean) return;
