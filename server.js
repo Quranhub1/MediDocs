@@ -321,6 +321,14 @@ const paystackLimiter = rateLimit({
   message: { success: false, error: 'Too many payment verification requests, please try again later.' }
 });
 
+const emailNotificationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many notification requests. Please try again later.' }
+});
+
 const aiLimiter = rateLimit({
   windowMs: 5 * 60 * 1000,
   max: 30,
@@ -1755,20 +1763,69 @@ app.post('/api/ai/chat', aiLimiter, async (req, res) => {
   }
 });
 
-app.post('/api/notify/email', generalLimiter, async (req, res) => {
+app.post('/api/notify/email', emailNotificationLimiter, async (req, res) => {
   try {
-    const { to, subject, message, eventType, userEmail, userName } = req.body;
-    if (!to || !subject || !message) return res.status(400).json({ success: false, error: 'Missing required fields: to, subject, message' });
+    if (!adminAuth) return res.status(503).json({ success: false, error: 'Notification authentication is not configured' });
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) return res.status(401).json({ success: false, error: 'Authentication is required' });
+
+    let decodedToken;
+    try {
+      decodedToken = await adminAuth.verifyIdToken(token);
+    } catch {
+      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    }
+
+    const eventType = String(req.body?.eventType || '');
+    if (!['User Signup', 'User Login'].includes(eventType)) {
+      return res.status(400).json({ success: false, error: 'Unsupported notification event' });
+    }
+
     const allowedRecipients = ['kaigwaakram123@gmail.com', ADMIN_EMAIL].filter(Boolean);
-    if (!allowedRecipients.includes(to)) return res.status(400).json({ success: false, error: 'Recipient not allowed' });
-    if (!GOOGLE_APPS_SCRIPT_URL || !GOOGLE_APPS_SCRIPT_SECRET) return res.status(503).json({ success: false, error: 'Google email service is not configured on the server.' });
-    const response = await fetch(GOOGLE_APPS_SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sendEmail', secret: GOOGLE_APPS_SCRIPT_SECRET, to, subject, message, eventType: eventType || '', userEmail: userEmail || '', userName: userName || '' }) });
+    const to = String(req.body?.to || '');
+    if (!allowedRecipients.includes(to)) {
+      return res.status(400).json({ success: false, error: 'Recipient not allowed' });
+    }
+    if (!decodedToken.email) {
+      return res.status(403).json({ success: false, error: 'A verified account email is required' });
+    }
+    if (!GOOGLE_APPS_SCRIPT_URL || !GOOGLE_APPS_SCRIPT_SECRET) {
+      return res.status(503).json({ success: false, error: 'Google email service is not configured on the server.' });
+    }
+
+    const userEmail = String(decodedToken.email).trim().toLowerCase();
+    const userName = String(req.body?.userName || decodedToken.name || 'User').trim().slice(0, 80) || 'User';
+    const subject = eventType === 'User Signup'
+      ? 'New User Signup - MediDocs'
+      : 'User Login Alert - MediDocs';
+    const message = eventType === 'User Signup'
+      ? 'A new user has signed up on MediDocs.'
+      : 'A user has logged into MediDocs.';
+
+    const response = await fetch(GOOGLE_APPS_SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'sendEmail',
+        secret: GOOGLE_APPS_SCRIPT_SECRET,
+        to,
+        subject,
+        message,
+        eventType,
+        userEmail,
+        userName
+      })
+    });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok || data.success !== true) { console.error('Google Apps Script email error:', response.status, data); return res.status(502).json({ success: false, error: data.error || 'Failed to send email via Google Apps Script' }); }
-    res.json({ success: true, message: 'Email sent successfully', data });
+    if (!response.ok || data.success !== true) {
+      console.error('Google Apps Script email error:', response.status, data);
+      return res.status(502).json({ success: false, error: data.error || 'Failed to send notification email' });
+    }
+    return res.json({ success: true, message: 'Email sent successfully' });
   } catch (error) {
     console.error('Email send error:', error);
-    res.status(502).json({ success: false, error: 'Unable to reach Google email service' });
+    return res.status(502).json({ success: false, error: 'Unable to reach Google email service' });
   }
 });
 

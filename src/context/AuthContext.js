@@ -195,15 +195,16 @@ export const AuthProvider = ({ children }) => {
       });
       
       try {
+        const idToken = await user.getIdToken();
         const response = await fetch('/api/notify/email', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`
+          },
           body: JSON.stringify({
             to: 'kaigwaakram123@gmail.com',
-            subject: 'New User Signup - MediDocs',
-            message: `A new user has signed up on MediDocs.`,
             eventType: 'User Signup',
-            userEmail: email,
             userName: name
           })
         });
@@ -238,15 +239,16 @@ export const AuthProvider = ({ children }) => {
       }
 
       try {
+        const idToken = await userCredential.user.getIdToken();
         const response = await fetch('/api/notify/email', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`
+          },
           body: JSON.stringify({
             to: 'kaigwaakram123@gmail.com',
-            subject: 'User Login Alert - MediDocs',
-            message: `A user has logged into MediDocs.`,
             eventType: 'User Login',
-            userEmail: email,
             userName: userCredential.user.displayName || 'User'
           })
         });
