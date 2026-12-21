@@ -1468,7 +1468,16 @@ async function buildResourceIndex() {
     return Number.isFinite(parsed) ? parsed : 0;
   };
 
-  const allDocuments = documentsSnapshot.docs.map((document) => {
+  const allDocuments = documentsSnapshot.docs
+    .filter((document) => {
+      const parts = document.ref.path.split('/');
+      return parts.length === 8 &&
+        parts[0] === 'RESOURCES_STUDYPEDIA' &&
+        parts[2] === 'semesters' &&
+        parts[4] === 'courseunits' &&
+        parts[6] === 'documents';
+    })
+    .map((document) => {
     const data = document.data() || {};
     const parts = document.ref.path.split('/');
     const courseId = parts[1] || data.courseId || '';
@@ -1800,42 +1809,26 @@ app.get('/api/resources/count', async (req, res) => {
   if (resourceCountCache.value !== null && Date.now() - resourceCountCache.cachedAt < RESOURCE_COUNT_CACHE_MS) {
     return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true });
   }
-  if (resourceIndexCache.data && resourceIndexCache.data.totalDocuments !== undefined) {
-    const totalDocuments = Number(resourceIndexCache.data.totalDocuments) || 0;
-    resourceCountCache = { value: totalDocuments, cachedAt: resourceIndexCache.cachedAt };
-    return res.json({ success: true, totalDocuments, cached: true });
-  }
   try {
     if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available', totalDocuments: 0 });
 
-    // Share the same in-flight catalogue refresh as /api/resources/index.
-    // Avoid a separate Firestore aggregation query for the homepage count.
-    if (!resourceIndexRefreshPromise) {
-      resourceIndexRefreshPromise = buildResourceIndex()
-        .then((result) => {
-          resourceIndexCache.data = result;
-          resourceIndexCache.cachedAt = Date.now();
-          console.info('[RESOURCES] Resource index refreshed:', {
-            totalDocuments: result.totalDocuments,
-            courses: result.courseCounts.length
-          });
-          return result;
-        })
-        .finally(() => {
-          resourceIndexRefreshPromise = null;
-        });
-    }
-
-    const result = await resourceIndexRefreshPromise;
-    const totalDocuments = Number(result.totalDocuments) || 0;
+    // Firestore aggregation counts index entries without downloading all
+    // 8,000+ document payloads. Keep this endpoint independent from the
+    // full resource-index build so the homepage count stays inexpensive.
+    const snapshot = await adminDb.collectionGroup('documents').count().get();
+    const totalDocuments = Number(snapshot.data().count) || 0;
     resourceCountCache = { value: totalDocuments, cachedAt: Date.now() };
-    return res.json({ success: true, totalDocuments, cached: true });
+    console.info('[RESOURCES] Aggregate resource count refreshed:', totalDocuments);
+    return res.json({ success: true, totalDocuments });
   } catch (error) {
     const quotaExceeded = error?.code === 8 ||
       String(error?.message || '').includes('RESOURCE_EXHAUSTED') ||
       String(error?.message || '').includes('Quota exceeded');
     console.error('[RESOURCES] Aggregate resource count failed:', { code: error?.code, message: error?.message });
-    if (resourceIndexCache.data) {
+    if (resourceCountCache.value !== null) {
+      return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true, stale: true });
+    }
+    if (resourceIndexCache.data && Number.isFinite(Number(resourceIndexCache.data.totalDocuments))) {
       const totalDocuments = Number(resourceIndexCache.data.totalDocuments) || 0;
       resourceCountCache = { value: totalDocuments, cachedAt: resourceIndexCache.cachedAt };
       return res.json({ success: true, totalDocuments, cached: true, stale: true });
