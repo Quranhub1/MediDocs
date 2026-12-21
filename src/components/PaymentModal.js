@@ -27,7 +27,6 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
   const getPlanDetails = () => SUBSCRIPTION_PLANS[selectedPlanKey] || SUBSCRIPTION_PLANS.monthly;
 
   const handleSubmit = async () => {
-    const plan = getPlanDetails();
     if (!isAuthenticated || !currentUser?.uid || !phoneNumber.trim() || !email.trim() || !transactionId.trim()) {
       setSubmitError('Enter your email, mobile money number and transaction ID.');
       setSubmitStatus('error');
