@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 
 const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
@@ -9,6 +9,50 @@ const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const emailInputRef = useRef(null);
+  const modalRef = useRef(null);
+  const previousFocusRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!show) return undefined;
+
+    previousFocusRef.current = document.activeElement;
+    emailInputRef.current?.focus();
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        onCloseRef.current?.();
+        return;
+      }
+
+      if (event.key !== 'Tab') return;
+      const focusable = modalRef.current?.querySelectorAll(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+      );
+      if (!focusable?.length) {
+        event.preventDefault();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      if (previousFocusRef.current?.isConnected) previousFocusRef.current.focus();
+    };
+  }, [show]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -24,15 +68,18 @@ const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
     setIsSubmitting(true);
     setError('');
     
-    const result = await login(formState.email, formState.password);
-    
-    if (result.success) {
-      onClose();
-    } else {
-      setError(result.error);
+    try {
+      const result = await login(formState.email, formState.password);
+      if (result?.success) {
+        onClose();
+      } else {
+        setError(result?.error || 'Login failed. Check your details and try again.');
+      }
+    } catch (loginError) {
+      setError(loginError?.message || 'Unable to log in right now. Please try again.');
+    } finally {
+      setIsSubmitting(false);
     }
-    
-    setIsSubmitting(false);
   };
 
   if (!show) return null;
@@ -43,7 +90,7 @@ const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose}></div>
       
       {/* Modal Content */}
-      <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
+      <div ref={modalRef} className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
         {/* Header */}
         <div className="bg-gradient-to-r from-emerald-500 to-teal-600 p-6 text-center">
           <div className="flex items-center justify-center gap-2 mb-3">
@@ -70,6 +117,7 @@ const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
                 Email Address
               </label>
               <input
+                ref={emailInputRef}
                 type="email"
                 id="login-email"
                 name="email"
@@ -111,7 +159,8 @@ const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
           {/* Switch to Register */}
           <p className="mt-6 text-center text-gray-600">
             Don't have an account?{' '}
-            <button 
+            <button
+              type="button"
               onClick={onSwitchToRegister}
               className="text-emerald-600 font-medium hover:underline"
             >
@@ -122,7 +171,9 @@ const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
         
         {/* Close Button */}
         <button
+          type="button"
           onClick={onClose}
+          aria-label="Close login dialog"
           className="absolute top-4 right-4 text-white/80 hover:text-white transition-colors"
         >
           <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
