@@ -1457,6 +1457,84 @@ function scheduleFeaturedDocumentRotation() {
   setInterval(() => { void rotateFeaturedDocuments(); }, FEATURED_ROTATION_CHECK_MS);
 }
 
+// Persist generated document thumbnails without granting clients general resource-write access.
+app.post('/api/resources/thumbnail', async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
+      return res.status(503).json({ success: false, error: 'Thumbnail metadata service is not configured' });
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) return res.status(401).json({ success: false, error: 'Authentication is required' });
+
+    try {
+      await adminAuth.verifyIdToken(token);
+    } catch {
+      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    }
+
+    const documentPath = typeof req.body?.documentPath === 'string' ? req.body.documentPath.trim() : '';
+    const thumbnailUrl = typeof req.body?.thumbnailUrl === 'string' ? req.body.thumbnailUrl.trim() : '';
+    const pathParts = documentPath.split('/');
+    const isValidDocumentPath =
+      pathParts.length === 8 &&
+      pathParts[0] === 'RESOURCES_STUDYPEDIA' &&
+      pathParts[2] === 'semesters' &&
+      pathParts[4] === 'courseunits' &&
+      pathParts[6] === 'documents' &&
+      pathParts.every((part) => part && part !== '.' && part !== '..');
+
+    if (!isValidDocumentPath) {
+      return res.status(400).json({ success: false, error: 'Invalid document path' });
+    }
+
+    let parsedThumbnailUrl;
+    try {
+      parsedThumbnailUrl = new URL(thumbnailUrl);
+    } catch {
+      return res.status(400).json({ success: false, error: 'Invalid thumbnail URL' });
+    }
+    if (
+      parsedThumbnailUrl.protocol !== 'https:' ||
+      parsedThumbnailUrl.hostname !== 'res.cloudinary.com' ||
+      !parsedThumbnailUrl.pathname.startsWith('/')
+    ) {
+      return res.status(400).json({ success: false, error: 'Thumbnail must be a secure Cloudinary image URL' });
+    }
+
+    const documentRef = adminDb.doc(documentPath);
+    const result = await adminDb.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(documentRef);
+      if (!snapshot.exists) return { missing: true };
+      const existing = snapshot.data() || {};
+      const existingThumbnail = [
+        existing.thumbnailUrl,
+        existing.thumbnail,
+        existing.thumbnailURL,
+        existing.thumbnail_url,
+        existing.previewUrl,
+        existing.coverImageUrl
+      ].find((value) => typeof value === 'string' && value.trim());
+      if (existingThumbnail) return { skipped: true, thumbnailUrl: existingThumbnail.trim() };
+
+      transaction.update(documentRef, {
+        thumbnailUrl: parsedThumbnailUrl.toString(),
+        thumbnailUpdatedAt: global.FirestoreFieldValue.serverTimestamp()
+      });
+      return { thumbnailUrl: parsedThumbnailUrl.toString() };
+    });
+
+    if (result.missing) {
+      return res.status(404).json({ success: false, error: 'Document not found' });
+    }
+    return res.json({ success: true, thumbnailUrl: result.thumbnailUrl, skipped: Boolean(result.skipped) });
+  } catch (error) {
+    console.error('[THUMBNAIL] Metadata persistence failed:', error?.message || error);
+    return res.status(500).json({ success: false, error: 'Unable to save document thumbnail metadata' });
+  }
+});
+
 app.get('/api/resources/count', async (req, res) => {
   try {
     if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available', totalDocuments: 0 });
