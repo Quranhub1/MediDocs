@@ -12,6 +12,27 @@ import {
 import { auth, db } from '../firebase';
 import { escapeHtml } from '../utils/documentActions';
 
+const recordAdminAuditEvent = async (action, targetType, targetId, metadata = {}) => {
+  try {
+    const currentUser = auth?.currentUser;
+    if (!currentUser) return false;
+    const token = await currentUser.getIdToken();
+    const response = await fetch('/api/admin/audit-log', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ action, targetType, targetId: String(targetId || ''), metadata })
+    });
+    if (!response.ok) throw new Error(`Audit API returned HTTP ${response.status}`);
+    return true;
+  } catch (error) {
+    console.warn('[ADMIN_AUDIT] Could not record administrator action:', error?.message || error);
+    return false;
+  }
+};
+
 // Subscription plans configuration
 export const SUBSCRIPTION_PLANS = {
   weekly: { amount: 5000, label: 'Weekly · 7 days', duration: 7 },
@@ -872,6 +893,7 @@ export const approveUserSubscription = async (userId, plan, expiryDate) => {
         updatedAt: serverTimestamp()
       });
     });
+    await recordAdminAuditEvent('subscription.activated', 'user', userId, { plan });
     return { success: true };
   } catch (error) {
     console.error('Error approving subscription:', error);
@@ -1087,6 +1109,7 @@ export const approvePayment = async (paymentId, adminEmail = '') => {
       reviewedBy: adminEmail || 'admin',
       updatedAt: serverTimestamp()
     });
+    await recordAdminAuditEvent('payment.approved', 'payment', paymentId, { reviewedBy: adminEmail || 'admin' });
     return { success: true };
   } catch (error) {
     console.error('Error approving payment:', error);
@@ -1119,6 +1142,7 @@ export const declinePayment = async (paymentId) => {
         });
       }
     });
+    await recordAdminAuditEvent('payment.declined', 'payment', paymentId);
     return { success: true };
   } catch (error) {
     console.error('Error declining payment:', error);
@@ -1135,6 +1159,7 @@ export const updateSubscriptionExpiry = async (userId, expiryDate) => {
       subscriptionStatus: 'active',
       updatedAt: serverTimestamp()
     });
+    await recordAdminAuditEvent('subscription.expiry_updated', 'user', userId, { expiry: expiryDate.toISOString() });
     return { success: true };
   } catch (error) {
     console.error('Error updating subscription expiry:', error);
@@ -1369,6 +1394,8 @@ export const approvePaymentAndActivateUser = async (paymentId, userId, planKey, 
       });
     });
 
+    await recordAdminAuditEvent('payment.approved', 'payment', paymentId, { userId, plan: planKey });
+    await recordAdminAuditEvent('subscription.activated', 'user', userId, { plan: planKey });
     return { success: true };
   } catch (error) {
     console.error('Error approving payment and activating user:', error);
