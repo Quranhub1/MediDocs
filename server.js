@@ -321,6 +321,14 @@ const paystackLimiter = rateLimit({
   message: { success: false, error: 'Too many payment verification requests, please try again later.' }
 });
 
+const manualPaymentLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many payment submissions. Please wait before trying again.' }
+});
+
 const aiLimiter = rateLimit({
   windowMs: 5 * 60 * 1000,
   max: 30,
@@ -333,7 +341,7 @@ app.use(generalLimiter);
 
 // Submit manual mobile-money payments through the Admin SDK so duplicate
 // reference checks can safely span all users without exposing payment records.
-app.post('/api/payments/submit', async (req, res) => {
+app.post('/api/payments/submit', manualPaymentLimiter, async (req, res) => {
   try {
     if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
       return res.status(503).json({ success: false, error: 'Payment submission service is not configured' });
