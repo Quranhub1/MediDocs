@@ -12,7 +12,7 @@ import {
 import { auth, db } from '../firebase';
 import { escapeHtml } from '../utils/documentActions';
 
-const recordAdminAuditEvent = async (action, targetType, targetId, metadata = {}) => {
+export const recordAdminAuditEvent = async (action, targetType, targetId, metadata = {}) => {
   try {
     const currentUser = auth?.currentUser;
     if (!currentUser) return false;
