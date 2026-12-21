@@ -14,9 +14,10 @@ const UserSubscriptionPanel = ({ user, userProfile, onRenew }) => {
   const [now, setNow] = useState(Date.now());
   const [payments, setPayments] = useState([]);
   const [loadingPayments, setLoadingPayments] = useState(false);
+  const [paymentRefreshKey, setPaymentRefreshKey] = useState(0);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const timer = window.setInterval(() => setNow(Date.now()), 60000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -43,9 +44,8 @@ const UserSubscriptionPanel = ({ user, userProfile, onRenew }) => {
       }
     };
     loadPayments();
-    const refresh = window.setInterval(loadPayments, 30000);
-    return () => { active = false; window.clearInterval(refresh); };
-  }, [user?.uid]);
+    return () => { active = false; };
+  }, [user?.uid, paymentRefreshKey]);
 
   const expiry = useMemo(() => toDate(userProfile?.subscriptionExpiry), [userProfile?.subscriptionExpiry]);
   const remaining = expiry ? expiry.getTime() - now : 0;
@@ -139,7 +139,15 @@ const UserSubscriptionPanel = ({ user, userProfile, onRenew }) => {
         <div className="mt-6 border-t border-gray-200 dark:border-dark-border pt-5">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-black text-gray-900 dark:text-dark-text">Recent payment history</h3>
-            {loadingPayments && <span className="text-xs text-gray-500">Updating…</span>}
+            <button
+              type="button"
+              onClick={() => setPaymentRefreshKey((value) => value + 1)}
+              disabled={loadingPayments}
+              className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 disabled:opacity-50"
+              aria-label="Refresh payment history"
+            >
+              {loadingPayments ? 'Updating…' : 'Refresh'}
+            </button>
           </div>
           {payments.length === 0 ? (
             <p className="text-sm text-gray-500 dark:text-dark-muted">No payment records yet.</p>
