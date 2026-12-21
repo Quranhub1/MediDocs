@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Mail, Phone, MapPin } from 'lucide-react';
 import './App.css';
 import Header from './components/Header';
@@ -90,9 +91,8 @@ const getViewFromPathname = () => {
   return VALID_VIEWS.has(view) ? view : 'home';
 };
 
-// Every fresh page load starts at Home. In-app navigation can still open
-// courses, documents, profiles, and other views without being reset.
-const getInitialView = () => 'home';
+// Resolve the active application view from the URL on both fresh loads and reloads.
+const getInitialView = () => getViewFromPathname();
 
 const updatePageMeta = (view) => {
   const m = VIEW_META[view] || VIEW_META.home;
@@ -142,6 +142,8 @@ const updatePageMeta = (view) => {
 };
 
 function AppContent() {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { currentUser, isAuthenticated, userProfile, isBanned, logout, refreshUserProfile } = useAuth();
   const displayUser = isAuthenticated ? currentUser : null;
   const { checkLoginAnomaly } = useAnomaly();
@@ -244,29 +246,24 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    const syncViewFromHistory = () => {
-      const view = getViewFromPathname();
-      setCurrentView(view);
-      try {
-        localStorage.setItem(VIEW_STORAGE_KEY, view);
-      } catch {
-        // Ignore storage errors.
-      }
-      updatePageMeta(view);
-    };
+    const requestedView = getViewFromPathname();
+    const normalizedPath = requestedView === 'home' ? '/' : `/${requestedView}`;
 
-    window.addEventListener('popstate', syncViewFromHistory);
-
-    const initialView = getViewFromPathname();
-    if (window.location.pathname !== (initialView === 'home' ? '/' : `/${initialView}`)) {
-      window.history.replaceState({ view: initialView }, '', initialView === 'home' ? '/' : `/${initialView}`);
+    // Unknown paths resolve safely to the home route. Valid deep links remain
+    // intact, so refreshing /semesters or /documents no longer resets the view.
+    if (window.location.pathname !== normalizedPath) {
+      navigate('/', { replace: true });
+      return;
     }
-    updatePageMeta(initialView);
 
-    return () => {
-      window.removeEventListener('popstate', syncViewFromHistory);
-    };
-  }, []);
+    setCurrentView(requestedView);
+    try {
+      localStorage.setItem(VIEW_STORAGE_KEY, requestedView);
+    } catch {
+      // Ignore storage errors.
+    }
+    updatePageMeta(requestedView);
+  }, [location.pathname, location.key, navigate]);
 
   // Keep every normal hyperlink inside the current browser tab. Some document
   // metadata is loaded dynamically, so this guard also covers anchors created
@@ -321,6 +318,7 @@ function AppContent() {
     setShowLoginModal(false);
     setShowRegisterModal(false);
     setCurrentView('home');
+    navigate('/', { replace: true });
     try {
       localStorage.setItem(VIEW_STORAGE_KEY, 'home');
     } catch {
@@ -336,10 +334,11 @@ function AppContent() {
     } catch {
       // Ignore storage errors.
     }
-    updatePageMeta(viewId);
     const nextPath = viewId === 'home' ? '/' : `/${viewId}`;
     if (window.location.pathname !== nextPath) {
-      window.history.pushState({ view: viewId }, '', nextPath);
+      navigate(nextPath);
+    } else {
+      updatePageMeta(viewId);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
     closeSidebar();
