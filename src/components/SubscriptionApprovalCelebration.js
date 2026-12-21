@@ -45,7 +45,7 @@ export default function SubscriptionApprovalCelebration({
     }
 
     setVisible(true);
-  }, [isAuthenticated, isAdmin, userId, noticeId, notice?.read]);
+  }, [isAuthenticated, isAdmin, userId, noticeId, notice]);
 
   const expiryLabel = useMemo(() => formatDate(notice?.expiresAt || userProfile?.subscriptionExpiry), [
     notice?.expiresAt,
