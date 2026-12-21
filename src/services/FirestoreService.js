@@ -1159,7 +1159,7 @@ export const updateSubscriptionExpiry = async (userId, expiryDate) => {
       subscriptionStatus: 'active',
       updatedAt: serverTimestamp()
     });
-    await recordAdminAuditEvent('subscription.expiry_updated', 'user', userId, { expiry: expiryDate.toISOString() });
+    await recordAdminAuditEvent('subscription.expiry_updated', 'user', userId, { expiry: String(expiryDate) });
     return { success: true };
   } catch (error) {
     console.error('Error updating subscription expiry:', error);
