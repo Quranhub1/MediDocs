@@ -1269,7 +1269,7 @@ return { success: false, error: errorData.message || 'Failed to send message' };
 
 export const submitPayment = async (paymentData) => {
   try {
-    const reference = String(paymentData?.reference || '').trim().replace(/\\s+/g, '').toUpperCase();
+    const reference = String(paymentData?.reference || '').trim().replace(/\s+/g, '').toUpperCase();
     if (!paymentData?.userId || !reference) {
       return { success: false, error: 'A valid account and transaction ID are required.' };
     }
