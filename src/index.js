@@ -3,8 +3,24 @@ import ReactDOM from 'react-dom/client';
 import './index.css';
 import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
+import { BrowserRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
+
+// Shared server-state cache. Firestore onSnapshot subscriptions remain real-time;
+// Query caches one-shot reads and aggregate requests between route visits.
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 30 * 1000,
+      gcTime: 5 * 60 * 1000,
+      retry: 1,
+      refetchOnWindowFocus: true,
+      refetchOnReconnect: true
+    }
+  }
+});
 
 // Service worker registration disabled to prevent ERR_CACHE_MISS on client-side
 // routes (e.g. /articles). The Express server handles all SPA routing via its
@@ -52,7 +68,11 @@ window.addEventListener('unhandledrejection', (event) => {
 root.render(
   <React.StrictMode>
     <ErrorBoundary>
-      <App />
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </QueryClientProvider>
     </ErrorBoundary>
   </React.StrictMode>
 );
