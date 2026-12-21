@@ -471,22 +471,19 @@ app.post('/api/payments/submit', manualPaymentLimiter, async (req, res) => {
     const userRef = adminDb.collection('users').doc(userId);
     const payments = adminDb.collection('payments');
     await adminDb.runTransaction(async (transaction) => {
-      const [existingReference, normalizedMatches, exactMatches, allPayments, userPayments, userSnapshot] = await Promise.all([
+      // Keep duplicate detection indexed and bounded. The canonical document ID
+      // blocks every new submission globally; these indexed lookups also cover
+      // legacy records that already store either reference field.
+      const [existingReference, normalizedMatches, exactMatches, userPayments, userSnapshot] = await Promise.all([
         transaction.get(paymentRef),
         transaction.get(payments.where('referenceNormalized', '==', reference)),
         transaction.get(payments.where('reference', '==', reference)),
-        transaction.get(payments),
         transaction.get(payments.where('userId', '==', userId)),
         transaction.get(userRef)
       ]);
-      const legacyDuplicate = allPayments.docs.some((paymentDoc) => {
-        const data = paymentDoc.data();
-        const existing = String(data.referenceNormalized || data.reference || paymentDoc.id)
-          .trim().replace(/\s+/g, '').toUpperCase();
-        return existing === reference;
-      });
-      if (existingReference.exists || !normalizedMatches.empty || !exactMatches.empty || legacyDuplicate) {
-        throw new Error('This transaction ID has already been submitted. Check the ID or contact support if you believe this is an error.');
+      if (existingReference.exists || !normalizedMatches.empty || !exactMatches.empty) {
+throw new Error('This transaction ID has already been submitted. Check the ID or contact support if you believe this is an error.');
+      }
       }
       if (!userSnapshot.exists) throw new Error('Your account profile could not be found. Please sign in again.');
       const profile = userSnapshot.data();
