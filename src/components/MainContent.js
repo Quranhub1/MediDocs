@@ -96,6 +96,17 @@ const [statsLoading, setStatsLoading] = useState(true);
   const [showNotes, setShowNotes] = useState(false);
   const [showAnalytics, setShowAnalytics] = useState(false);
   const [showAdvancedSearch, setShowAdvancedSearch] = useState(false);
+
+  useEffect(() => {
+    const handleGlobalShortcut = (event) => {
+      if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === 'k') {
+        event.preventDefault();
+        setShowAdvancedSearch(true);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalShortcut);
+    return () => window.removeEventListener('keydown', handleGlobalShortcut);
+  }, []);
   const [showLearningHub, setShowLearningHub] = useState(false);
   const [showStudyGroups, setShowStudyGroups] = useState(false);
   const [loadError, setLoadError] = useState(null);
