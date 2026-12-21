@@ -89,10 +89,8 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
     setDocumentLoaded(false);
     setContentError('');
 
-    // Icedrive documents are rendered inside the MediDocs reader iframe.
-    // Do not initialize Apryse for them: doing so causes an unnecessary
-    // request to /api/document/content and can surface 502 errors even though
-    // the embedded Icedrive viewer is already usable.
+    // All supported cloud-drive documents, including Icedrive, load through
+    // the authenticated MediDocs proxy so server-side entitlements are applied.
     if (!viewerElementRef.current || !doc) return undefined;
 
     const webViewerOptions = {
