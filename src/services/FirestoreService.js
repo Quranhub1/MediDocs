@@ -829,22 +829,32 @@ export const approveUserSubscription = async (userId, plan, expiryDate) => {
     const userDocRef = docRef(db, 'users', userId);
     const planDetails = SUBSCRIPTION_PLANS[plan] || { label: 'Custom subscription', duration: Math.max(1, Math.ceil((expiryDate.getTime() - Date.now()) / 86400000)) };
     const durationDays = Math.max(1, Math.ceil((expiryDate.getTime() - Date.now()) / 86400000));
-    await updateDoc(userDocRef, {
-      subscriptionApproved: true,
-      subscriptionStatus: 'active',
-      subscriptionPlan: plan,
-      subscriptionExpiry: expiryDate,
-      activationNoticeId: `${userId}-${Date.now()}`,
-      activationNotice: {
-        title: 'Your MediDocs subscription is active',
-        message: `Your ${planDetails.label} subscription has been activated for ${durationDays} days, until ${expiryDate.toLocaleString()}.`,
-        plan: planDetails.label,
-        durationDays,
-        expiresAt: expiryDate,
-        createdAt: serverTimestamp(),
-        read: false
-      },
-      updatedAt: serverTimestamp()
+    await runTransaction(db, async (transaction) => {
+      const userSnapshot = await transaction.get(userDocRef);
+      if (!userSnapshot.exists()) throw new Error('User account not found.');
+      const currentUser = userSnapshot.data();
+      const currentExpiry = convertTimestamp(currentUser.subscriptionExpiry);
+      if (currentUser.subscriptionApproved === true && currentExpiry && currentExpiry.getTime() > Date.now()) {
+        throw new Error(`This user already has an active subscription until ${currentExpiry.toLocaleDateString()}. No second activation was applied.`);
+      }
+
+      transaction.update(userDocRef, {
+        subscriptionApproved: true,
+        subscriptionStatus: 'active',
+        subscriptionPlan: plan,
+        subscriptionExpiry: expiryDate,
+        activationNoticeId: `${userId}-${Date.now()}`,
+        activationNotice: {
+          title: 'Your MediDocs subscription is active',
+          message: `Your ${planDetails.label} subscription has been activated for ${durationDays} days, until ${expiryDate.toLocaleString()}.`,
+          plan: planDetails.label,
+          durationDays,
+          expiresAt: expiryDate,
+          createdAt: serverTimestamp(),
+          read: false
+        },
+        updatedAt: serverTimestamp()
+      });
     });
     return { success: true };
   } catch (error) {
