@@ -214,15 +214,6 @@ const [statsLoading, setStatsLoading] = useState(true);
     }
   }, [courses.length, hierarchyStatsQuery.isPending, hierarchyStatsQuery.isSuccess, hierarchyStatsQuery.isError, hierarchyStatsQuery.data, hierarchyStatsQuery.error]);
 
-  const createNavigationSnapshot = () => ({
-    course: selectedCourse,
-    semester: selectedSemester,
-    unit: selectedUnit,
-    semesters,
-    courseUnits,
-    documents
-  });
-
   const restoreNavigationSnapshot = (saved) => {
     const snapshot = saved && typeof saved === 'object' ? saved : {};
     setSelectedCourse(snapshot.course || null);
@@ -262,7 +253,14 @@ const [statsLoading, setStatsLoading] = useState(true);
 
   useEffect(() => {
     if (!navigationRestored) return;
-    const snapshot = createNavigationSnapshot();
+    const snapshot = {
+      course: selectedCourse,
+      semester: selectedSemester,
+      unit: selectedUnit,
+      semesters,
+      courseUnits,
+      documents
+    };
     try {
       sessionStorage.setItem('medidocs_navigation_state_v1', JSON.stringify(snapshot));
     } catch (error) {
