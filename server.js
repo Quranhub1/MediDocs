@@ -1473,7 +1473,7 @@ async function buildResourceIndex() {
     const parts = document.ref.path.split('/');
     const courseId = parts[1] || data.courseId || '';
     const semesterId = parts[3] || data.semesterId || '';
-    const unitId = parts[5] === 'courseunits' ? parts[6] : (data.unitId || null);
+    const unitId = parts[4] === 'courseunits' ? parts[5] : (data.unitId || null);
     const courseName = data.courseName || data.course || courseNames.get(courseId) || courseId;
     const semesterName = data.semesterName || semesterId;
     const unitName = unitId ? (data.unitName || unitId) : null;
