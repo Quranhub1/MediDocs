@@ -437,6 +437,7 @@ function AppContent() {
               onContactClick={() => handleViewChange('contact')}
               onPrivacyClick={() => handleViewChange('privacy')}
               onAdminClick={() => handleViewChange('admin')}
+              onLoginClick={() => { closeSidebar(); setShowLoginModal(true); }}
             />
 
             <div className="w-full">
