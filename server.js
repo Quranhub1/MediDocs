@@ -482,8 +482,7 @@ app.post('/api/payments/submit', manualPaymentLimiter, async (req, res) => {
         transaction.get(userRef)
       ]);
       if (existingReference.exists || !normalizedMatches.empty || !exactMatches.empty) {
-throw new Error('This transaction ID has already been submitted. Check the ID or contact support if you believe this is an error.');
-      }
+        throw new Error('This transaction ID has already been submitted. Check the ID or contact support if you believe this is an error.');
       }
       if (!userSnapshot.exists) throw new Error('Your account profile could not be found. Please sign in again.');
       const profile = userSnapshot.data();
