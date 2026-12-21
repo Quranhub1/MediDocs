@@ -85,6 +85,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.success) throw new Error(data.error || ('Request failed with status ' + response.status));
+      setSeedCompleted(true);
+      try {
+        localStorage.setItem('medidocs_placeholder_seeding_completed_v1', 'true');
+      } catch {}
       setSeedResult({
         message: 'Placeholder seeding complete: ' + data.created + ' created, ' + data.skipped + ' already present.',
         processedUnits: data.processedUnits,
@@ -189,6 +193,13 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [storageMessage, setStorageMessage] = useState('');
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState('');
+  const [seedCompleted, setSeedCompleted] = useState(() => {
+    try {
+      return localStorage.getItem('medidocs_placeholder_seeding_completed_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [seedLoading, setSeedLoading] = useState(false);
   const [seedResult, setSeedResult] = useState(null);
   const [seedError, setSeedError] = useState(null);
@@ -1268,6 +1279,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           <p className="text-sm text-gray-500">Approve subscription payments</p>
                         </div>
                       </button>
+                      {!seedCompleted && (
                       <button
                         onClick={seedPlaceholderDocuments}
                         disabled={seedLoading}
@@ -1287,6 +1299,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           </p>
                         </div>
                       </button>
+                      )}
 
                     </div>
                   </div>
