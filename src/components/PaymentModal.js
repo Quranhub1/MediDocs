@@ -38,11 +38,9 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
     const paymentData = {
       userId: currentUser.uid,
       reference: transactionId.trim(),
-      amount: plan.amount,
       phoneNumber: phoneNumber.trim(),
       email: email.trim().toLowerCase(),
       plan: selectedPlanKey,
-      planLabel: plan.label,
     };
 
     try {
