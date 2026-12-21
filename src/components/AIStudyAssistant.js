@@ -77,7 +77,18 @@ const openAIDBCache = {
 const formatAIResponse = (text) => {
   if (!text) return '';
 
-  let html = text;
+  // AI output is untrusted. Escape source text before adding presentation tags.
+  // This keeps generated markup inert while preserving the supported formatting.
+  let html = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+
+  html = html.replace(/\x60\x60\x60[\\w]*\\n?([\\s\\S]*?)\x60\x60\x60/g, (match, code) =>
+    `<pre class="ai-code-block"><code>${code.trim()}</code></pre>`
+  );
 
   html = html.replace(/```[\w]*\n?([\s\S]*?)```/g, (match, code) => {
     const escaped = code
@@ -315,6 +326,7 @@ The learner's current adaptive-learning context is: ${performanceSummary || 'No 
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
+                ...(user ? { Authorization: `Bearer ${await user.getIdToken()}` } : {})
               },
               body: JSON.stringify({
                 messages: [
@@ -346,6 +358,7 @@ The learner's current adaptive-learning context is: ${performanceSummary || 'No 
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
+              ...(user ? { Authorization: `Bearer ${await user.getIdToken()}` } : {})
             },
             body: JSON.stringify({
               messages: [
