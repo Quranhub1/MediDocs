@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { collection, doc, getDocs, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
-import { SUBSCRIPTION_PLANS, approvePaymentAndActivateUser } from '../services/FirestoreService';
+import { SUBSCRIPTION_PLANS, approvePaymentAndActivateUser, declinePayment } from '../services/FirestoreService';
 import { useAuth } from '../context/AuthContext';
 
 const toDate = (value) => {
@@ -35,19 +35,20 @@ const isActiveSubscription = (user, now = Date.now()) => {
 };
 
 const deduplicateUsers = (rows) => {
-  const seen = new Set();
+  const seenEmails = new Set();
+  const seenPhones = new Set();
   return rows.filter((user) => {
     const email = String(user.email || '').trim().toLowerCase();
-    const phone = String(user.phone || '').replace(/\\D/g, '');
-    const identity = email ? `email:${email}` : phone ? `phone:${phone}` : `id:${user.id}`;
-    if (seen.has(identity)) return false;
-    seen.add(identity);
-    return true;
+    const phone = String(user.phone || '').replace(/\D/g, '');
+    const duplicate = (email && seenEmails.has(email)) || (phone && seenPhones.has(phone));
+    if (email) seenEmails.add(email);
+    if (phone) seenPhones.add(phone);
+    return !duplicate;
   });
 };
 
 const SubscriptionManager = () => {
-  const { currentUser, banUser } = useAuth();
+  const { currentUser, banUser, isAdmin } = useAuth();
   const [users, setUsers] = useState([]);
   const [payments, setPayments] = useState([]);
   const [now, setNow] = useState(Date.now());
@@ -59,7 +60,6 @@ const SubscriptionManager = () => {
   const [editDate, setEditDate] = useState('');
   const [notice, setNotice] = useState('');
 
-  const isAdmin = currentUser?.email?.toLowerCase() === 'kaigwaakram123@gmail.com' || currentUser?.phone === '256749846848';
 
   const load = useCallback(async () => {
     if (!isAdmin) return;
@@ -235,10 +235,8 @@ const SubscriptionManager = () => {
   const rejectPayment = async (payment) => {
     setBusyFor(payment.id, true);
     try {
-      await updateDoc(doc(db, 'payments', payment.id), {
-        status: 'declined',
-        reviewedAt: serverTimestamp()
-      });
+      const result = await declinePayment(payment.id);
+      if (!result?.success) throw new Error(result?.error || 'Payment rejection failed.');
       setNotice('Payment marked as declined.');
       await load();
     } catch (error) {
