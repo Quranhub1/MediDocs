@@ -1443,65 +1443,22 @@ const RESOURCE_COUNT_CACHE_MS = 60 * 60 * 1000;
 async function buildResourceIndex() {
   if (!adminDb) throw new Error('Firebase Admin SDK is not initialized');
 
-  // Build the index with collection-group reads instead of walking every
-  // course -> semester -> unit -> documents branch. Firebase Admin bypasses
-  // client security rules, while these queries drastically reduce read count.
-  const [coursesSnapshot, semestersSnapshot, unitsSnapshot, documentsSnapshot] = await Promise.all([
+  // Read the document catalogue once. The previous implementation separately
+  // scanned courses, semesters, units and documents, multiplying Firestore
+  // reads on every cold start. Derive hierarchy metadata from document paths
+  // and document fields, while retaining the small top-level course lookup.
+  const [coursesSnapshot, documentsSnapshot] = await Promise.all([
     adminDb.collection('RESOURCES_STUDYPEDIA').get(),
-    adminDb.collectionGroup('semesters').get(),
-    adminDb.collectionGroup('courseunits').get(),
     adminDb.collectionGroup('documents').get()
   ]);
 
   const courses = coursesSnapshot.docs.map((item) => ({
     id: item.id,
-    name: item.data()?.name || item.id
+    name: item.data()?.name || item.data()?.title || item.id
   }));
-
-  const semesters = semestersSnapshot.docs.map((item) => {
-    const parts = item.ref.path.split('/');
-    const courseId = parts[1] || item.data()?.courseId || '';
-    return {
-      id: item.id,
-      name: item.data()?.name || item.id,
-      courseId
-    };
-  });
-
-  const units = unitsSnapshot.docs.map((item) => {
-    const parts = item.ref.path.split('/');
-    return {
-      id: item.id,
-      name: item.data()?.name || item.id,
-      courseId: parts[1] || item.data()?.courseId || '',
-      semesterId: parts[3] || item.data()?.semesterId || ''
-    };
-  });
-
   const courseNames = new Map(courses.map((item) => [item.id, item.name]));
-
-  const semesterNames = new Map();
-  for (const item of semestersSnapshot.docs) {
-    const parts = item.ref.path.split('/');
-    const courseId = parts[1] || item.data()?.courseId || '';
-    const semesterId = parts[3] || item.id;
-    semesterNames.set(
-      `${courseId}/${semesterId}`,
-      item.data()?.name || item.id
-    );
-  }
-
-  const unitNames = new Map();
-  for (const item of unitsSnapshot.docs) {
-    const parts = item.ref.path.split('/');
-    const courseId = parts[1] || item.data()?.courseId || '';
-    const semesterId = parts[3] || item.data()?.semesterId || '';
-    const unitId = parts[5] || item.id;
-    unitNames.set(
-      `${courseId}/${semesterId}/${unitId}`,
-      item.data()?.name || item.id
-    );
-  }
+  const semestersByKey = new Map();
+  const unitsByKey = new Map();
 
   const toMillis = (value) => {
     if (!value) return 0;
@@ -1511,32 +1468,37 @@ async function buildResourceIndex() {
     return Number.isFinite(parsed) ? parsed : 0;
   };
 
-  const allDocuments = documentsSnapshot.docs.map((document) => {
+  const allDocuments = documentsSnapshot.docs
+    .filter((document) => {
+      const parts = document.ref.path.split('/');
+      return parts.length === 8 &&
+        parts[0] === 'RESOURCES_STUDYPEDIA' &&
+        parts[2] === 'semesters' &&
+        parts[4] === 'courseunits' &&
+        parts[6] === 'documents';
+    })
+    .map((document) => {
     const data = document.data() || {};
     const parts = document.ref.path.split('/');
-
     const courseId = parts[1] || data.courseId || '';
     const semesterId = parts[3] || data.semesterId || '';
-    const unitId = parts[5] === 'courseunits' ? parts[6] : (data.unitId || null);
+    const unitId = parts[4] === 'courseunits' ? parts[5] : (data.unitId || null);
+    const courseName = data.courseName || data.course || courseNames.get(courseId) || courseId;
+    const semesterName = data.semesterName || semesterId;
+    const unitName = unitId ? (data.unitName || unitId) : null;
 
-    const courseName =
-      data.courseName ||
-      data.course ||
-      courseNames.get(courseId) ||
-      courseId;
-
-    const semesterName =
-      data.semesterName ||
-      semesterNames.get(`${courseId}/${semesterId}`) ||
-      semesterId;
-
-    const unitName = unitId
-      ? (
-          data.unitName ||
-          unitNames.get(`${courseId}/${semesterId}/${unitId}`) ||
-          unitId
-        )
-      : null;
+    if (courseId && semesterId) {
+      const key = courseId + '/' + semesterId;
+      if (!semestersByKey.has(key)) {
+        semestersByKey.set(key, { id: semesterId, name: semesterName, courseId });
+      }
+    }
+    if (courseId && semesterId && unitId) {
+      const key = courseId + '/' + semesterId + '/' + unitId;
+      if (!unitsByKey.has(key)) {
+        unitsByKey.set(key, { id: unitId, name: unitName, courseId, semesterId });
+      }
+    }
 
     return {
       id: document.id,
@@ -1584,12 +1546,12 @@ async function buildResourceIndex() {
     success: true,
     data,
     courses,
-    semesters,
-    units,
+    semesters: Array.from(semestersByKey.values()),
+    units: Array.from(unitsByKey.values()),
     courseCounts,
     totalCourses: courses.length,
-    totalSemesters: semesters.length,
-    totalUnits: units.length,
+    totalSemesters: semestersByKey.size,
+    totalUnits: unitsByKey.size,
     totalDocuments: data.length,
     generatedAt: new Date().toISOString()
   };
@@ -1849,18 +1811,34 @@ app.get('/api/resources/count', async (req, res) => {
   }
   try {
     if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available', totalDocuments: 0 });
+
+    // Firestore aggregation counts index entries without downloading all
+    // 8,000+ document payloads. Keep this endpoint independent from the
+    // full resource-index build so the homepage count stays inexpensive.
     const snapshot = await adminDb.collectionGroup('documents').count().get();
     const totalDocuments = Number(snapshot.data().count) || 0;
     resourceCountCache = { value: totalDocuments, cachedAt: Date.now() };
     console.info('[RESOURCES] Aggregate resource count refreshed:', totalDocuments);
     return res.json({ success: true, totalDocuments });
   } catch (error) {
-    const quotaExceeded = error?.code === 8 || String(error?.message || '').includes('RESOURCE_EXHAUSTED') || String(error?.message || '').includes('Quota exceeded');
+    const quotaExceeded = error?.code === 8 ||
+      String(error?.message || '').includes('RESOURCE_EXHAUSTED') ||
+      String(error?.message || '').includes('Quota exceeded');
     console.error('[RESOURCES] Aggregate resource count failed:', { code: error?.code, message: error?.message });
     if (resourceCountCache.value !== null) {
       return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true, stale: true });
     }
-    return res.status(quotaExceeded ? 503 : 500).json({ success: false, quotaExceeded, totalDocuments: 0, error: quotaExceeded ? 'Firestore quota temporarily exceeded' : 'Resource count unavailable' });
+    if (resourceIndexCache.data && Number.isFinite(Number(resourceIndexCache.data.totalDocuments))) {
+      const totalDocuments = Number(resourceIndexCache.data.totalDocuments) || 0;
+      resourceCountCache = { value: totalDocuments, cachedAt: resourceIndexCache.cachedAt };
+      return res.json({ success: true, totalDocuments, cached: true, stale: true });
+    }
+    return res.status(quotaExceeded ? 503 : 500).json({
+      success: false,
+      quotaExceeded,
+      totalDocuments: 0,
+      error: quotaExceeded ? 'Firestore quota temporarily exceeded' : 'Resource count unavailable'
+    });
   }
 });
 
