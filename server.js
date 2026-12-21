@@ -986,7 +986,7 @@ const streamWebResponseToExpress = async (response, res, options = {}) => {
     (download ? 'attachment' : 'inline') +
       '; filename="' + finalFilename.replace(/"/g, '\\"') + '"'
   );
-  res.setHeader('Cache-Control', 'private, max-age=300');
+  res.setHeader('Cache-Control', 'private, no-store');
 
   if (!response.body) return res.end();
   Readable.fromWeb(response.body).pipe(res);
@@ -1058,7 +1058,7 @@ const streamMegaDocument = async (sourceUrl, res, options = {}) => {
     (download ? 'attachment' : 'inline') +
       '; filename="' + finalFilename.replace(/"/g, '\\"') + '"'
   );
-  res.setHeader('Cache-Control', 'private, max-age=300');
+  res.setHeader('Cache-Control', 'private, no-store');
 
   stream.pipe(res);
 };
@@ -1099,27 +1099,31 @@ app.get('/api/document/content', async (req, res) => {
 
   const isAdmin = isConfiguredAdmin(decodedToken.email || '');
   try {
-    const [documentSnapshot, userSnapshot] = await Promise.all([
-      adminDb.doc(documentPath).get(),
-      isAdmin ? Promise.resolve(null) : adminDb.collection('users').doc(decodedToken.uid).get()
-    ]);
+    const documentRef = adminDb.doc(documentPath);
+    const userRef = adminDb.collection('users').doc(decodedToken.uid);
+    const accessId = require('crypto').createHash('sha256').update(documentPath).digest('hex');
+    const accessRef = userRef.collection('freeDocumentViews').doc(accessId);
 
-    if (!documentSnapshot.exists) {
-      return res.status(404).json({ success: false, error: 'This document is no longer available.' });
-    }
+    const accessResult = await adminDb.runTransaction(async (transaction) => {
+      const [documentSnapshot, userSnapshot, accessSnapshot] = await Promise.all([
+        transaction.get(documentRef),
+        isAdmin ? Promise.resolve(null) : transaction.get(userRef),
+        isAdmin ? Promise.resolve(null) : transaction.get(accessRef)
+      ]);
 
-    const documentData = documentSnapshot.data() || {};
-    if (String(documentData.status || '').toLowerCase() === 'deleted') {
-      return res.status(404).json({ success: false, error: 'This document is no longer available.' });
-    }
+      if (!documentSnapshot.exists) return { errorStatus: 404, error: 'This document is no longer available.' };
+      const documentData = documentSnapshot.data() || {};
+      if (String(documentData.status || '').toLowerCase() === 'deleted') {
+        return { errorStatus: 404, error: 'This document is no longer available.' };
+      }
+      if (isAdmin) return { documentData };
 
-    if (!isAdmin) {
       if (!userSnapshot?.exists) {
-        return res.status(403).json({ success: false, error: 'Your MediDocs account profile could not be verified.' });
+        return { errorStatus: 403, error: 'Your MediDocs account profile could not be verified.' };
       }
       const profile = userSnapshot.data() || {};
       if (profile.banned === true) {
-        return res.status(403).json({ success: false, error: 'This account is not permitted to access documents.' });
+        return { errorStatus: 403, error: 'This account is not permitted to access documents.' };
       }
 
       const expiry = toDate(profile.subscriptionExpiry);
@@ -1127,12 +1131,42 @@ app.get('/api/document/content', async (req, res) => {
         profile.subscriptionApproved === true &&
         profile.subscriptionStatus === 'active' &&
         (!profile.subscriptionExpiry || (expiry && expiry.getTime() > Date.now()));
+      const isPremiumDocument = String(documentData.status || 'free').toLowerCase() === 'premium';
 
-      if (String(documentData.status || 'free').toLowerCase() === 'premium' && !hasActiveSubscription) {
-        return res.status(403).json({ success: false, error: 'An active subscription is required for this premium document.' });
+      if (isPremiumDocument && !hasActiveSubscription) {
+        return { errorStatus: 403, error: 'An active subscription is required for this premium document.' };
       }
+
+      // Enforce the same three-distinct-document free allowance on the server.
+      // The transaction makes concurrent requests for different documents safe.
+      if (!hasActiveSubscription && !accessSnapshot.exists) {
+        const freeDocumentViewCount = Math.max(0, Number(profile.freeDocumentViewCount) || 0);
+        if (freeDocumentViewCount >= 3) {
+          return { errorStatus: 429, error: 'Your three free document views have been used. An active subscription is required to continue.' };
+        }
+        const timestamp = global.FirestoreFieldValue.serverTimestamp();
+        transaction.create(accessRef, {
+          documentPath,
+          viewedAt: timestamp
+        });
+        transaction.update(userRef, {
+          freeDocumentViewCount: freeDocumentViewCount + 1,
+          freeDocumentLastViewedAt: timestamp
+        });
+      }
+
+      return { documentData };
+    });
+
+    if (accessResult.errorStatus) {
+      return res.status(accessResult.errorStatus).json({
+        success: false,
+        error: accessResult.error,
+        limitReached: accessResult.errorStatus === 429
+      });
     }
 
+    const documentData = accessResult.documentData;
     const sourceCandidates = [
       documentData.fileUrl, documentData.fileURL, documentData.file_url,
       documentData.downloadUrl, documentData.downloadURL, documentData.download_url,
