@@ -122,6 +122,8 @@ const updatePageMeta = (view) => {
   };
 
   setMeta('description', m.description);
+  // Admin and account pages are application surfaces, not public search results.
+  setMeta('robots', ['admin', 'profile'].includes(view) ? 'noindex, nofollow' : 'index, follow');
   setOg('og:title', m.title);
   setOg('og:description', m.description);
   setOg('og:url', url);
