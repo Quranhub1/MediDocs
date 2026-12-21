@@ -109,6 +109,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [auditLogs, setAuditLogs] = useState([]);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState('');
+  const [auditRefreshKey, setAuditRefreshKey] = useState(0);
   const [courses, setCourses] = useState([]);
   const [semesters, setSemesters] = useState([]);
   const [units, setUnits] = useState([]);
@@ -439,7 +440,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     };
     void loadAuditLogs();
     return () => { cancelled = true; };
-  }, [activeTab, isAdmin, currentUser]);
+  }, [activeTab, isAdmin, currentUser, auditRefreshKey]);
 
   const saveConfig = async (e) => {
     e.preventDefault();
@@ -2046,7 +2047,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                     <p className="text-sm text-gray-500 mt-1">Recent privileged actions recorded by the MediDocs server.</p>
                   </div>
                   <button
-                    onClick={() => handleTabChange('audit')}
+                    onClick={() => setAuditRefreshKey((value) => value + 1)}
                     className="px-4 py-2 rounded-lg border border-gray-300 text-sm hover:bg-gray-50"
                   >
                     Refresh
