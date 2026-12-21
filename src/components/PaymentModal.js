@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { submitPayment, SUBSCRIPTION_PLANS } from '../services/FirestoreService';
 import { useAuth } from '../context/AuthContext';
-import { serverTimestamp } from 'firebase/firestore';
 
 const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) => {
   const { userProfile, currentUser, isAuthenticated } = useAuth();
@@ -28,7 +27,6 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
   const getPlanDetails = () => SUBSCRIPTION_PLANS[selectedPlanKey] || SUBSCRIPTION_PLANS.monthly;
 
   const handleSubmit = async () => {
-    const plan = getPlanDetails();
     if (!isAuthenticated || !currentUser?.uid || !phoneNumber.trim() || !email.trim() || !transactionId.trim()) {
       setSubmitError('Enter your email, mobile money number and transaction ID.');
       setSubmitStatus('error');
@@ -39,13 +37,9 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
     const paymentData = {
       userId: currentUser.uid,
       reference: transactionId.trim(),
-      amount: plan.amount,
       phoneNumber: phoneNumber.trim(),
       email: email.trim().toLowerCase(),
-      plan: selectedPlanKey,
-      planLabel: plan.label,
-      status: 'pending_review',
-      createdAt: serverTimestamp()
+      plan: selectedPlanKey
     };
 
     try {
