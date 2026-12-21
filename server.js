@@ -101,6 +101,116 @@ const authenticateAdminRequest = async (req, res) => {
   return decodedToken;
 };
 
+// Submit manual mobile-money payments through the Admin SDK so duplicate
+// reference checks can safely span all users without exposing payment records.
+app.post('/api/payments/submit', async (req, res) => {
+  try {
+    if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
+      return res.status(503).json({ success: false, error: 'Payment submission service is not configured' });
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) return res.status(401).json({ success: false, error: 'Authentication is required' });
+
+    let decodedToken;
+    try {
+      decodedToken = await adminAuth.verifyIdToken(token);
+    } catch {
+      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    }
+
+    const userId = decodedToken.uid;
+    const reference = String(req.body?.reference || '').trim().replace(/\s+/g, '').toUpperCase();
+    if (!reference) return res.status(400).json({ success: false, error: 'A transaction ID is required.' });
+    if (!/^[A-Z0-9._~-]+$/.test(reference)) {
+      return res.status(400).json({ success: false, error: 'Transaction IDs may contain only letters, numbers, dots, underscores, and hyphens.' });
+    }
+
+    const phoneNumber = String(req.body?.phoneNumber || '').trim();
+    const email = String(req.body?.email || decodedToken.email || '').trim().toLowerCase();
+    const planKey = String(req.body?.plan || 'monthly');
+    const plans = {
+      weekly: { amount: 5000, label: 'Weekly · 7 days' },
+      monthly: { amount: 10000, label: 'Monthly · 30 days' },
+      quarterly: { amount: 25000, label: 'Quarterly · 13 weeks' },
+      semester: { amount: 30000, label: 'Semester · 6 months' },
+      yearly: { amount: 100000, label: 'Annual · 12 months' }
+    };
+    const plan = plans[planKey];
+    if (!phoneNumber || !email) {
+      return res.status(400).json({ success: false, error: 'A mobile money number and email address are required.' });
+    }
+    if (!plan) return res.status(400).json({ success: false, error: 'Select a valid subscription plan.' });
+
+    const paymentId = reference;
+    const paymentRef = adminDb.collection('payments').doc(paymentId);
+    const userRef = adminDb.collection('users').doc(userId);
+    const payments = adminDb.collection('payments');
+    const duplicateReferenceQuery = payments.where('referenceNormalized', '==', reference);
+    const legacyReferenceQuery = payments.where('reference', '==', reference);
+    const userPaymentsQuery = payments.where('userId', '==', userId);
+
+    await adminDb.runTransaction(async (transaction) => {
+      const [existingReference, duplicateReferences, legacyReferences, userPayments, userSnapshot] = await Promise.all([
+        transaction.get(paymentRef),
+        transaction.get(duplicateReferenceQuery),
+        transaction.get(legacyReferenceQuery),
+        transaction.get(userPaymentsQuery),
+        transaction.get(userRef)
+      ]);
+
+      if (existingReference.exists || !duplicateReferences.empty || !legacyReferences.empty) {
+        throw new Error('This transaction ID has already been submitted. Check the ID or contact support if you believe this is an error.');
+      }
+      if (!userSnapshot.exists) throw new Error('Your account profile could not be found. Please sign in again.');
+
+      const hasPendingPayment = userPayments.docs.some((paymentDoc) =>
+        ['pending_review', 'pending_verification', 'pending'].includes(String(paymentDoc.data().status || '').toLowerCase())
+      );
+      if (hasPendingPayment || userSnapshot.data().pendingPaymentId) {
+        throw new Error('You already have a payment awaiting verification. Please wait for the review before submitting another payment.');
+      }
+
+      const profile = userSnapshot.data();
+      const rawExpiry = profile.subscriptionExpiry;
+      const expiry = rawExpiry && typeof rawExpiry.toDate === 'function'
+        ? rawExpiry.toDate()
+        : rawExpiry ? new Date(rawExpiry) : null;
+      if (profile.subscriptionApproved === true && expiry && expiry.getTime() > Date.now()) {
+        throw new Error(`Your subscription is already active until ${expiry.toLocaleDateString()}. A second payment submission is not required.`);
+      }
+
+      transaction.create(paymentRef, {
+        userId,
+        reference,
+        referenceNormalized: reference,
+        amount: plan.amount,
+        phoneNumber,
+        email,
+        plan: planKey,
+        planLabel: plan.label,
+        status: 'pending_review',
+        createdAt: global.FirestoreFieldValue.serverTimestamp()
+      });
+      transaction.update(userRef, {
+        pendingPaymentId: paymentId,
+        pendingPaymentReference: reference,
+        updatedAt: global.FirestoreFieldValue.serverTimestamp()
+      });
+    });
+
+    return res.status(201).json({ success: true, id: paymentId });
+  } catch (error) {
+    const message = error?.message || 'Unable to submit payment for review.';
+    if (/already been submitted|awaiting verification|already active|profile could not be found/i.test(message)) {
+      return res.status(409).json({ success: false, error: message });
+    }
+    console.error('[PAYMENTS] Manual payment submission failed:', error);
+    return res.status(500).json({ success: false, error: 'Unable to submit payment for review. Please try again.' });
+  }
+});
+
 const getAdminProfile = (uid, email, existing = {}) => ({
   uid,
   email: email || existing.email || ADMIN_EMAIL,
