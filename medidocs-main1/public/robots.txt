@@ -1,0 +1,14 @@
+User-agent: *
+Allow: /
+
+# Keep authenticated and utility-only views out of search results.
+Disallow: /admin
+Disallow: /profile
+Disallow: /semesters
+Disallow: /courseunits
+Disallow: /documents
+Disallow: /api/
+Disallow: /node_modules/
+Disallow: /src/
+
+Sitemap: https://medidocs.onrender.com/sitemap.xml
