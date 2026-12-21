@@ -1430,7 +1430,7 @@ const toDate = (value) => {
 };
 
 const resourceIndexCache = { data: null, cachedAt: 0 };
-const RESOURCE_INDEX_CACHE_MS = 60 * 60 * 1000; // Reuse the catalogue index for one hour to limit full collection-group scans.
+const RESOURCE_INDEX_CACHE_MS = 6 * 60 * 60 * 1000; // Reuse the catalogue index for six hours to reduce repeated full collection-group scans.
 const RESOURCE_INDEX_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
 let resourceIndexFailureAt = 0;
 let resourceIndexFailureError = null;
@@ -1438,7 +1438,7 @@ let resourceIndexFailureError = null;
 // identical Firestore hierarchy scans at the same time.
 let resourceIndexRefreshPromise = null;
 let resourceCountCache = { value: null, cachedAt: 0 };
-const RESOURCE_COUNT_CACHE_MS = 60 * 60 * 1000;
+const RESOURCE_COUNT_CACHE_MS = 6 * 60 * 60 * 1000;
 
 async function buildResourceIndex() {
   if (!adminDb) throw new Error('Firebase Admin SDK is not initialized');
@@ -1904,14 +1904,28 @@ app.get('/api/resources/index', async (req, res) => {
   }
 });
 
+const dailyReportCache = { data: null, cachedAt: 0 };
+const ADMIN_REPORT_CACHE_MS = 10 * 60 * 1000;
+
 app.get('/api/daily-report-data', async (req, res) => {
   try {
     if (!(await authenticateAdminRequest(req, res))) return;
     if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available' });
+
+    // This report is an administrative dashboard snapshot, not a live feed.
+    // Reuse the previous result to avoid repeatedly downloading every user
+    // and payment document whenever an administrator refreshes the page.
+    if (dailyReportCache.data && Date.now() - dailyReportCache.cachedAt < ADMIN_REPORT_CACHE_MS) {
+      return res.json({ ...dailyReportCache.data, cached: true });
+    }
+
     const now = new Date();
     const previous24Hours = new Date(now.getTime() - 24 * 60 * 60 * 1000);
     const date = new Intl.DateTimeFormat('en-UG', { timeZone: 'Africa/Kampala', year: 'numeric', month: 'long', day: 'numeric' }).format(now);
-    const [usersSnapshot, paymentsSnapshot] = await Promise.all([adminDb.collection('users').get(), adminDb.collection('payments').get()]);
+    const [usersSnapshot, paymentsSnapshot] = await Promise.all([
+      adminDb.collection('users').get(),
+      adminDb.collection('payments').get()
+    ]);
     const users = usersSnapshot.docs.map(doc => doc.data());
     const payments = paymentsSnapshot.docs.map(doc => doc.data());
     const newUsers = users.filter(user => { const createdAt = toDate(user.createdAt); return createdAt && createdAt >= previous24Hours && createdAt <= now; }).length;
@@ -1922,10 +1936,27 @@ app.get('/api/daily-report-data', async (req, res) => {
     const approvedPayments = recentPayments.filter(payment => payment.status === 'approved' || payment.status === 'success').length;
     const declinedPayments = recentPayments.filter(payment => payment.status === 'declined').length;
     const memory = process.memoryUsage();
-    res.json({ success: true, date, period: 'Last 24 hours', newUsers, totalUsers: users.length, activeSubscriptions, expiredSubscriptions, bannedAccounts, paymentsReceived: recentPayments.length, approvedPayments, declinedPayments, application: { uptimeSeconds: Math.round(process.uptime()), nodeVersion: process.version, memoryRssMb: Number((memory.rss / 1024 / 1024).toFixed(1)), heapUsedMb: Number((memory.heapUsed / 1024 / 1024).toFixed(1)) }, httpRequests: 'Not tracked', p95Latency: 'Not tracked', cpuUsage: 'Not tracked', memoryUsage: `${(memory.rss / 1024 / 1024).toFixed(1)} MB RSS` });
+    const payload = {
+      success: true, date, period: 'Last 24 hours', newUsers, totalUsers: users.length,
+      activeSubscriptions, expiredSubscriptions, bannedAccounts,
+      paymentsReceived: recentPayments.length, approvedPayments, declinedPayments,
+      application: {
+        uptimeSeconds: Math.round(process.uptime()), nodeVersion: process.version,
+        memoryRssMb: Number((memory.rss / 1024 / 1024).toFixed(1)),
+        heapUsedMb: Number((memory.heapUsed / 1024 / 1024).toFixed(1))
+      },
+      httpRequests: 'Not tracked', p95Latency: 'Not tracked', cpuUsage: 'Not tracked',
+      memoryUsage: `${(memory.rss / 1024 / 1024).toFixed(1)} MB RSS`
+    };
+    dailyReportCache.data = payload;
+    dailyReportCache.cachedAt = Date.now();
+    return res.json(payload);
   } catch (error) {
     console.error('Daily report data error:', error);
-    res.status(500).json({ success: false, error: 'Unable to generate daily report data' });
+    if (dailyReportCache.data) {
+      return res.json({ ...dailyReportCache.data, cached: true, stale: true });
+    }
+    return res.status(500).json({ success: false, error: 'Unable to generate daily report data' });
   }
 });
 
@@ -2084,23 +2115,37 @@ app.post('/api/notify/email', emailNotificationLimiter, async (req, res) => {
   }
 });
 
+const expiringSubscriptionsCache = { data: null, cachedAt: 0 };
+
 app.get('/api/subscriptions/expiring', generalLimiter, async (req, res) => {
   try {
     if (!(await authenticateAdminRequest(req, res))) return;
     if (!adminDb) return res.status(503).json({ success: false, error: 'Admin SDK not initialized' });
-    const snapshot = await adminDb.collection('users').get();
-    const fiveDaysFromNow = new Date();
+
+    // Avoid a full users-collection scan on every admin dashboard visit.
+    if (expiringSubscriptionsCache.data && Date.now() - expiringSubscriptionsCache.cachedAt < ADMIN_REPORT_CACHE_MS) {
+      return res.json({ success: true, data: expiringSubscriptionsCache.data, cached: true });
+    }
+
+    const now = new Date();
+    const fiveDaysFromNow = new Date(now);
     fiveDaysFromNow.setDate(fiveDaysFromNow.getDate() + 5);
+    const snapshot = await adminDb.collection('users').get();
     const expiringUsers = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })).filter(user => {
       if (user.role === 'admin' && user.accessLevel === 'permanent') return false;
       if (!user.subscriptionExpiry || !user.subscriptionApproved) return false;
       const expiry = user.subscriptionExpiry.toDate ? user.subscriptionExpiry.toDate() : new Date(user.subscriptionExpiry);
-      return expiry <= fiveDaysFromNow && expiry > new Date();
+      return expiry <= fiveDaysFromNow && expiry > now;
     });
-    res.json({ success: true, data: expiringUsers });
+    expiringSubscriptionsCache.data = expiringUsers;
+    expiringSubscriptionsCache.cachedAt = Date.now();
+    return res.json({ success: true, data: expiringUsers });
   } catch (error) {
     console.error('Error fetching expiring subscriptions:', error);
-    res.status(500).json({ success: false, error: error.message });
+    if (expiringSubscriptionsCache.data) {
+      return res.json({ success: true, data: expiringSubscriptionsCache.data, cached: true, stale: true });
+    }
+    return res.status(500).json({ success: false, error: 'Unable to fetch expiring subscriptions' });
   }
 });
 
