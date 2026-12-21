@@ -1,0 +1,64 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useWindowVirtualizer } from '@tanstack/react-virtual';
+
+/**
+ * Window-virtualized document grid. The grid virtualizes rows (not individual
+ * cards), preserving the responsive 1/2/3-column layout while keeping large
+ * Firestore document collections inexpensive to render.
+ */
+const VirtualizedDocumentGrid = ({ items, renderItem }) => {
+  const [columns, setColumns] = useState(() => {
+    if (typeof window === 'undefined') return 1;
+    if (window.innerWidth >= 1280) return 3;
+    if (window.innerWidth >= 640) return 2;
+    return 1;
+  });
+
+  useEffect(() => {
+    const updateColumns = () => {
+      setColumns(window.innerWidth >= 1280 ? 3 : window.innerWidth >= 640 ? 2 : 1);
+    };
+    window.addEventListener('resize', updateColumns, { passive: true });
+    return () => window.removeEventListener('resize', updateColumns);
+  }, []);
+
+  const rows = useMemo(() => {
+    const result = [];
+    for (let index = 0; index < items.length; index += columns) {
+      result.push(items.slice(index, index + columns));
+    }
+    return result;
+  }, [items, columns]);
+
+  const virtualizer = useWindowVirtualizer({
+    count: rows.length,
+    estimateSize: () => 440,
+    overscan: 3
+  });
+
+  if (items.length <= 18) {
+    return (
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+        {items.map((item) => renderItem(item))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+      {virtualizer.getVirtualItems().map((virtualRow) => (
+        <div
+          key={virtualRow.key}
+          data-index={virtualRow.index}
+          ref={virtualizer.measureElement}
+          className="absolute left-0 top-0 grid w-full grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3"
+          style={{ transform: `translateY(${virtualRow.start}px)` }}
+        >
+          {rows[virtualRow.index].map((item) => renderItem(item))}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+export default VirtualizedDocumentGrid;
