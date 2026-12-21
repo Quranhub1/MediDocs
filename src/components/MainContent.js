@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import Loader from './Loader';
+import VirtualizedDocumentGrid from './VirtualizedDocumentGrid';
 import { BookOpen, Download, FileText } from 'lucide-react';
 import LatestDocuments from './LatestDocuments';
 import CourseGrid from './CourseGrid';
@@ -100,6 +102,41 @@ const [statsLoading, setStatsLoading] = useState(true);
   const thumbnailJobsRef = useRef(new Set());
   const thumbnailGenerationRunningRef = useRef(false);
 
+  // Cache one-shot homepage reads and aggregate counts. Real-time course,
+  // semester, unit and document subscriptions remain Firestore onSnapshot feeds.
+  const latestDocumentsQuery = useQuery({
+    queryKey: ['latest-documents', resourceRefreshKey],
+    queryFn: async () => {
+      const result = await fetchLatestDocuments(10, resourceRefreshKey > 0);
+      if (!result?.success) throw new Error(result?.error || 'Latest documents are temporarily unavailable');
+      return (result.data || []).filter((item) => item?.status !== 'deleted').slice(0, 10);
+    },
+    staleTime: 30 * 1000
+  });
+
+  const hierarchyStatsQuery = useQuery({
+    queryKey: ['course-hierarchy-stats', courses.map((course) => course.id).sort()],
+    enabled: courses.length > 0,
+    queryFn: async () => {
+      const courseResults = await Promise.all(courses.map(async (course) => {
+        const semesterResult = await fetchSemesters(course.id);
+        if (!semesterResult?.success) return { semesters: 0, units: 0 };
+        const unitResults = await Promise.all(
+          semesterResult.data.map((semester) => fetchCourseUnits(course.id, semester.id))
+        );
+        return {
+          semesters: semesterResult.data.length,
+          units: unitResults.reduce((total, result) => total + (result?.success ? result.data.length : 0), 0)
+        };
+      }));
+      return courseResults.reduce((totals, result) => ({
+        totalSemesters: totals.totalSemesters + result.semesters,
+        totalCourseUnits: totals.totalCourseUnits + result.units
+      }), { totalSemesters: 0, totalCourseUnits: 0 });
+    },
+    staleTime: 5 * 60 * 1000
+  });
+
   useEffect(() => {
     // An unread activation notice is shown when the user next logs in, or
     // immediately if approval arrives while their session is already open.
@@ -128,48 +165,23 @@ const [statsLoading, setStatsLoading] = useState(true);
   };
 
   useEffect(() => {
-    let mounted = true;
-    setLoading(true);
-    setLoadError(null);
-
-    // A stalled resource request must never leave the entire homepage behind
-    // an endless loading screen. The service request has its own 10s timeout;
-    // this UI guard is a final fallback for unexpected promise stalls.
-    const loadingFailsafe = window.setTimeout(() => {
-      if (!mounted) return;
-      console.warn('[RESOURCES] Homepage loading guard reached its timeout.');
-      setLoadError('Study materials are taking longer than expected to load. You can retry without refreshing the page.');
-      setLoading(false);
-    }, 15000);
-
-    // Explicit retries bypass browser/server homepage caches where safe.
-    void fetchLatestDocuments(10, resourceRefreshKey > 0).then((result) => {
-      if (!mounted) return;
-      if (!result?.success) {
-        console.error('[RESOURCES] Latest documents could not be loaded:', result?.error || 'Unknown resource index error');
-        setLoadError(result?.error || 'Latest documents are temporarily unavailable');
-        setLoading(false);
-        window.clearTimeout(loadingFailsafe);
-        return;
-      }
-      const resources = (result.data || []).filter((item) => item?.status !== 'deleted');
-      setLatestDocuments(resources.slice(0, 10));
+    if (latestDocumentsQuery.isPending) {
+      setLoading(true);
+      setLoadError(null);
+      return;
+    }
+    if (latestDocumentsQuery.isSuccess) {
+      setLatestDocuments(latestDocumentsQuery.data || []);
       setLoading(false);
       setLoadError(null);
-      window.clearTimeout(loadingFailsafe);
-    }).catch((error) => {
-      if (!mounted) return;
-      console.error('[RESOURCES] Lightweight index failed:', error);
-      setLoadError(error?.message || 'Latest documents are temporarily unavailable');
+      return;
+    }
+    if (latestDocumentsQuery.isError) {
+      console.error('[RESOURCES] Latest documents query failed:', latestDocumentsQuery.error);
+      setLoadError(latestDocumentsQuery.error?.message || 'Latest documents are temporarily unavailable');
       setLoading(false);
-      window.clearTimeout(loadingFailsafe);
-    });
-
-    return () => {
-      mounted = false;
-      window.clearTimeout(loadingFailsafe);
-    };
-  }, [resourceRefreshKey]);
+    }
+  }, [latestDocumentsQuery.isPending, latestDocumentsQuery.isSuccess, latestDocumentsQuery.isError, latestDocumentsQuery.data, latestDocumentsQuery.error]);
 
   useEffect(() => {
     // Keep the course listener stable; retrying latest documents should not
@@ -183,89 +195,91 @@ const [statsLoading, setStatsLoading] = useState(true);
     setTotalCourses(courses.length);
   }, [courses]);
 
-  // Count total semesters and course units across all courses for homepage stat cards.
-  // Mirrors the navigation hierarchy: course → semester → course unit.
+  // The aggregate count query runs independent Firestore reads in parallel
+  // and is cached for five minutes instead of serially traversing the hierarchy.
   useEffect(() => {
-    let active = true;
-    let totalSems = 0;
-    let totalUnits = 0;
-    const statsTimeoutId = window.setTimeout(() => {
-      if (!active) return;
-      console.warn('[STATS] Course hierarchy count loading timed out; showing partial totals.');
-      setTotalSemesters(totalSems);
-      setTotalCourseUnits(totalUnits);
+    if (courses.length === 0) {
+      setTotalSemesters(0);
+      setTotalCourseUnits(0);
       setStatsLoading(false);
-    }, 20000);
-
-    const loadCounts = async () => {
+    } else if (hierarchyStatsQuery.isPending) {
       setStatsLoading(true);
-      try {
-        for (const course of courses) {
-          if (!active) break;
-          const semResult = await fetchSemesters(course.id);
-          if (semResult?.success) {
-            totalSems += semResult.data.length;
-            for (const sem of semResult.data) {
-              if (!active) break;
-              const unitResult = await fetchCourseUnits(course.id, sem.id);
-              if (unitResult?.success) {
-                totalUnits += unitResult.data.length;
-              }
-            }
-          }
-        }
-        if (active) {
-          setTotalSemesters(totalSems);
-          setTotalCourseUnits(totalUnits);
-          setStatsLoading(false);
-        }
-      } catch (error) {
-        console.error('[STATS] Failed to load course hierarchy counts:', error);
-        if (active) setStatsLoading(false);
-      }
-    };
+    } else if (hierarchyStatsQuery.isSuccess) {
+      setTotalSemesters(hierarchyStatsQuery.data.totalSemesters);
+      setTotalCourseUnits(hierarchyStatsQuery.data.totalCourseUnits);
+      setStatsLoading(false);
+    } else if (hierarchyStatsQuery.isError) {
+      console.error('[STATS] Failed to load course hierarchy counts:', hierarchyStatsQuery.error);
+      setStatsLoading(false);
+    }
+  }, [courses.length, hierarchyStatsQuery.isPending, hierarchyStatsQuery.isSuccess, hierarchyStatsQuery.isError, hierarchyStatsQuery.data, hierarchyStatsQuery.error]);
 
-    void loadCounts();
-    return () => {
-      active = false;
-      window.clearTimeout(statsTimeoutId);
-    };
-  }, [courses]);
+  const createNavigationSnapshot = () => ({
+    course: selectedCourse,
+    semester: selectedSemester,
+    unit: selectedUnit,
+    semesters,
+    courseUnits,
+    documents
+  });
+
+  const restoreNavigationSnapshot = (saved) => {
+    const snapshot = saved && typeof saved === 'object' ? saved : {};
+    setSelectedCourse(snapshot.course || null);
+    setSelectedSemester(snapshot.semester || null);
+    setSelectedUnit(snapshot.unit || null);
+    setSemesters(Array.isArray(snapshot.semesters) ? snapshot.semesters : []);
+    setCourseUnits(Array.isArray(snapshot.courseUnits) ? snapshot.courseUnits : []);
+    setDocuments(Array.isArray(snapshot.documents) ? snapshot.documents : []);
+    setSelectedDocument(null);
+    setShowReader(false);
+    setSubLoadError('');
+    setSubLoading(Boolean(snapshot.course || snapshot.semester || snapshot.unit));
+  };
 
   useEffect(() => {
-    // Restore first, then allow persistence. Without this gate the save effect
-    // can overwrite the last-known navigation snapshot with initial empty state
-    // during the same mount that is trying to restore it.
+    // Prefer the snapshot attached to this exact browser-history entry. The
+    // sessionStorage value remains a fallback for older entries and reloads.
     try {
-      const saved = JSON.parse(sessionStorage.getItem('medidocs_navigation_state_v1') || 'null');
-      if (saved && typeof saved === 'object') {
-        if (saved.course) setSelectedCourse(saved.course);
-        if (saved.semester) setSelectedSemester(saved.semester);
-        if (saved.unit) setSelectedUnit(saved.unit);
-        if (Array.isArray(saved.semesters)) setSemesters(saved.semesters);
-        if (Array.isArray(saved.courseUnits)) setCourseUnits(saved.courseUnits);
-        if (Array.isArray(saved.documents)) setDocuments(saved.documents);
-      }
+      const historySnapshot = window.history.state?.medidocsNavigation;
+      const storedSnapshot = JSON.parse(sessionStorage.getItem('medidocs_navigation_state_v1') || 'null');
+      restoreNavigationSnapshot(historySnapshot || storedSnapshot);
     } catch (error) {
       console.info('[NAVIGATION] Saved navigation state unavailable:', error?.message);
     } finally {
       setNavigationRestored(true);
     }
+
+    const restoreFromHistory = (event) => {
+      // Each Back/Forward entry owns its own course → semester → unit state.
+      // Never reuse a snapshot belonging to a different history entry.
+      restoreNavigationSnapshot(event.state?.medidocsNavigation || null);
+    };
+
+    window.addEventListener('popstate', restoreFromHistory);
+    return () => window.removeEventListener('popstate', restoreFromHistory);
   }, []);
 
   useEffect(() => {
     if (!navigationRestored) return;
+    const snapshot = createNavigationSnapshot();
     try {
-      sessionStorage.setItem('medidocs_navigation_state_v1', JSON.stringify({
-        course: selectedCourse,
-        semester: selectedSemester,
-        unit: selectedUnit,
-        semesters,
-        courseUnits,
-        documents
-      }));
+      sessionStorage.setItem('medidocs_navigation_state_v1', JSON.stringify(snapshot));
     } catch (error) {
       console.info('[NAVIGATION] Could not persist navigation state:', error?.message);
+    }
+
+    // Preserve the route metadata written by App.js while attaching the
+    // hierarchy selection to the current history entry.
+    try {
+      const currentState = window.history.state || {};
+      window.history.replaceState(
+        { ...currentState, medidocsNavigation: snapshot },
+        '',
+        window.location.href
+      );
+    } catch (error) {
+      console.info('[NAVIGATION] Could not attach state to browser history:', error?.message);
     }
   }, [navigationRestored, selectedCourse, selectedSemester, selectedUnit, semesters, courseUnits, documents]);
 
@@ -817,8 +831,7 @@ const [statsLoading, setStatsLoading] = useState(true);
                   <button type="button" onClick={() => setContentRetryKey((key) => key + 1)} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700">Retry loading documents</button>
                 </div>
               ) : documents.length > 0 ? (
-                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
-                  {documents.map((doc) => {
+                <VirtualizedDocumentGrid items={documents} renderItem={(doc) => {
                     const thumbnail = getDocumentThumbnail(doc);
                     const documentUrl = getDocumentUrl(doc);
                     return (
@@ -874,8 +887,7 @@ const [statsLoading, setStatsLoading] = useState(true);
                         </div>
                       </article>
                     );
-                  })}
-                </div>
+                }} />
               ) : (
                 <div className="rounded-2xl border border-dashed border-gray-300 bg-white/70 px-6 py-12 text-center dark:border-gray-700 dark:bg-gray-800/60">
                   <FileText className="mx-auto h-10 w-10 text-gray-400" aria-hidden="true" />
