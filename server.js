@@ -1688,39 +1688,19 @@ const escapeXml = (value) => String(value || '')
 const generateSitemapXml = async () => {
   const now = new Date().toISOString();
   const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\/$/, '');
+  // Keep sitemap entries aligned with VALID_VIEWS in src/App.js. This SPA
+  // does not currently resolve per-course, articles, search, or terms routes.
+  // Do not emit lastmod until real content modification timestamps are available.
   const staticUrls = [
-    { loc: '/', lastmod: now, changefreq: 'daily', priority: '1.0' },
-    { loc: '/courses', lastmod: now, changefreq: 'weekly', priority: '0.9' },
-    { loc: '/articles', lastmod: now, changefreq: 'weekly', priority: '0.9' },
-    { loc: '/search', lastmod: now, changefreq: 'monthly', priority: '0.8' },
-    { loc: '/about', lastmod: now, changefreq: 'monthly', priority: '0.7' },
-    { loc: '/contact', lastmod: now, changefreq: 'monthly', priority: '0.7' },
-    { loc: '/privacy', lastmod: now, changefreq: 'yearly', priority: '0.3' },
-    { loc: '/terms', lastmod: now, changefreq: 'yearly', priority: '0.3' },
+    { loc: '/', changefreq: 'daily', priority: '1.0' },
+    { loc: '/courses', changefreq: 'weekly', priority: '0.9' },
+    { loc: '/about', changefreq: 'monthly', priority: '0.7' },
+    { loc: '/contact', changefreq: 'monthly', priority: '0.7' },
+    { loc: '/privacy', changefreq: 'yearly', priority: '0.3' },
   ];
 
-  let dynamicUrls = [];
-  if (adminDb) {
-    try {
-      const coursesSnapshot = await adminDb.collection('RESOURCES_STUDYPEDIA').get();
-      for (const doc of coursesSnapshot.docs) {
-        const courseId = escapeXml(doc.id);
-        dynamicUrls.push({
-          loc: `/courses/${courseId}`,
-          lastmod: now,
-          changefreq: 'weekly',
-          priority: '0.8',
-        });
-      }
-    } catch (error) {
-      console.error('[SITEMAP] Failed to load courses for sitemap:', error?.message || error);
-    }
-  }
-
-  const allUrls = [...staticUrls, ...dynamicUrls];
-  const lines = allUrls.map((u) => (
+  const lines = staticUrls.map((u) => (
     `  <url>\n    <loc>${base}${escapeXml(u.loc)}</loc>\n` +
-    `    <lastmod>${escapeXml(u.lastmod)}</lastmod>\n` +
     `    <changefreq>${escapeXml(u.changefreq)}</changefreq>\n` +
     `    <priority>${escapeXml(u.priority)}</priority>\n  </url>`
   ));
@@ -1734,6 +1714,13 @@ app.post('/api/admin/seed-uhpab', generalLimiter, (req, res) => {
     retired: true,
     error: 'UHPAB seeding has been permanently retired.'
   });
+});
+
+app.get('/robots.txt', (req, res) => {
+  const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\\/$/, '');
+  res.type('text/plain');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  return res.send(`User-agent: *\\nAllow: /\\nSitemap: ${base}/sitemap.xml\\n`);
 });
 
 app.get('/sitemap.xml', async (req, res) => {
