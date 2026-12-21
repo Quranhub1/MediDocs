@@ -46,10 +46,12 @@ service cloud.firestore {
           request.auth.token.email == 'sshipher@gmail.com'
         );
 
+      // Users may edit only non-privileged profile fields.
       allow update: if request.auth != null &&
         request.auth.uid == userId &&
-        request.resource.data.keys().hasAll(['name', 'phone']) &&
-        request.resource.data.size() <= 5;
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'phone', 'photoURL', 'photoUpdatedAt', 'updatedAt'
+        ]);
 
       allow write: if request.auth != null &&
         (
@@ -57,7 +59,8 @@ service cloud.firestore {
           request.auth.token.email == 'sshipher@gmail.com'
         );
 
-      allow create: if request.auth != null;
+      // A user may create only their own profile; admins retain the admin write grant.
+      allow create: if request.auth != null && request.auth.uid == userId;
 
       // Allow signed-in users to update only their own profile photo fields.
       allow update: if request.auth != null &&
@@ -161,7 +164,13 @@ service cloud.firestore {
           request.auth.token.email == 'sshipher@gmail.com'
         );
 
-      allow create: if request.auth != null;
+      // Manual payment records must belong to the authenticated account.
+      allow create: if request.auth != null &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.status == 'pending_review' &&
+        request.resource.data.reference is string &&
+        request.resource.data.reference.size() > 0 &&
+        !exists(/databases/$(database)/documents/payments/$(paymentId));
 
       allow update, delete: if request.auth != null &&
         (
