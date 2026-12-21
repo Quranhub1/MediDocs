@@ -1434,13 +1434,15 @@ const toDate = (value) => {
 };
 
 const resourceIndexCache = { data: null, cachedAt: 0 };
-const RESOURCE_INDEX_CACHE_MS = 10 * 60 * 1000;
+const RESOURCE_INDEX_CACHE_MS = 60 * 60 * 1000; // Reuse the catalogue index for one hour to limit full collection-group scans.
 const RESOURCE_INDEX_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
 let resourceIndexFailureAt = 0;
 let resourceIndexFailureError = null;
 // Prevent several users hitting the first-load cache miss from launching
 // identical Firestore hierarchy scans at the same time.
 let resourceIndexRefreshPromise = null;
+let resourceCountCache = { value: null, cachedAt: 0 };
+const RESOURCE_COUNT_CACHE_MS = 60 * 60 * 1000;
 
 async function buildResourceIndex() {
   if (!adminDb) throw new Error('Firebase Admin SDK is not initialized');
@@ -1780,9 +1782,8 @@ function scheduleFeaturedDocumentRotation() {
     console.warn('[FEATURED] Automatic rotation is disabled because Firebase Admin is not configured.');
     return;
   }
-  // Run shortly after startup, then re-check once every 24 hours. This means an
-  // item is rotated on the first check after its 30-day window expires.
-  setTimeout(() => { void rotateFeaturedDocuments(); }, 15000);
+  // Avoid a full collection-group scan during cold starts/deploys. Rotation
+  // runs on the normal 24-hour cadence instead of immediately after startup.
   setInterval(() => { void rotateFeaturedDocuments(); }, FEATURED_ROTATION_CHECK_MS);
 }
 
@@ -1847,15 +1848,22 @@ app.post('/api/resources/thumbnail', async (req, res) => {
 });
 
 app.get('/api/resources/count', async (req, res) => {
+  if (resourceCountCache.value !== null && Date.now() - resourceCountCache.cachedAt < RESOURCE_COUNT_CACHE_MS) {
+    return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true });
+  }
   try {
     if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available', totalDocuments: 0 });
     const snapshot = await adminDb.collectionGroup('documents').count().get();
     const totalDocuments = Number(snapshot.data().count) || 0;
-    console.info('[RESOURCES] Aggregate resource count:', totalDocuments);
+    resourceCountCache = { value: totalDocuments, cachedAt: Date.now() };
+    console.info('[RESOURCES] Aggregate resource count refreshed:', totalDocuments);
     return res.json({ success: true, totalDocuments });
   } catch (error) {
     const quotaExceeded = error?.code === 8 || String(error?.message || '').includes('RESOURCE_EXHAUSTED') || String(error?.message || '').includes('Quota exceeded');
     console.error('[RESOURCES] Aggregate resource count failed:', { code: error?.code, message: error?.message });
+    if (resourceCountCache.value !== null) {
+      return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true, stale: true });
+    }
     return res.status(quotaExceeded ? 503 : 500).json({ success: false, quotaExceeded, totalDocuments: 0, error: quotaExceeded ? 'Firestore quota temporarily exceeded' : 'Resource count unavailable' });
   }
 });
