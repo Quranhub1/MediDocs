@@ -1896,6 +1896,13 @@ app.post('/api/config/paystack', generalLimiter, async (req, res) => {
 
 app.post('/api/ai/chat', aiLimiter, async (req, res) => {
   try {
+    if (!adminAuth) return res.status(503).json({ success: false, error: 'AI authentication is not configured' });
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) return res.status(401).json({ success: false, error: 'Sign in to use the study assistant.' });
+    try { await adminAuth.verifyIdToken(token); }
+    catch { return res.status(401).json({ success: false, error: 'Your session has expired. Sign in again.' }); }
+
     const { messages } = req.body;
     if (!messages || !Array.isArray(messages)) return res.status(400).json({ success: false, error: 'Messages array is required' });
     const cacheKey = messages.map(m => `${m.role}:${m.content}`).join('|');
