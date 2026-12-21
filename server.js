@@ -149,7 +149,14 @@ app.get('/api/admin/audit-logs', async (req, res) => {
     const snapshot = await adminDb.collection('adminAuditLogs').orderBy('createdAt', 'desc').limit(limit).get();
     return res.json({
       success: true,
-      data: snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+      data: snapshot.docs.map((item) => {
+        const data = item.data();
+        return {
+          id: item.id,
+          ...data,
+          createdAt: data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : data.createdAt || null
+        };
+      })
     });
   } catch (error) {
     console.error('[ADMIN_AUDIT] Failed to read audit log:', error?.message || error);
