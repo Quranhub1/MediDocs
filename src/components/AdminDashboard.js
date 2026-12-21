@@ -106,6 +106,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [documents, setDocuments] = useState([]);
   const [users, setUsers] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState('');
   const [courses, setCourses] = useState([]);
   const [semesters, setSemesters] = useState([]);
   const [units, setUnits] = useState([]);
@@ -413,6 +416,30 @@ const AdminDashboard = ({ user, onViewChange }) => {
   useEffect(() => {
     if (activeTab === 'settings' && isAdmin) void loadConfig();
   }, [activeTab, isAdmin, loadConfig]);
+
+  useEffect(() => {
+    if (activeTab !== 'audit' || !isAdmin || !currentUser) return undefined;
+    let cancelled = false;
+    const loadAuditLogs = async () => {
+      setAuditLoading(true);
+      setAuditError('');
+      try {
+        const token = await currentUser.getIdToken();
+        const response = await fetch('/api/admin/audit-logs?limit=100', {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.success) throw new Error(result.error || 'Unable to load audit history');
+        if (!cancelled) setAuditLogs(Array.isArray(result.data) ? result.data : []);
+      } catch (error) {
+        if (!cancelled) setAuditError(error?.message || 'Unable to load audit history');
+      } finally {
+        if (!cancelled) setAuditLoading(false);
+      }
+    };
+    void loadAuditLogs();
+    return () => { cancelled = true; };
+  }, [activeTab, isAdmin, currentUser]);
 
   const saveConfig = async (e) => {
     e.preventDefault();
@@ -1141,7 +1168,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
                  { id: 'register', label: 'Register', icon: '📝' },
                  { id: 'alerts', label: 'Alerts', icon: '🔔' },
                  { id: 'settings', label: 'Settings', icon: '⚙️' },
-                 { id: 'storage', label: 'Storage', icon: '📁' }
+                 { id: 'storage', label: 'Storage', icon: '📁' },
+                 { id: 'audit', label: 'Audit Log', icon: '🧾' }
               ].map((tab) => (
                 <button
                   key={tab.id}
@@ -2007,6 +2035,66 @@ const AdminDashboard = ({ user, onViewChange }) => {
                     {savingConfig ? 'Saving...' : 'Save Configuration'}
                   </button>
                 </form>
+              </div>
+            )}
+
+            {activeTab === 'audit' && (
+              <div className="bg-white rounded-xl shadow-md overflow-hidden">
+                <div className="p-6 border-b border-gray-200 flex items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-xl font-semibold text-gray-900">Administrator Audit History</h2>
+                    <p className="text-sm text-gray-500 mt-1">Recent privileged actions recorded by the MediDocs server.</p>
+                  </div>
+                  <button
+                    onClick={() => handleTabChange('audit')}
+                    className="px-4 py-2 rounded-lg border border-gray-300 text-sm hover:bg-gray-50"
+                  >
+                    Refresh
+                  </button>
+                </div>
+                {auditError && <p className="px-6 py-4 text-sm text-red-700 bg-red-50">{auditError}</p>}
+                {auditLoading ? (
+                  <div className="p-8 text-center text-gray-500">Loading audit history...</div>
+                ) : auditLogs.length === 0 ? (
+                  <div className="p-8 text-center text-gray-500">No administrator activity has been recorded yet.</div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left">
+                      <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
+                        <tr>
+                          <th className="px-5 py-3">Date</th>
+                          <th className="px-5 py-3">Administrator</th>
+                          <th className="px-5 py-3">Action</th>
+                          <th className="px-5 py-3">Target</th>
+                          <th className="px-5 py-3">Details</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {auditLogs.map((entry) => {
+                          const createdAt = entry.createdAt?.toDate
+                            ? entry.createdAt.toDate()
+                            : entry.createdAt ? new Date(entry.createdAt) : null;
+                          return (
+                            <tr key={entry.id}>
+                              <td className="px-5 py-3 text-sm text-gray-600 whitespace-nowrap">
+                                {createdAt && !Number.isNaN(createdAt.getTime()) ? createdAt.toLocaleString() : 'Pending timestamp'}
+                              </td>
+                              <td className="px-5 py-3 text-sm text-gray-700">{entry.actorEmail || entry.actorUid || 'Unknown'}</td>
+                              <td className="px-5 py-3 text-sm font-medium text-gray-900">{entry.action}</td>
+                              <td className="px-5 py-3 text-sm text-gray-600">
+                                <span>{entry.targetType}</span>
+                                <span className="block text-xs text-gray-400 break-all">{entry.targetId}</span>
+                              </td>
+                              <td className="px-5 py-3 text-xs text-gray-500">
+                                {Object.entries(entry.metadata || {}).map(([key, value]) => `${key}: ${value}`).join(' · ') || '—'}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             )}
 
