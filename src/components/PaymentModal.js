@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { submitPayment, SUBSCRIPTION_PLANS } from '../services/FirestoreService';
 import { useAuth } from '../context/AuthContext';
-import { serverTimestamp } from 'firebase/firestore';
 
 const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) => {
   const { userProfile, currentUser, isAuthenticated } = useAuth();
@@ -44,8 +43,6 @@ const PaymentModal = ({ show, onClose, selectedPlan = null, onPaymentSuccess }) 
       email: email.trim().toLowerCase(),
       plan: selectedPlanKey,
       planLabel: plan.label,
-      status: 'pending_review',
-      createdAt: serverTimestamp()
     };
 
     try {
