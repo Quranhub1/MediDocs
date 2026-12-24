@@ -89,7 +89,7 @@ const ContactSection = ({ onContactClick }) => {
                   </span>
                   <div>
                     <p className="text-sm font-semibold text-green-800">WhatsApp</p>
-                    <p className="text-green-700">0788 326 305</p>
+                    <p className="text-green-700">0788326305</p>
                     <p className="text-xs text-green-600 mt-0.5">Tap to start a WhatsApp chat</p>
                   </div>
                 </a>
@@ -102,7 +102,7 @@ const ContactSection = ({ onContactClick }) => {
                   <span className="w-11 h-11 rounded-full bg-blue-500 text-white flex items-center justify-center text-xl shadow-sm" aria-hidden="true">📞</span>
                   <div>
                     <p className="text-sm font-semibold text-blue-800">Call Us</p>
-                    <p className="text-blue-700">0788 326 305</p>
+                    <p className="text-blue-700">0788326305</p>
                     <p className="text-xs text-blue-600 mt-0.5">Tap to call directly</p>
                   </div>
                 </a>
