@@ -1970,24 +1970,44 @@ app.get('/api/daily-report-data', async (req, res) => {
     const now = new Date();
     const previous24Hours = new Date(now.getTime() - 24 * 60 * 60 * 1000);
     const date = new Intl.DateTimeFormat('en-UG', { timeZone: 'Africa/Kampala', year: 'numeric', month: 'long', day: 'numeric' }).format(now);
-    const [usersSnapshot, paymentsSnapshot] = await Promise.all([
-      adminDb.collection('users').get(),
-      adminDb.collection('payments').get()
+    // Aggregate counts and bounded date-range queries avoid downloading the
+    // complete users and payments collections for a dashboard snapshot.
+    const usersRef = adminDb.collection('users');
+    const paymentsRef = adminDb.collection('payments');
+    const count = async (query) => {
+      const result = await query.count().get();
+      return Number(result.data()?.count) || 0;
+    };
+    const recentPaymentsQuery = paymentsRef
+      .where('createdAt', '>=', previous24Hours)
+      .where('createdAt', '<=', now);
+    const [
+      totalUsers,
+      newUsers,
+      activeSubscriptions,
+      permanentAdmins,
+      expiredSubscriptions,
+      bannedAccounts,
+      paymentsReceived,
+      approvedPayments,
+      declinedPayments
+    ] = await Promise.all([
+      count(usersRef),
+      count(usersRef.where('createdAt', '>=', previous24Hours).where('createdAt', '<=', now)),
+      count(usersRef.where('subscriptionStatus', '==', 'active').where('subscriptionApproved', '==', true)),
+      count(usersRef.where('role', '==', 'admin').where('accessLevel', '==', 'permanent')),
+      count(usersRef.where('subscriptionExpiry', '<=', now).where('subscriptionApproved', '==', true)),
+      count(usersRef.where('banned', '==', true)),
+      count(recentPaymentsQuery),
+      count(recentPaymentsQuery.where('status', 'in', ['approved', 'success'])),
+      count(recentPaymentsQuery.where('status', '==', 'declined'))
     ]);
-    const users = usersSnapshot.docs.map(doc => doc.data());
-    const payments = paymentsSnapshot.docs.map(doc => doc.data());
-    const newUsers = users.filter(user => { const createdAt = toDate(user.createdAt); return createdAt && createdAt >= previous24Hours && createdAt <= now; }).length;
-    const activeSubscriptions = users.filter(user => (user.role === 'admin' && user.accessLevel === 'permanent') || (user.subscriptionStatus === 'active' && user.subscriptionApproved === true)).length;
-    const expiredSubscriptions = users.filter(user => { if (user.role === 'admin' && user.accessLevel === 'permanent') return false; const expiry = toDate(user.subscriptionExpiry); return Boolean(expiry && expiry <= now && user.subscriptionApproved === true); }).length;
-    const bannedAccounts = users.filter(user => user.banned === true).length;
-    const recentPayments = payments.filter(payment => { const createdAt = toDate(payment.createdAt); return createdAt && createdAt >= previous24Hours && createdAt <= now; });
-    const approvedPayments = recentPayments.filter(payment => payment.status === 'approved' || payment.status === 'success').length;
-    const declinedPayments = recentPayments.filter(payment => payment.status === 'declined').length;
+    const totalActiveSubscriptions = activeSubscriptions + permanentAdmins;
     const memory = process.memoryUsage();
     const payload = {
-      success: true, date, period: 'Last 24 hours', newUsers, totalUsers: users.length,
-      activeSubscriptions, expiredSubscriptions, bannedAccounts,
-      paymentsReceived: recentPayments.length, approvedPayments, declinedPayments,
+      success: true, date, period: 'Last 24 hours', newUsers, totalUsers,
+      activeSubscriptions: totalActiveSubscriptions, expiredSubscriptions, bannedAccounts,
+      paymentsReceived, approvedPayments, declinedPayments,
       application: {
         uptimeSeconds: Math.round(process.uptime()), nodeVersion: process.version,
         memoryRssMb: Number((memory.rss / 1024 / 1024).toFixed(1)),
