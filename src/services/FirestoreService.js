@@ -2,6 +2,8 @@ import {
   collection,
   collectionGroup,
   getDocs,
+  query,
+  limit,
   where,
   getDocsFromCache,
   onSnapshot,
