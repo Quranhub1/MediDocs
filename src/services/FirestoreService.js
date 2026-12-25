@@ -104,11 +104,11 @@ export const subscribeToAllResources = (onData, onError) => {
   };
 
   void load(false);
-  // Poll using the normal cache policy. Forcing a refresh here would bypass
-  // the client cache on every tab and amplify Firestore reads during traffic.
+  // Catalogue changes are infrequent and the server keeps a six-hour
+  // index cache. Poll less aggressively; this request does not force Firestore.
   refreshTimer = window.setInterval(() => {
-    void load(false);
-  }, 5 * 60 * 1000);
+    if (document.visibilityState === 'visible') void load(false);
+  }, 30 * 60 * 1000);
 
   return () => {
     disposed = true;
