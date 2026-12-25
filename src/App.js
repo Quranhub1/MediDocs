@@ -28,7 +28,7 @@ import { BookmarkProvider } from './context/BookmarkContext';
 const PWA_PROMPT_SHOWN_KEY = 'medidocs_pwa_install_prompt_shown_v1';
 const PWA_INSTALLED_KEY = 'medidocs_pwa_installed_v1';
 const VIEW_STORAGE_KEY = 'medidocs_current_view';
-const VALID_VIEWS = new Set(['home', 'courses', 'about', 'contact', 'privacy', 'profile', 'admin', 'semesters', 'courseunits', 'documents']);
+const VALID_VIEWS = new Set(['home', 'courses', 'about', 'contact', 'privacy', 'knowledge', 'profile', 'admin', 'semesters', 'courseunits', 'documents']);
 
 const SITE_URL = (process.env.REACT_APP_SITE_URL || (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/$/, '');
 
@@ -427,7 +427,7 @@ function AppContent() {
               onCoursesClick={() => handleViewChange('courses')}
               onAboutClick={() => handleViewChange('about')}
               onContactClick={() => handleViewChange('contact')}
-              onPrivacyClick={() => handleViewChange('privacy')}
+              onPrivacyClick={() => handleViewChange('privacy')}\n              onKnowledgeClick={() => handleViewChange('knowledge')}
               onAdminClick={() => handleViewChange('admin')}
               onLoginClick={() => { closeSidebar(); setShowLoginModal(true); }}
             />
@@ -491,7 +491,7 @@ function AppContent() {
                   <button onClick={() => handleViewChange('courses')} className="md-footer-link">Courses</button>
                   <button onClick={() => handleViewChange('about')} className="md-footer-link">About</button>
                   <button onClick={() => handleViewChange('contact')} className="md-footer-link">Contact</button>
-                  <button onClick={() => handleViewChange('privacy')} className="md-footer-link">Privacy</button>
+                  <button onClick={() => handleViewChange('privacy')} className="md-footer-link">Privacy</button>\n                  <button onClick={() => handleViewChange('knowledge')} className="md-footer-link">Knowledge Centre</button>
                 </nav>
 
                 <div>
