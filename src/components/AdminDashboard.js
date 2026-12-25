@@ -301,39 +301,59 @@ const AdminDashboard = ({ user, onViewChange }) => {
     };
 
     loadAdminResources();
-    resourceRefreshTimer = window.setInterval(loadAdminResources, 5 * 60 * 1000);
-
-    const unsubscribeUsers = onSnapshot(
-      collection(db, 'users'),
-      (snapshot) => {
-        if (!mounted) return;
-        setUsers(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
-      },
-      (error) => console.error('[REALTIME] Admin users:', error)
-    );
-
-    const unsubscribePayments = onSnapshot(
-      collection(db, 'payments'),
-      (snapshot) => {
-        if (!mounted) return;
-        setPayments(snapshot.docs.map((item) => ({
-          id: item.id,
-          ...item.data(),
-          createdAtDate: item.data().createdAt?.toDate?.() || null
-        })));
-      },
-      (error) => console.error('[REALTIME] Admin payments:', error)
-    );
+    // The server caches this catalogue for six hours; avoid frequent polling
+    // while the admin dashboard is hidden or the browser tab is backgrounded.
+    resourceRefreshTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') loadAdminResources();
+    }, 30 * 60 * 1000);
 
     setLoading(false);
 
     return () => {
       mounted = false;
       window.clearInterval(resourceRefreshTimer);
+    };
+  }, [isAdmin]);
+
+  // User and payment collections are expensive, full-collection realtime
+  // listeners. Keep them attached only while their management screens (or
+  // overview counters) are actually visible.
+  useEffect(() => {
+    if (!isAdmin || !db) return undefined;
+    const needsUsers = activeTab === 'overview' || activeTab === 'users';
+    const needsPayments = activeTab === 'overview' || activeTab === 'payments';
+    let unsubscribeUsers = () => {};
+    let unsubscribePayments = () => {};
+
+    if (needsUsers) {
+      unsubscribeUsers = onSnapshot(
+        collection(db, 'users'),
+        (snapshot) => {
+          setUsers(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+        },
+        (error) => console.error('[REALTIME] Admin users:', error)
+      );
+    }
+
+    if (needsPayments) {
+      unsubscribePayments = onSnapshot(
+        collection(db, 'payments'),
+        (snapshot) => {
+          setPayments(snapshot.docs.map((item) => ({
+            id: item.id,
+            ...item.data(),
+            createdAtDate: item.data().createdAt?.toDate?.() || null
+          })));
+        },
+        (error) => console.error('[REALTIME] Admin payments:', error)
+      );
+    }
+
+    return () => {
       unsubscribeUsers();
       unsubscribePayments();
     };
-  }, [isAdmin]);
+  }, [isAdmin, activeTab]);
 
   useEffect(() => {
     if (!isAdmin) return;
