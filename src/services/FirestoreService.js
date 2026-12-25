@@ -2,6 +2,7 @@ import {
   collection,
   collectionGroup,
   getDocs,
+  where,
   getDocsFromCache,
   onSnapshot,
   updateDoc,
@@ -1170,19 +1171,18 @@ export const updateSubscriptionExpiry = async (userId, expiryDate) => {
 // Get users with expiring subscriptions (within 5 days)
 export const getExpiringSubscriptions = async () => {
   try {
-    const usersRef = collection(db, 'users');
-    const snapshot = await getDocs(usersRef);
-    const fiveDaysFromNow = new Date();
-    fiveDaysFromNow.setDate(fiveDaysFromNow.getDate() + 5);
-    
+    const now = new Date();
+    const fiveDaysFromNow = new Date(now.getTime() + (5 * 24 * 60 * 60 * 1000));
+    const snapshot = await getDocs(query(
+      collection(db, 'users'),
+      where('subscriptionApproved', '==', true),
+      where('subscriptionExpiry', '>', now),
+      where('subscriptionExpiry', '<=', fiveDaysFromNow),
+      limit(200)
+    ));
     const expiringUsers = snapshot.docs
-      .map(doc => ({ id: doc.id, ...doc.data() }))
-      .filter(user => {
-        if (!user.subscriptionExpiry || !user.subscriptionApproved) return false;
-        const expiry = user.subscriptionExpiry.toDate ? user.subscriptionExpiry.toDate() : new Date(user.subscriptionExpiry);
-        return expiry <= fiveDaysFromNow && expiry > new Date();
-      });
-    
+      .map((item) => ({ id: item.id, ...item.data() }))
+      .filter((user) => !(user.role === 'admin' && user.accessLevel === 'permanent'));
     return { success: true, data: expiringUsers };
   } catch (error) {
     console.error('Error fetching expiring subscriptions:', error);
@@ -1190,21 +1190,24 @@ export const getExpiringSubscriptions = async () => {
   }
 };
 
-// Lock expired subscriptions
+// Lock only approved subscriptions whose expiry is already in the past.
+// This reads the expired subset rather than downloading every user account.
 export const lockExpiredSubscriptions = async () => {
   try {
-    const usersRef = collection(db, 'users');
-    const snapshot = await getDocs(usersRef);
     const now = new Date();
-    
+    const snapshot = await getDocs(query(
+      collection(db, 'users'),
+      where('subscriptionApproved', '==', true),
+      where('subscriptionExpiry', '<=', now),
+      limit(500)
+    ));
     const expiredUsers = snapshot.docs
-      .map(doc => ({ id: doc.id, ...doc.data() }))
-      .filter(user => {
-        if (!user.subscriptionExpiry || !user.subscriptionApproved) return false;
-        const expiry = user.subscriptionExpiry.toDate ? user.subscriptionExpiry.toDate() : new Date(user.subscriptionExpiry);
-        return expiry < now;
-      });
-    
+      .map((item) => ({ id: item.id, ...item.data() }))
+      .filter((user) =>
+        !(user.role === 'admin' && user.accessLevel === 'permanent') &&
+        user.subscriptionStatus !== 'expired'
+      );
+
     for (const user of expiredUsers) {
       await updateDoc(docRef(db, 'users', user.id), {
         subscriptionStatus: 'expired',
@@ -1212,11 +1215,11 @@ export const lockExpiredSubscriptions = async () => {
         updatedAt: serverTimestamp()
       });
     }
-    
+
     return { success: true, lockedCount: expiredUsers.length };
   } catch (error) {
     console.error('Error locking expired subscriptions:', error);
-    return { success: false, error: error.message };
+    return { success: false, error: error.message, lockedCount: 0 };
   }
 };
 
