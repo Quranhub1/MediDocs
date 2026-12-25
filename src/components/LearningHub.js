@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useStudy } from '../context/StudyContext';
 import quizBank from '../data/quizBank';
 import clinicalCases from '../data/clinicalCases';
@@ -50,8 +50,12 @@ const calculate = (tool, v) => {
 const inputLabel = (name) => ({ weight:'Weight (kg)', height:'Height (cm)', age:'Age (years)', creatinine:'Creatinine (mg/dL)', sodium:'Na', chloride:'Cl', bicarbonate:'HCO₃', calcium:'Calcium', albumin:'Albumin (g/dL)', eye:'Eye (1-4)', verbal:'Verbal (1-5)', motor:'Motor (1-6)', sex:'Female adjustment' }[name] || name);
 
 export default function LearningHub({ onClose, onOpenQuiz, onOpenAIChat }) {
-  const { recordLearningReview, learningReviews, learningStatsByCourse } = useStudy();
+  const { recordLearningReview, learningReviews, learningStatsByCourse, loadLearningReviews } = useStudy();
   const [tab, setTab] = useState('daily');
+
+  useEffect(() => {
+    void loadLearningReviews();
+  }, [loadLearningReviews]);
   const [caseIndex, setCaseIndex] = useState(0);
   const [caseStageIndex, setCaseStageIndex] = useState(0);
   const [caseAnswers, setCaseAnswers] = useState(() => readStore().caseAnswers || {});
