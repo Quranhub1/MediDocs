@@ -27,7 +27,8 @@ const Header = ({ user, userProfile, onLoginClick, onRegisterClick, onLogoutClic
   const menuItems = [
     { id: 'home', label: 'Home', icon: 'home' },
     { id: 'courses', label: 'Courses', icon: 'courses' },
-    { id: 'about', label: 'About', icon: 'about' },\n    { id: 'knowledge', label: 'Knowledge', icon: 'about' },
+    { id: 'about', label: 'About', icon: 'about' },
+    { id: 'knowledge', label: 'Knowledge', icon: 'about' },
     { id: 'contact', label: 'Contact', icon: 'contact' },
     { id: 'privacy', label: 'Privacy', icon: 'privacy' }
   ];
