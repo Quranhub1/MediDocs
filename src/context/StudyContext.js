@@ -352,50 +352,48 @@ export const StudyProvider = ({ children }) => {
     try {
       const studyRef = doc(db, 'userStudyData', currentUser.uid);
       const statRef = doc(db, 'users', currentUser.uid, 'documentStats', getSafeStatId(cleanId));
+      const courseKey = String(metadata.courseId || metadata.courseName || metadata.course || 'Other')
+        .replaceAll('.', '_').replaceAll('/', '_').replaceAll('\\\\', '_').slice(0, 120) || 'Other';
+      const coursePatch = {
+        viewed: increment(1),
+        ...(metadata.courseId ? { courseId: metadata.courseId } : {}),
+        ...((metadata.courseName || metadata.course) ? { courseName: metadata.courseName || metadata.course } : {})
+      };
+
+      // Only the per-document record must be read to preserve the unique-view
+      // count. The aggregate document uses atomic transforms, avoiding a second
+      // transaction read and preventing lost increments across tabs.
       const result = await runTransaction(db, async (transaction) => {
         const statSnap = await transaction.get(statRef);
-        const studySnap = await transaction.get(studyRef);
         const stat = statSnap.exists() ? statSnap.data() : {};
         const viewedBefore = Boolean(stat.viewed);
-        const views = (Number(stat.views) || 0) + 1;
-        const study = studySnap.exists() ? studySnap.data() : {};
-        const uniqueViewed = (Number(study.documentsViewed) || 0) + (viewedBefore ? 0 : 1);
-        const courseKey = String(metadata.courseId || metadata.courseName || metadata.course || 'Other')
-          .replaceAll('.', '_').replaceAll('/', '_').replaceAll('\\\\', '_').slice(0, 120) || 'Other';
-        const activityByCourse = { ...(study.activityByCourse || {}) };
-        const currentCourse = activityByCourse[courseKey] || { viewed: 0, downloads: 0 };
-        const nextCourseActivity = {
-          viewed: Number(currentCourse.viewed) || 0,
-          downloads: Number(currentCourse.downloads) || 0,
-          courseId: metadata.courseId || null,
-          courseName: metadata.courseName || metadata.course || null
-        };
-        if (!viewedBefore) nextCourseActivity.viewed += 1;
-        activityByCourse[courseKey] = nextCourseActivity;
-        const update = {
+        transaction.set(statRef, {
           viewed: true,
-          views,
+          views: increment(1),
           lastViewedAt: serverTimestamp(),
           ...metadata
-        };
-        transaction.set(statRef, update, { merge: true });
+        }, { merge: true });
         transaction.set(studyRef, {
-          documentsViewed: uniqueViewed,
+          ...(viewedBefore ? {} : { documentsViewed: increment(1) }),
           totalDocumentViews: increment(1),
-          activityByCourse,
+          activityByCourse: { [courseKey]: coursePatch },
           lastDocumentViewedId: cleanId,
           lastDocumentViewedAt: serverTimestamp(),
           updatedAt: serverTimestamp()
         }, { merge: true });
-        return { uniqueViewed, views };
+        return { newlyViewed: !viewedBefore };
       });
+
       setRecentDocuments((previous) => [
-        { id: getSafeStatId(cleanId), documentId: cleanId, ...metadata, viewed: true, views: result.views, lastViewedAt: new Date() },
+        { id: getSafeStatId(cleanId), documentId: cleanId, ...metadata, viewed: true, lastViewedAt: new Date() },
         ...previous.filter((item) => item.documentId !== cleanId)
       ].slice(0, 6));
-      setStreak((prev) => ({ ...prev, documentsViewed: result.uniqueViewed }));
-      window.dispatchEvent(new CustomEvent('medidocs:document-activity-updated', { detail: { type: 'view', documentId: cleanId, uniqueViewed: result.uniqueViewed } }));
-      console.info('[ANALYTICS] Document view recorded:', { documentId: cleanId, ...result });
+      if (result.newlyViewed) {
+        setStreak((prev) => ({ ...prev, documentsViewed: (Number(prev.documentsViewed) || 0) + 1 }));
+      }
+      window.dispatchEvent(new CustomEvent('medidocs:document-activity-updated', {
+        detail: { type: 'view', documentId: cleanId, newlyViewed: result.newlyViewed }
+      }));
       return true;
     } catch (error) {
       console.error('[ANALYTICS] Failed to record document view:', error);
@@ -409,37 +407,34 @@ export const StudyProvider = ({ children }) => {
     try {
       const studyRef = doc(db, 'userStudyData', currentUser.uid);
       const statRef = doc(db, 'users', currentUser.uid, 'documentStats', getSafeStatId(cleanId));
-      await runTransaction(db, async (transaction) => {
-        const statSnap = await transaction.get(statRef);
-        const studySnap = await transaction.get(studyRef);
-        const stat = statSnap.exists() ? statSnap.data() : {};
-        const study = studySnap.exists() ? studySnap.data() : {};
-        const courseKey = String(metadata.courseId || metadata.courseName || metadata.course || 'Other')
-          .replaceAll('.', '_').replaceAll('/', '_').replaceAll('\\\\', '_').slice(0, 120) || 'Other';
-        const activityByCourse = { ...(study.activityByCourse || {}) };
-        const currentCourse = activityByCourse[courseKey] || { viewed: 0, downloads: 0 };
-        activityByCourse[courseKey] = {
-          viewed: Number(currentCourse.viewed) || 0,
-          downloads: (Number(currentCourse.downloads) || 0) + 1,
-          courseId: metadata.courseId || currentCourse.courseId || null,
-          courseName: metadata.courseName || metadata.course || currentCourse.courseName || null
-        };
-        transaction.set(statRef, {
-          downloads: (Number(stat.downloads) || 0) + 1,
+      const courseKey = String(metadata.courseId || metadata.courseName || metadata.course || 'Other')
+        .replaceAll('.', '_').replaceAll('/', '_').replaceAll('\\\\', '_').slice(0, 120) || 'Other';
+      const coursePatch = {
+        downloads: increment(1),
+        ...(metadata.courseId ? { courseId: metadata.courseId } : {}),
+        ...((metadata.courseName || metadata.course) ? { courseName: metadata.courseName || metadata.course } : {})
+      };
+
+      // These counters are additive; atomic field transforms remove the need
+      // to read either document or open a transaction for each download.
+      await Promise.all([
+        setDoc(statRef, {
+          downloads: increment(1),
           lastDownloadedAt: serverTimestamp(),
           ...metadata
-        }, { merge: true });
-        transaction.set(studyRef, {
+        }, { merge: true }),
+        setDoc(studyRef, {
           documentsDownloaded: increment(1),
-          activityByCourse,
+          activityByCourse: { [courseKey]: coursePatch },
           lastDocumentDownloadedId: cleanId,
           lastDocumentDownloadedAt: serverTimestamp(),
           updatedAt: serverTimestamp()
-        }, { merge: true });
-      });
+        }, { merge: true })
+      ]);
       setStreak((prev) => ({ ...prev, documentsDownloaded: (Number(prev.documentsDownloaded) || 0) + 1 }));
-      window.dispatchEvent(new CustomEvent('medidocs:document-activity-updated', { detail: { type: 'download', documentId: cleanId } }));
-      console.info('[ANALYTICS] Document download recorded:', { documentId: cleanId });
+      window.dispatchEvent(new CustomEvent('medidocs:document-activity-updated', {
+        detail: { type: 'download', documentId: cleanId }
+      }));
       return true;
     } catch (error) {
       console.error('[ANALYTICS] Failed to record document download:', error);
