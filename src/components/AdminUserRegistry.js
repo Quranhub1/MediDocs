@@ -85,7 +85,9 @@ const AdminUserRegistry = () => {
 
   useEffect(() => {
     void loadUsers(false);
-  }, [loadUsers]);
+    // Initial page loads on administrator access; pagination state must not retrigger it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin]);
 
   const filteredUsers = useMemo(() => {
     const term = search.trim().toLowerCase();
