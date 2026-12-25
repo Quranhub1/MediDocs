@@ -77,7 +77,7 @@ const PAYSTACK_BASE_URL = 'https://api.paystack.co';
 const PAYSTACK_VERIFY_PATH = '/transaction/verify';
 
 const aiMemoryCache = new Map();
-const AI_CACHE_MAX_ENTRIES = 10000;
+const AI_CACHE_MAX_ENTRIES = 500;
 
 // Short-lived admin profile cache prevents repeated Firestore reads/writes
 // when the frontend checks administrator access during startup/navigation.
@@ -462,10 +462,18 @@ const emailNotificationLimiter = rateLimit({
 
 const aiLimiter = rateLimit({
   windowMs: 5 * 60 * 1000,
-  max: 30,
+  max: 15,
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, error: 'Too many AI requests, please try again later.' }
+});
+
+const debugLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many diagnostic requests. Please try again later.' }
 });
 
 app.use(generalLimiter);
@@ -1434,7 +1442,7 @@ app.get('/api/document/content', async (req, res) => {
     });
   }
 });
-app.post('/api/debug/cloudinary', (req, res) => {
+app.post('/api/debug/cloudinary', debugLimiter, (req, res) => {
   const {
     stage,
     cloudNameConfigured,
@@ -2011,17 +2019,42 @@ const sanitizePaystackReference = (reference) => {
 
 app.post('/api/paystack/verify', paystackLimiter, async (req, res) => {
   try {
-    const { reference } = req.body;
-    const safeReference = sanitizePaystackReference(reference);
+    if (!adminAuth) return res.status(503).json({ success: false, error: 'Payment verification is not configured' });
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) return res.status(401).json({ success: false, error: 'Sign in to verify a payment.' });
+    try { await adminAuth.verifyIdToken(token); }
+    catch { return res.status(401).json({ success: false, error: 'Your session has expired. Sign in again.' }); }
+
+    if (!paystackConfig.secretKey) return res.status(503).json({ success: false, error: 'Payment verification is not configured' });
+    const safeReference = sanitizePaystackReference(req.body?.reference);
     if (!safeReference) return res.status(400).json({ success: false, error: 'Invalid reference format' });
     const verifyUrl = `${PAYSTACK_BASE_URL}${PAYSTACK_VERIFY_PATH}/${encodeURIComponent(safeReference)}`;
-    const response = await fetch(verifyUrl, { method: 'GET', headers: { 'Authorization': `Bearer ${paystackConfig.secretKey}` } });
-    const data = await response.json();
-    if (data.status && data.data && data.data.status === 'success') res.json({ success: true, data: data.data });
-    else res.json({ success: false, error: data.message || 'Payment verification failed' });
+    const response = await fetch(verifyUrl, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${paystackConfig.secretKey}` },
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!response.ok) return res.status(502).json({ success: false, error: 'Payment provider verification is temporarily unavailable.' });
+    const result = await response.json();
+    if (result.status && result.data) {
+      const payment = result.data;
+      return res.json({
+        success: payment.status === 'success',
+        data: {
+          status: payment.status,
+          reference: payment.reference,
+          amount: payment.amount,
+          currency: payment.currency,
+          paid_at: payment.paid_at,
+          channel: payment.channel
+        }
+      });
+    }
+    return res.json({ success: false, error: 'Payment verification failed' });
   } catch (error) {
-    console.error('Paystack verify error:', error);
-    res.status(500).json({ success: false, error: error.message });
+    console.error('[PAYSTACK_VERIFY] Verification request failed:', error?.message || 'unknown error');
+    return res.status(502).json({ success: false, error: 'Payment verification is temporarily unavailable.' });
   }
 });
 
