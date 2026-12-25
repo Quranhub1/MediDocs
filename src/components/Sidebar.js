@@ -12,7 +12,8 @@ const Sidebar = ({ isOpen, onClose, onHomeClick, onCoursesClick, onAboutClick, o
     { id: 'courses', label: 'Courses', icon: 'M4 19.5A2.5 2.5 0 016.5 17H20M4 19.5A2.5 2.5 0 016.5 22H20V2H6.5A2.5 2.5 0 004 4.5v15zM8 6h8M8 10h8', action: onCoursesClick },
     { id: 'about', label: 'About Us', icon: 'M13 16h-1v-4h-1m1-4h.01M12 3a9 9 0 100 18 9 9 0 000-18z', action: onAboutClick },
     { id: 'contact', label: 'Contact', icon: 'M3 8l9 6 9-6M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z', action: onContactClick },
-    { id: 'privacy', label: 'Privacy Policy', icon: 'M12 3l8 4v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V7l8-4zm-3 9l2 2 4-4', action: onPrivacyClick },\n    { id: 'knowledge', label: 'Knowledge Centre', icon: 'M4 5.5A2.5 2.5 0 016.5 3H20v16H6.5A2.5 2.5 0 014 21.5v-16z', action: onKnowledgeClick }
+    { id: 'privacy', label: 'Privacy Policy', icon: 'M12 3l8 4v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V7l8-4zm-3 9l2 2 4-4', action: onPrivacyClick },
+    { id: 'knowledge', label: 'Knowledge Centre', icon: 'M4 5.5A2.5 2.5 0 016.5 3H20v16H6.5A2.5 2.5 0 014 21.5v-16z', action: onKnowledgeClick }
   ];
 
   const allMenuItems = isAdmin
