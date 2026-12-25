@@ -1962,6 +1962,16 @@ app.get('/api/daily-report-data', async (req, res) => {
       const result = await query.count().get();
       return Number(result.data()?.count) || 0;
     };
+    const countWithFallback = async (indexedQuery, fallbackQuery, predicate) => {
+      try {
+        return await count(indexedQuery);
+      } catch (indexError) {
+        // Keep the report functional when a composite index has not yet been
+        // created: scan only the single-field filtered subset, never all users.
+        const snapshot = await fallbackQuery.get();
+        return snapshot.docs.filter((item) => predicate(item.data() || {})).length;
+      }
+    };
     const recentPaymentsQuery = paymentsRef
       .where('createdAt', '>=', previous24Hours)
       .where('createdAt', '<=', now);
@@ -1972,20 +1982,34 @@ app.get('/api/daily-report-data', async (req, res) => {
       permanentAdmins,
       expiredSubscriptions,
       bannedAccounts,
-      paymentsReceived,
-      approvedPayments,
-      declinedPayments
+      recentPaymentsSnapshot
     ] = await Promise.all([
       count(usersRef),
       count(usersRef.where('createdAt', '>=', previous24Hours).where('createdAt', '<=', now)),
-      count(usersRef.where('subscriptionStatus', '==', 'active').where('subscriptionApproved', '==', true)),
-      count(usersRef.where('role', '==', 'admin').where('accessLevel', '==', 'permanent')),
-      count(usersRef.where('subscriptionExpiry', '<=', now).where('subscriptionApproved', '==', true)),
+      countWithFallback(
+        usersRef.where('subscriptionStatus', '==', 'active').where('subscriptionApproved', '==', true),
+        usersRef.where('subscriptionStatus', '==', 'active'),
+        (user) => user.subscriptionApproved === true
+      ),
+      countWithFallback(
+        usersRef.where('role', '==', 'admin').where('accessLevel', '==', 'permanent'),
+        usersRef.where('role', '==', 'admin'),
+        (user) => user.accessLevel === 'permanent'
+      ),
+      countWithFallback(
+        usersRef.where('subscriptionExpiry', '<=', now).where('subscriptionApproved', '==', true),
+        usersRef.where('subscriptionExpiry', '<=', now),
+        (user) => user.subscriptionApproved === true
+      ),
       count(usersRef.where('banned', '==', true)),
-      count(recentPaymentsQuery),
-      count(recentPaymentsQuery.where('status', 'in', ['approved', 'success'])),
-      count(recentPaymentsQuery.where('status', '==', 'declined'))
+      recentPaymentsQuery.get()
     ]);
+    const recentPayments = recentPaymentsSnapshot.docs.map((item) => item.data() || {});
+    const paymentsReceived = recentPayments.length;
+    const approvedPayments = recentPayments.filter((payment) =>
+      payment.status === 'approved' || payment.status === 'success'
+    ).length;
+    const declinedPayments = recentPayments.filter((payment) => payment.status === 'declined').length;
     const totalActiveSubscriptions = activeSubscriptions + permanentAdmins;
     const memory = process.memoryUsage();
     const payload = {
