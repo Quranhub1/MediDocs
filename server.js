@@ -2229,13 +2229,18 @@ app.get('/api/subscriptions/expiring', generalLimiter, async (req, res) => {
     const now = new Date();
     const fiveDaysFromNow = new Date(now);
     fiveDaysFromNow.setDate(fiveDaysFromNow.getDate() + 5);
-    const snapshot = await adminDb.collection('users').get();
-    const expiringUsers = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })).filter(user => {
-      if (user.role === 'admin' && user.accessLevel === 'permanent') return false;
-      if (!user.subscriptionExpiry || !user.subscriptionApproved) return false;
-      const expiry = user.subscriptionExpiry.toDate ? user.subscriptionExpiry.toDate() : new Date(user.subscriptionExpiry);
-      return expiry <= fiveDaysFromNow && expiry > now;
-    });
+    // Use indexed equality + range filters instead of reading every user account.
+    // Firestore may request a composite index for subscriptionApproved + subscriptionExpiry.
+    const snapshot = await adminDb.collection('users')
+      .where('subscriptionApproved', '==', true)
+      .where('subscriptionExpiry', '>', now)
+      .where('subscriptionExpiry', '<=', fiveDaysFromNow)
+      .orderBy('subscriptionExpiry', 'asc')
+      .limit(200)
+      .get();
+    const expiringUsers = snapshot.docs
+      .map(userDoc => ({ id: userDoc.id, ...userDoc.data() }))
+      .filter(user => !(user.role === 'admin' && user.accessLevel === 'permanent'));
     expiringSubscriptionsCache.data = expiringUsers;
     expiringSubscriptionsCache.cachedAt = Date.now();
     return res.json({ success: true, data: expiringUsers });
