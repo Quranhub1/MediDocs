@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { collection, getDocs, limit, orderBy, query, startAfter } from 'firebase/firestore';
+import { collection, documentId, getDocs, limit, orderBy, query, startAfter } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 
@@ -44,7 +44,7 @@ const AdminUserRegistry = () => {
     try {
       let usersQuery = query(
         collection(db, 'users'),
-        orderBy('createdAt', 'desc'),
+        orderBy(documentId(), 'asc'),
         limit(100)
       );
       if (append && lastVisible) {
@@ -62,7 +62,9 @@ const AdminUserRegistry = () => {
       setHasMore(snapshot.docs.length === 100);
 
       setUsers((previous) => {
-        const combined = append ? [...previous, ...rows] : rows;
+        const combined = (append ? [...previous, ...rows] : rows).sort((a, b) =>
+          (toDate(b.createdAt)?.getTime() || 0) - (toDate(a.createdAt)?.getTime() || 0)
+        );
         // Prefer the newest record when legacy duplicate documents share an email.
         const seenAccounts = new Set();
         return combined.filter((user) => {
