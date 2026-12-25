@@ -1624,8 +1624,15 @@ const getFeaturedTimestampMillis = (value) => {
 
 async function rotateFeaturedDocuments() {
   if (!adminDb || featuredRotationInProgress) return;
-  featuredRotationInProgress = true;
+  // Reuse the catalogue snapshot already fetched for the resource index.
+  // Never launch a second collection-group scan just to rotate the carousel.
+  const cachedDocuments = resourceIndexCache.data?.data;
+  if (!Array.isArray(cachedDocuments) || cachedDocuments.length === 0) {
+    console.info('[FEATURED] Rotation skipped: resource index is not cached; avoiding a full Firestore scan.');
+    return;
+  }
 
+  featuredRotationInProgress = true;
   const now = new Date();
   const lockRef = adminDb.collection('config').doc('featuredDocumentRotation');
   let lockAcquired = false;
@@ -1647,37 +1654,26 @@ async function rotateFeaturedDocuments() {
       return;
     }
 
-    const snapshot = await adminDb.collectionGroup('documents').get();
-    const available = snapshot.docs.filter((item) => {
-      const data = item.data() || {};
-      return String(data.status || '').toLowerCase() !== 'deleted';
-    });
-
-    const latest = available.filter((item) =>
-      String(item.data()?.time || '').toLowerCase() === 'latest'
+    const available = cachedDocuments
+      .filter((item) => item.fullPath && String(item.status || '').toLowerCase() !== 'deleted')
+      .map((item) => ({ id: item.id, ref: adminDb.doc(item.fullPath), data: item }));
+    const latest = available.filter(({ data }) =>
+      String(data.time || '').toLowerCase() === 'latest'
     );
-
     const updates = new Map();
 
-    // Standardize every existing legacy "old" marker across all courses.
-    // This migration is safe to repeat and does not modify access status.
-    available.forEach((item) => {
-      if (String(item.data()?.time || '').toLowerCase() === 'old') {
-        updates.set(item.ref.path, {
-          ref: item.ref,
-          patch: { time: 'former' }
-        });
+    // Standardize legacy markers only when those documents are in the cached index.
+    available.forEach(({ ref, data }) => {
+      if (String(data.time || '').toLowerCase() === 'old') {
+        updates.set(ref.path, { ref, patch: { time: 'former' } });
       }
     });
 
     const latestRecords = latest.map((item) => {
-      const data = item.data() || {};
+      const data = item.data;
       const featuredSince = getFeaturedTimestampMillis(data.latestSince) ||
-        getFeaturedTimestampMillis(data.lastFeaturedAt) ||
-        now.getTime();
+        getFeaturedTimestampMillis(data.lastFeaturedAt) || now.getTime();
       const lastFeaturedAt = getFeaturedTimestampMillis(data.lastFeaturedAt) || featuredSince;
-      // Existing latest entries without rotation metadata receive a fresh
-      // 30-day window from the first scheduled migration.
       if (!data.latestSince || !data.lastFeaturedAt) {
         updates.set(item.ref.path, {
           ref: item.ref,
@@ -1687,63 +1683,47 @@ async function rotateFeaturedDocuments() {
           }
         });
       }
-      return { item, featuredSince, lastFeaturedAt };
+      return { ...item, featuredSince, lastFeaturedAt };
     });
 
-    const expired = latestRecords.filter((record) =>
-      now.getTime() - record.featuredSince >= FEATURED_DOCUMENT_AGE_MS
+    const expired = latestRecords.filter(({ featuredSince }) =>
+      now.getTime() - featuredSince >= FEATURED_DOCUMENT_AGE_MS
     );
-    const retained = latestRecords.filter((record) =>
-      now.getTime() - record.featuredSince < FEATURED_DOCUMENT_AGE_MS
+    const retained = latestRecords.filter(({ featuredSince }) =>
+      now.getTime() - featuredSince < FEATURED_DOCUMENT_AGE_MS
     );
 
-    expired.forEach(({ item }) => {
-      updates.set(item.ref.path, {
-        ref: item.ref,
-        patch: { time: 'former', latestSince: null }
-      });
+    expired.forEach(({ ref }) => {
+      updates.set(ref.path, { ref, patch: { time: 'former', latestSince: null } });
     });
 
-    // Keep the carousel bounded at ten entries if the catalogue already has
-    // more than ten documents marked latest.
     retained.sort((a, b) => b.featuredSince - a.featuredSince);
     const overflow = retained.slice(FEATURED_DOCUMENT_LIMIT);
-    overflow.forEach(({ item }) => {
-      updates.set(item.ref.path, {
-        ref: item.ref,
-        patch: { time: 'old', latestSince: null }
-      });
+    overflow.forEach(({ ref }) => {
+      updates.set(ref.path, { ref, patch: { time: 'old', latestSince: null } });
     });
 
-    const activeCount = Math.min(retained.length, FEATURED_DOCUMENT_LIMIT);
-    const slots = Math.max(0, FEATURED_DOCUMENT_LIMIT - activeCount);
-    const retainedPaths = new Set(retained.slice(0, FEATURED_DOCUMENT_LIMIT).map(({ item }) => item.ref.path));
-    // Expired and overflowed entries are eligible again only after all never-
-    // featured documents have had priority in the promotion queue.
-    const candidates = available.filter((item) => !retainedPaths.has(item.ref.path));
+    const active = retained.slice(0, FEATURED_DOCUMENT_LIMIT);
+    const slots = Math.max(0, FEATURED_DOCUMENT_LIMIT - active.length);
+    const retainedPaths = new Set(active.map(({ ref }) => ref.path));
+    const candidates = available.filter(({ ref }) => !retainedPaths.has(ref.path));
 
     const neverFeatured = candidates
-      .filter((item) => !getFeaturedTimestampMillis(item.data()?.lastFeaturedAt))
+      .filter(({ data }) => !getFeaturedTimestampMillis(data.lastFeaturedAt))
       .sort((a, b) =>
-        getFeaturedTimestampMillis(a.data()?.createdAt) -
-        getFeaturedTimestampMillis(b.data()?.createdAt)
+        getFeaturedTimestampMillis(a.data.createdAt) - getFeaturedTimestampMillis(b.data.createdAt)
       );
     const previouslyFeatured = candidates
-      .filter((item) => getFeaturedTimestampMillis(item.data()?.lastFeaturedAt) > 0)
+      .filter(({ data }) => getFeaturedTimestampMillis(data.lastFeaturedAt) > 0)
       .sort((a, b) =>
-        getFeaturedTimestampMillis(a.data()?.lastFeaturedAt) -
-        getFeaturedTimestampMillis(b.data()?.lastFeaturedAt)
+        getFeaturedTimestampMillis(a.data.lastFeaturedAt) - getFeaturedTimestampMillis(b.data.lastFeaturedAt)
       );
 
     const promoted = [...neverFeatured, ...previouslyFeatured].slice(0, slots);
-    promoted.forEach((item) => {
-      updates.set(item.ref.path, {
-        ref: item.ref,
-        patch: {
-          time: 'latest',
-          latestSince: now,
-          lastFeaturedAt: now
-        }
+    promoted.forEach(({ ref }) => {
+      updates.set(ref.path, {
+        ref,
+        patch: { time: 'latest', latestSince: now, lastFeaturedAt: now }
       });
     });
 
@@ -1754,17 +1734,21 @@ async function rotateFeaturedDocuments() {
       await batch.commit();
     }
 
-    // The next resource-index request must read the updated time markers.
-    resourceIndexCache.data = null;
-    resourceIndexCache.cachedAt = 0;
-    resourceIndexFailureAt = 0;
-    resourceIndexFailureError = null;
+    // Keep the in-memory index consistent so rotation does not force another
+    // full collection-group read immediately after the writes.
+    const patchesByPath = new Map(writes.map(({ ref, patch }) => [ref.path, patch]));
+    resourceIndexCache.data.data = resourceIndexCache.data.data.map((item) => {
+      const patch = patchesByPath.get(item.fullPath);
+      return patch ? { ...item, ...patch } : item;
+    });
+    resourceIndexCache.cachedAt = Date.now();
 
-    console.info('[FEATURED] Document rotation completed:', {
-      totalDocuments: available.length,
+    console.info('[FEATURED] Document rotation completed from cached catalogue:', {
+      indexedDocuments: available.length,
       expired: expired.length + overflow.length,
       promoted: promoted.length,
-      activeFeatured: activeCount + promoted.length
+      activeFeatured: active.length + promoted.length,
+      firestoreDocumentReadsForCatalogue: 0
     });
   } catch (error) {
     console.error('[FEATURED] Document rotation failed:', error?.message || error);
