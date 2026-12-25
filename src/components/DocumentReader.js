@@ -171,7 +171,8 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
     sessionStartedRef.current = Date.now();
     lastProgressFlushRef.current = 0;
 
-    const timer = window.setInterval(flushProgress, 10000);
+    // Persist reader progress once per minute; visibility/close still flushes promptly.
+    const timer = window.setInterval(flushProgress, 60000);
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         sessionStartedRef.current = Date.now() - (lastProgressFlushRef.current * 1000);
