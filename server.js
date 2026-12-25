@@ -1,15 +1,55 @@
 const express = require('express');
 const cors = require('cors');
-const bodyParser = require('body-parser');
+const crypto = require('crypto');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
 const app = express();
 
-app.use(cors());
-app.use(bodyParser.json());
-app.use(express.static(path.join(__dirname, 'build')));
-
 app.set('trust proxy', 1);
+
+// Same-origin production access by default. Add trusted preview/custom origins
+// with the comma-separated CORS_ORIGINS environment variable when required.
+const allowedOrigins = new Set([
+  'https://medidocs.onrender.com',
+  ...(process.env.NODE_ENV !== 'production'
+    ? ['http://localhost:3000', 'http://127.0.0.1:3000']
+    : []),
+  ...(process.env.CORS_ORIGINS || '').split(',').map((value) => value.trim()).filter(Boolean)
+]);
+
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
+    return callback(new Error('Origin not allowed'));
+  },
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-paystack-signature'],
+  maxAge: 600
+}));
+
+// Capture the exact raw body only for Paystack's signed webhook verification.
+app.use(express.json({
+  limit: '1mb',
+  verify(req, res, buffer) {
+    if (req.originalUrl === '/api/paystack/webhook') req.rawBody = Buffer.from(buffer);
+  }
+}));
+
+// Baseline browser security headers. Keep the app embeddable only by itself;
+// a stricter CSP should be introduced after auditing all third-party assets.
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'private, no-store');
+  next();
+});
+
+app.use(express.static(path.join(__dirname, 'build')));
 
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
 const GROQ_API_KEY = process.env.REACT_APP_OPENAI_API_KEY || process.env.GROQ_API_KEY;
@@ -1986,10 +2026,24 @@ app.post('/api/paystack/verify', paystackLimiter, async (req, res) => {
 });
 
 app.post('/api/paystack/webhook', paystackLimiter, (req, res) => {
-  const payload = req.body;
-  console.log('Paystack webhook received:', payload);
-  if (payload.event === 'charge.success') console.log('Payment successful:', payload.data);
-  res.status(200).send('OK');
+  const signature = req.headers['x-paystack-signature'];
+  if (!PAYSTACK_SECRET_KEY || !Buffer.isBuffer(req.rawBody)) {
+    return res.status(503).send('Webhook verification is not configured');
+  }
+  if (typeof signature !== 'string' || !/^[a-f0-9]{128}$/i.test(signature)) {
+    return res.status(401).send('Invalid webhook signature');
+  }
+  const expected = crypto.createHmac('sha512', PAYSTACK_SECRET_KEY).update(req.rawBody).digest();
+  const supplied = Buffer.from(signature, 'hex');
+  if (supplied.length !== expected.length || !crypto.timingSafeEqual(expected, supplied)) {
+    return res.status(401).send('Invalid webhook signature');
+  }
+
+  // Acknowledge only authenticated events. Payment state changes must still be
+  // reconciled against Paystack's verify API before granting subscriptions.
+  const eventName = String(req.body?.event || 'unknown').slice(0, 80);
+  console.info('[PAYSTACK_WEBHOOK] Verified event received:', eventName);
+  return res.status(200).send('OK');
 });
 
 app.get('/api/config/paystack', (req, res) => {
@@ -2030,9 +2084,21 @@ app.post('/api/ai/chat', aiLimiter, async (req, res) => {
     try { await adminAuth.verifyIdToken(token); }
     catch { return res.status(401).json({ success: false, error: 'Your session has expired. Sign in again.' }); }
 
-    const { messages } = req.body;
-    if (!messages || !Array.isArray(messages)) return res.status(400).json({ success: false, error: 'Messages array is required' });
-    const cacheKey = messages.map(m => `${m.role}:${m.content}`).join('|');
+    const { messages } = req.body || {};
+    if (!Array.isArray(messages) || messages.length < 1 || messages.length > 20) {
+      return res.status(400).json({ success: false, error: 'Provide between 1 and 20 messages.' });
+    }
+    const validMessages = messages.every((message) =>
+      message && ['system', 'user', 'assistant'].includes(message.role) &&
+      typeof message.content === 'string' && message.content.length > 0 &&
+      message.content.length <= 6000
+    );
+    const totalCharacters = messages.reduce((total, message) =>
+      total + (typeof message?.content === 'string' ? message.content.length : 0), 0);
+    if (!validMessages || totalCharacters > 30000) {
+      return res.status(400).json({ success: false, error: 'Messages contain invalid roles or exceed the allowed size.' });
+    }
+    const cacheKey = crypto.createHash('sha256').update(JSON.stringify(messages)).digest('hex');
     if (aiMemoryCache.has(cacheKey)) return res.json({ success: true, response: aiMemoryCache.get(cacheKey), cached: true });
     if (!GROQ_API_KEY) return res.status(500).json({ success: false, error: 'AI service is not configured on the server.' });
     const response = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${GROQ_API_KEY}` }, body: JSON.stringify({ model: GROQ_MODEL, messages, max_tokens: 1000, temperature: 0.7 }) });
