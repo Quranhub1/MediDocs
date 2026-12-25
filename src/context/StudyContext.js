@@ -262,25 +262,13 @@ export const StudyProvider = ({ children }) => {
       (error) => console.error('[REALTIME] Study data listener failed:', error)
     );
 
-    // Keep only the aggregate study document realtime. The child collections
-    // are loaded once per authenticated session and updated optimistically in
-    // local state after successful writes. This avoids permanent listeners for
-    // documentStats, flashcards, and notes and substantially reduces read churn.
-    void Promise.all([
-      loadBadges(),
-      loadQuizzes(),
-      loadLearningReviews(),
-      loadFlashcards(),
-      loadStudyNotes(),
-      loadRecentDocuments()
-    ]).catch((error) => {
-      console.error('[STUDY] Failed to initialise study data:', error);
-    });
+    // Child collections are loaded only when their corresponding feature opens.
+    // Keep the aggregate study document as the sole realtime listener.
 
     return () => {
       unsubscribeStudy();
     };
-  }, [currentUser, loadBadges, loadQuizzes, loadLearningReviews, loadFlashcards, loadStudyNotes, loadRecentDocuments]);
+  }, [currentUser]);
 
   // The realtime userStudyData listener above already keeps streak totals current.
   // Avoid issuing an extra getDoc after every study-time flush; doing so can
