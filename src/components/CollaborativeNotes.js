@@ -1,11 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useStudy } from '../context/StudyContext';
 
 const CollaborativeNotes = ({ courseId, unitId, onClose }) => {
-  const { studyNotes, addStudyNote, shareStudyNote } = useStudy();
+  const { studyNotes, addStudyNote, shareStudyNote, loadStudyNotes } = useStudy();
   const [newNote, setNewNote] = useState('');
   const [isAdding, setIsAdding] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    void loadStudyNotes();
+  }, [loadStudyNotes]);
 
   const filteredNotes = studyNotes.filter((note) => {
     const noteCourse = note.courseId || note.course || null;
