@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, getDocs, limit, orderBy, query, startAfter } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 
@@ -28,38 +28,63 @@ const AdminUserRegistry = () => {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState(null);
+  const [lastVisible, setLastVisible] = useState(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const isAdmin = currentUser?.email?.toLowerCase() === 'kaigwaakram123@gmail.com' || currentUser?.phone === '256749846848';
 
-  const loadUsers = useCallback(async () => {
-    if (!isAdmin) return;
-    setLoading(true);
+  const loadUsers = useCallback(async (append = false) => {
+    if (!isAdmin || (append && (!hasMore || loadingMore))) return;
+    if (append) setLoadingMore(true);
+    else {
+      setLoading(true);
+      setLastVisible(null);
+      setHasMore(false);
+    }
     try {
-      const snapshot = await getDocs(collection(db, 'users'));
+      let usersQuery = query(
+        collection(db, 'users'),
+        orderBy('createdAt', 'desc'),
+        limit(100)
+      );
+      if (append && lastVisible) {
+        usersQuery = query(
+          collection(db, 'users'),
+          orderBy('createdAt', 'desc'),
+          startAfter(lastVisible),
+          limit(100)
+        );
+      }
+      const snapshot = await getDocs(usersQuery);
       const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-      rows.sort((a, b) => (toDate(b.createdAt)?.getTime() || 0) - (toDate(a.createdAt)?.getTime() || 0));
-      // Prefer the newest record when legacy duplicate documents share an email.
-      const seenAccounts = new Set();
-      const uniqueRows = rows.filter((user) => {
-        const email = String(user.email || '').trim().toLowerCase();
-        const phone = String(user.phone || '').replace(/\\D/g, '');
-        const identity = email ? `email:${email}` : phone ? `phone:${phone}` : `id:${user.id}`;
-        if (seenAccounts.has(identity)) return false;
-        seenAccounts.add(identity);
-        return true;
+      const nextLastVisible = snapshot.docs[snapshot.docs.length - 1] || null;
+      setLastVisible(nextLastVisible);
+      setHasMore(snapshot.docs.length === 100);
+
+      setUsers((previous) => {
+        const combined = append ? [...previous, ...rows] : rows;
+        // Prefer the newest record when legacy duplicate documents share an email.
+        const seenAccounts = new Set();
+        return combined.filter((user) => {
+          const email = String(user.email || '').trim().toLowerCase();
+          const phone = String(user.phone || '').replace(/\\D/g, '');
+          const identity = email ? `email:${email}` : phone ? `phone:${phone}` : `id:${user.id}`;
+          if (seenAccounts.has(identity)) return false;
+          seenAccounts.add(identity);
+          return true;
+        });
       });
-      setUsers(uniqueRows);
       setLastUpdated(new Date());
     } catch (error) {
       console.error('Could not load registered users:', error);
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
-  }, [isAdmin]);
+  }, [isAdmin, hasMore, loadingMore, lastVisible]);
 
   useEffect(() => {
-    loadUsers();
-    const refresh = window.setInterval(loadUsers, 30000);
-    return () => window.clearInterval(refresh);
+    void loadUsers(false);
   }, [loadUsers]);
 
   const filteredUsers = useMemo(() => {
@@ -86,7 +111,7 @@ const AdminUserRegistry = () => {
               <p className="text-xs text-slate-400">Total users</p>
               <p className="text-xl font-black">{users.length}</p>
             </div>
-            <button onClick={loadUsers} className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-sm font-bold transition">↻ Refresh</button>
+            <button onClick={() => loadUsers(false)} className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-sm font-bold transition">↻ Refresh</button>
           </div>
         </div>
       </div>
@@ -150,6 +175,17 @@ const AdminUserRegistry = () => {
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+        {hasMore && (
+          <div className="mt-5 flex justify-center">
+            <button
+              onClick={() => loadUsers(true)}
+              disabled={loadingMore}
+              className="px-5 py-3 rounded-xl bg-slate-900 dark:bg-emerald-700 text-white font-semibold disabled:opacity-50"
+            >
+              {loadingMore ? 'Loading…' : 'Load next 100 users'}
+            </button>
           </div>
         )}
       </div>
