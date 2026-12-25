@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { sendPasswordResetEmail, updateProfile } from 'firebase/auth';
 import { doc, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
@@ -47,7 +47,7 @@ const UserAvatar = ({ photoURL, initials, uploading, onChange }) => {
 
 const UserProfile = ({ onViewChange, onLogout, onRenew }) => {
   const { currentUser, isAuthenticated, userProfile, isAdmin, refreshUserProfile } = useAuth();
-  const { streak, badges } = useStudy();
+  const { streak, badges, loadBadges } = useStudy();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(userProfile?.name || currentUser?.displayName || '');
   const [phone, setPhone] = useState(userProfile?.phone || currentUser?.phoneNumber || '');
@@ -55,6 +55,10 @@ const UserProfile = ({ onViewChange, onLogout, onRenew }) => {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [message, setMessage] = useState(null);
   const [passwordLoading, setPasswordLoading] = useState(false);
+
+  useEffect(() => {
+    void loadBadges();
+  }, [loadBadges]);
 
   const effectiveAdmin = isAdmin || userProfile?.role === 'admin';
   const plan = effectiveAdmin ? 'lifetime' : (userProfile?.subscriptionPlan || userProfile?.subscription || 'free');
