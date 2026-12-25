@@ -3,7 +3,7 @@ import { useStudy } from '../context/StudyContext';
 import { useTheme } from '../context/ThemeContext';
 
 const FlashcardStudy = ({ courseId, unitId, onClose }) => {
-  const { flashcards, createFlashcard, updateFlashcardReview } = useStudy();
+  const { flashcards, createFlashcard, updateFlashcardReview, loadFlashcards } = useStudy();
   const { theme } = useTheme();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
@@ -21,6 +21,10 @@ const FlashcardStudy = ({ courseId, unitId, onClose }) => {
   });
 
   const currentCard = filteredCards[currentIndex];
+
+  useEffect(() => {
+    void loadFlashcards();
+  }, [loadFlashcards]);
 
   useEffect(() => {
     setCurrentIndex((prev) => Math.min(prev, Math.max(filteredCards.length - 1, 0)));
