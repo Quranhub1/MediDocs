@@ -50,7 +50,7 @@ const AdminUserRegistry = () => {
       if (append && lastVisible) {
         usersQuery = query(
           collection(db, 'users'),
-          orderBy('createdAt', 'desc'),
+          orderBy(documentId(), 'asc'),
           startAfter(lastVisible),
           limit(100)
         );
