@@ -8,7 +8,7 @@ const PrivacySection = () => {
       <div className="relative z-10 bg-white/80 dark:bg-gray-900/80 min-h-screen py-12">
         <div className="max-w-4xl mx-auto px-4">
           <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">Privacy Policy</h1>
-          <p className="text-sm text-gray-600 dark:text-gray-300 mb-6">Last updated: 29 October 2026</p>
+          <p className="text-sm text-gray-600 dark:text-gray-300 mb-6">Last updated: 25 December 2026</p>
           <div className="space-y-6 text-gray-700 dark:text-gray-200">
             <div className="bg-white dark:bg-gray-800 rounded-xl shadow-md p-6 space-y-4">
               <h2 className="text-xl font-semibold text-gray-900 dark:text-white">1. Who we are</h2>
@@ -35,9 +35,9 @@ const PrivacySection = () => {
               <p>We may share the minimum information needed with service providers that help us host the website, authenticate users, store data, deliver study features, process payments, or protect the service. We may also disclose information where required by law or necessary to protect users, the platform, or our legal rights. We do not sell personal information as a business model.</p>
 
               <h2 className="text-xl font-semibold text-gray-900 dark:text-white">5. Advertising and third-party cookies</h2>
-              <p>If MediDocs enables Google AdSense or another third-party advertising service, that provider may use cookies, device identifiers, IP addresses, or similar technologies to deliver, measure, limit, or personalize ads, subject to the provider's terms and applicable law. Third-party providers process information under their own privacy policies; their practices are not controlled by MediDocs.</p>
+              <p>MediDocs includes the Google AdSense publisher verification and advertising loader. Google ad serving remains subject to account and site approval, configuration, and applicable consent requirements. If ads are served, Google and other authorized advertising partners may use cookies, device identifiers, IP addresses, or similar technologies to deliver, measure, limit, or personalize ads, subject to their terms and applicable law. Third-party providers process information under their own privacy policies; their practices are not controlled by MediDocs.</p>
               <p>Google explains how it uses information from sites or apps that use its services in the <a className="text-emerald-700 dark:text-emerald-400 underline" href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noreferrer">Google Partner Sites policy</a>. You can review or change Google ad-personalization settings at <a className="text-emerald-700 dark:text-emerald-400 underline" href="https://adssettings.google.com/" target="_blank" rel="noreferrer">Google Ads Settings</a>. Ad availability and personalization may depend on your location, consent choices, browser settings, and the provider's policies.</p>
-              <p>Advertising will only be enabled after the relevant advertising account and website have been approved and required configuration is complete. We intend to keep advertising away from account, administration, payment, and other non-content screens.</p>
+              <p>Ad placement is intended for public learning and content areas. We do not intend to place advertisements on account, administration, payment, or other non-content screens. Actual ad availability depends on approval and the provider's policies.</p>
 
               <h2 className="text-xl font-semibold text-gray-900 dark:text-white">6. Cookies and choices</h2>
               <p>You can manage or delete cookies through your browser settings. Blocking essential cookies or local storage may prevent parts of MediDocs from working correctly. Where applicable law or an advertising provider requires consent for non-essential cookies or personalized advertising, the relevant consent mechanism must be used before those technologies are activated.</p>
