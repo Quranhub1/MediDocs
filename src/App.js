@@ -427,7 +427,8 @@ function AppContent() {
               onCoursesClick={() => handleViewChange('courses')}
               onAboutClick={() => handleViewChange('about')}
               onContactClick={() => handleViewChange('contact')}
-              onPrivacyClick={() => handleViewChange('privacy')}\n              onKnowledgeClick={() => handleViewChange('knowledge')}
+              onPrivacyClick={() => handleViewChange('privacy')}
+              onKnowledgeClick={() => handleViewChange('knowledge')}
               onAdminClick={() => handleViewChange('admin')}
               onLoginClick={() => { closeSidebar(); setShowLoginModal(true); }}
             />
@@ -491,7 +492,8 @@ function AppContent() {
                   <button onClick={() => handleViewChange('courses')} className="md-footer-link">Courses</button>
                   <button onClick={() => handleViewChange('about')} className="md-footer-link">About</button>
                   <button onClick={() => handleViewChange('contact')} className="md-footer-link">Contact</button>
-                  <button onClick={() => handleViewChange('privacy')} className="md-footer-link">Privacy</button>\n                  <button onClick={() => handleViewChange('knowledge')} className="md-footer-link">Knowledge Centre</button>
+                  <button onClick={() => handleViewChange('privacy')} className="md-footer-link">Privacy</button>
+                  <button onClick={() => handleViewChange('knowledge')} className="md-footer-link">Knowledge Centre</button>
                 </nav>
 
                 <div>
