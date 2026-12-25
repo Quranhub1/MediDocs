@@ -8,6 +8,7 @@ import CourseGrid from './CourseGrid';
 import AboutSection from './AboutSection';
 import ContactSection from './ContactSection';
 import PrivacySection from './PrivacySection';
+import KnowledgeCentre from './KnowledgeCentre';
 import HeroSection from './HeroSection';
 import StatsSection from './StatsSection';
 import BackgroundImages from './BackgroundImages';
@@ -714,6 +715,7 @@ const [statsLoading, setStatsLoading] = useState(true);
     return (
       <div>
         <HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} onViewChange={setView} />
+        <section className="mx-auto my-8 max-w-6xl px-4 md:px-6"><div className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm dark:border-gray-700 dark:bg-gray-800 md:flex md:items-center md:justify-between md:gap-6"><div><p className="text-xs font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-400">MediDocs Knowledge Centre</p><h2 className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">Study guides for health-sciences students</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-gray-600 dark:text-gray-300">Explore original guides on pharmacology, OSCE preparation, infection prevention, medical calculations and effective study methods.</p></div><button type="button" onClick={() => setView('knowledge')} className="mt-5 shrink-0 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white hover:bg-emerald-700 md:mt-0">Explore study guides →</button></div></section>
         <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} />
         {isAuthenticated && (
           <StudentDashboard
@@ -747,7 +749,7 @@ const [statsLoading, setStatsLoading] = useState(true);
 
   // Keep informational and course-discovery pages available to visitors and
   // crawlers. Authentication remains required for personal study workflows.
-  const publicViews = new Set(['courses', 'about', 'contact', 'privacy']);
+  const publicViews = new Set(['courses', 'about', 'contact', 'privacy', 'knowledge']);
   if (!user && !publicViews.has(view)) {
     return <div className="min-h-[60vh] flex items-center justify-center bg-gray-50 dark:bg-dark-bg"><div className="text-center max-w-md mx-auto p-8"><div className="w-20 h-20 mx-auto bg-emerald-100 dark:bg-emerald-900/30 rounded-full flex items-center justify-center mb-6"><svg className="w-10 h-10 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6H6v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg></div><h2 className="text-2xl font-bold text-gray-800 dark:text-dark-text mb-4">Login Required</h2><p className="text-gray-600 dark:text-dark-muted mb-6">Please log in or create an account to access this study feature. You can browse MediDocs, read about the platform, and review our privacy policy without an account.</p><div className="flex gap-4 justify-center"><button onClick={onLoginClick} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600 transition-colors">Login</button><button onClick={onRegisterClick} className="px-6 py-3 bg-white text-emerald-600 border-2 border-emerald-500 rounded-xl font-medium hover:bg-emerald-50 transition-colors">Register</button></div></div></div>;
   }
