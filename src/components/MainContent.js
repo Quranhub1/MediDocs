@@ -8,7 +8,6 @@ import CourseGrid from './CourseGrid';
 import AboutSection from './AboutSection';
 import ContactSection from './ContactSection';
 import PrivacySection from './PrivacySection';
-import KnowledgeCentre from './KnowledgeCentre';
 import HeroSection from './HeroSection';
 import StatsSection from './StatsSection';
 import BackgroundImages from './BackgroundImages';
