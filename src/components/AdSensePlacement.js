@@ -10,7 +10,7 @@ const AdSensePlacement = ({ slot }) => {
   const adRef = useRef(null);
 
   useEffect(() => {
-    if (!slot || !adRef.current || !PUBLISHER_ID) return undefined;
+    if (!PUBLISHER_ID) return undefined;
     let active = true;
     const scriptId = 'medidocs-adsense-loader';
     const existingScript = document.getElementById(scriptId);
@@ -32,7 +32,7 @@ const AdSensePlacement = ({ slot }) => {
 
     loadAdsense()
       .then(() => {
-        if (!active || !adRef.current) return;
+        if (!active || !slot || !adRef.current) return;
         try {
           (window.adsbygoogle = window.adsbygoogle || []).push({});
         } catch (error) {
