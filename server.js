@@ -1587,11 +1587,12 @@ async function getPublicSeoCatalogue() {
     if (!unit) continue;
 
     const rawName = [
-      record.title, record.fileName, record.filename,
-      record.originalName, record.name, record.documentName
-    ].find((value) => typeof value === 'string' && value.trim());
+      record.title, record.fileName, record.filename, record.originalFileName,
+      record.originalName, record.name, record.documentName, record.documentTitle,
+      record.displayName, record.file_name
+    ].find((value) => typeof value === 'string' && value.trim() && !/^to be updated soon$/i.test(value.trim()));
     const fileName = String(rawName || '').trim().replace(/\\s+/g, ' ').slice(0, 240);
-    if (!fileName || /^to be updated soon$/i.test(fileName)) continue;
+    if (!fileName) continue;
 
     const key = [unit.courseId, unit.semesterId, unit.id, String(record.id)].join('/');
     if (seenDocuments.has(key)) continue;
