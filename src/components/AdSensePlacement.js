@@ -10,13 +10,40 @@ const AdSensePlacement = ({ slot }) => {
   const adRef = useRef(null);
 
   useEffect(() => {
-    if (!slot || !adRef.current || !PUBLISHER_ID) return;
-    try {
-      (window.adsbygoogle = window.adsbygoogle || []).push({});
-    } catch (error) {
-      // Ad blockers and an unapproved AdSense site can prevent ad requests.
-      console.info('[ADSENSE] Ad unit was not requested:', error?.message || error);
-    }
+    if (!slot || !adRef.current || !PUBLISHER_ID) return undefined;
+    let active = true;
+    const scriptId = 'medidocs-adsense-loader';
+    const existingScript = document.getElementById(scriptId);
+    const loadAdsense = () => {
+      if (window.adsbygoogle && window.adsbygoogle.loaded) return Promise.resolve();
+      if (window.__medidocsAdsensePromise) return window.__medidocsAdsensePromise;
+      window.__medidocsAdsensePromise = new Promise((resolve, reject) => {
+        const script = existingScript || document.createElement('script');
+        script.id = scriptId;
+        script.async = true;
+        script.crossOrigin = 'anonymous';
+        script.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + encodeURIComponent(PUBLISHER_ID);
+        script.onload = resolve;
+        script.onerror = reject;
+        if (!existingScript) document.head.appendChild(script);
+      });
+      return window.__medidocsAdsensePromise;
+    };
+
+    loadAdsense()
+      .then(() => {
+        if (!active || !adRef.current) return;
+        try {
+          (window.adsbygoogle = window.adsbygoogle || []).push({});
+        } catch (error) {
+          console.info('[ADSENSE] Ad unit was not requested:', error?.message || error);
+        }
+      })
+      .catch((error) => {
+        console.info('[ADSENSE] AdSense loader unavailable:', error?.message || error);
+      });
+
+    return () => { active = false; };
   }, [slot]);
 
   if (!slot) return null;
