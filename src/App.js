@@ -509,7 +509,7 @@ function AppContent() {
                     </li>
                     <li className="flex items-center gap-3">
                       <Phone className="w-5 h-5 text-amber-500 shrink-0" aria-hidden="true" />
-                      {siteContact.phone ? <a className="text-emerald-100 hover:text-white" href={"tel:" + siteContact.phone}>{siteContact.phone.replace(/^\\+256/, '0')}</a> : <span className="text-slate-300">Phone not configured</span>}
+                      {siteContact.phone ? <a className="text-emerald-100 hover:text-white" href={"tel:" + siteContact.phone}>{siteContact.phone.replace(/^\+256/, '0')}</a> : <span className="text-slate-300">Phone not configured</span>}
                     </li>
                     <li className="flex items-center gap-3">
                       <MapPin className="w-5 h-5 text-slate-400 shrink-0" aria-hidden="true" />
