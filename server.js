@@ -49,7 +49,12 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.static(path.join(__dirname, 'build')));
+// Let the dynamic sitemap route below run instead of serving the stale
+// build/sitemap.xml file from Express static middleware.
+app.use((req, res, next) => {
+  if (req.path === '/sitemap.xml') return next();
+  return express.static(path.join(__dirname, 'build'))(req, res, next);
+});
 
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
 const GROQ_API_KEY = process.env.REACT_APP_OPENAI_API_KEY || process.env.GROQ_API_KEY;
