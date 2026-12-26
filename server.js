@@ -1591,7 +1591,7 @@ async function getPublicSeoCatalogue() {
       record.originalName, record.name, record.documentName, record.documentTitle,
       record.displayName, record.file_name
     ].find((value) => typeof value === 'string' && value.trim() && !/^to be updated soon$/i.test(value.trim()));
-    const fileName = String(rawName || '').trim().replace(/\\s+/g, ' ').slice(0, 240);
+    const fileName = String(rawName || '').trim().replace(/\s+/g, ' ').slice(0, 240);
     if (!fileName) continue;
 
     const key = [unit.courseId, unit.semesterId, unit.id, String(record.id)].join('/');
