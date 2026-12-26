@@ -1523,7 +1523,7 @@ async function getSeoResourceIndex() {
 
 const seoSlug = (value) => String(value || '')
   .normalize('NFKD')
-  .replace(/[\\u0300-\\u036f]/g, '')
+  .replace(/[\u0300-\u036f]/g, '')
   .toLowerCase()
   .replace(/[^a-z0-9]+/g, '-')
   .replace(/^-+|-+$/g, '')
@@ -2623,7 +2623,7 @@ app.get('/study-program/:courseSlug', async (req, res, next) => {
       relatedUnits
     };
     res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=1800');
-    return res.type('html').send(renderDynamicSeoPage(page, (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\\/$/, '')));
+    return res.type('html').send(renderDynamicSeoPage(page, (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\/$/, '')));
   } catch (error) {
     console.error('[SEO] Programme page failed:', error?.message || error);
     return next(error);
@@ -2646,7 +2646,7 @@ app.get('/course-unit/:courseSlug/:unitSlug', async (req, res, next) => {
       semesterName: unit.semesterName
     };
     res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=1800');
-    return res.type('html').send(renderDynamicSeoPage(page, (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\\/$/, '')));
+    return res.type('html').send(renderDynamicSeoPage(page, (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\/$/, '')));
   } catch (error) {
     console.error('[SEO] Course-unit page failed:', error?.message || error);
     return next(error);
