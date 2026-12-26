@@ -2500,6 +2500,8 @@ const generateSitemapXml = async () => {
     { loc: '/', changefreq: 'daily', priority: '1.0' },
     { loc: '/courses', changefreq: 'weekly', priority: '0.9' },
     { loc: '/study-library', changefreq: 'daily', priority: '0.9' },
+    { loc: '/study-guides', changefreq: 'weekly', priority: '0.8' },
+    { loc: '/study-guides/anatomy-physiology-foundations', changefreq: 'monthly', priority: '0.7' },
     ...PUBLIC_SEO_PAGES.map((page) => ({ loc: page.path, changefreq: 'weekly', priority: '0.8' })),
     { loc: '/about', changefreq: 'monthly', priority: '0.7' },
     { loc: '/contact', changefreq: 'monthly', priority: '0.6' },
@@ -2687,6 +2689,160 @@ app.get(PUBLIC_SEO_PAGES.map((page) => page.path), (req, res, next) => {
 
 // Public searchable catalogue. It reuses the six-hour resource index, so
 // catalogue browsing does not trigger a new Firestore scan per request.
+
+// Original public learning guides. These pages are static and deliberately do
+// not read Firestore; external references and curriculum status are identified.
+const renderPublicGuidePage = (page) => {
+  const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\/$/, '');
+  const esc = (value) => String(value || '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
+  const title = page.title + ' | MediDocs Uganda';
+  const description = page.description;
+  const canonical = base + page.path;
+  const sections = page.sections.map((section) =>
+    '<section class="lesson"><h2>' + esc(section.heading) + '</h2>' +
+    section.paragraphs.map((paragraph) => '<p>' + esc(paragraph) + '</p>').join('') +
+    (section.points?.length ? '<ul>' + section.points.map((point) => '<li>' + esc(point) + '</li>').join('') + '</ul>' : '') +
+    '</section>'
+  ).join('');
+  const objectives = page.objectives.map((item) => '<li>' + esc(item) + '</li>').join('');
+  const questions = page.questions.map((question, index) =>
+    '<details class="question"><summary>' + (index + 1) + '. ' + esc(question.question) + '</summary>' +
+    '<p><strong>Answer:</strong> ' + esc(question.answer) + '</p>' +
+    '<p>' + esc(question.explanation) + '</p></details>'
+  ).join('');
+  const references = page.references.map((reference) =>
+    '<li><a href="' + esc(reference.url) + '" target="_blank" rel="noopener noreferrer">' +
+    esc(reference.label) + '</a></li>'
+  ).join('');
+  const body = '<header class="hero"><p class="eyebrow">PUBLIC STUDY GUIDE · HEALTH SCIENCES</p><h1>' + esc(page.title) +
+    '</h1><p class="intro">' + esc(description) + '</p><p class="meta">Level: introductory tertiary health sciences · Format: self-study and revision</p></header>' +
+    '<section class="lesson"><h2>Learning objectives</h2><p>After studying this guide, you should be able to:</p><ul>' + objectives + '</ul></section>' +
+    sections +
+    '<section class="lesson"><h2>Knowledge check</h2><p>Attempt each question before opening its answer.</p>' + questions + '</section>' +
+    '<section class="lesson"><h2>Further reading and source notes</h2><p>This guide is an original learning aid. Use your institution's current course outline and lecturer guidance as the primary basis for assessment preparation.</p><ul>' + references + '</ul>' +
+    '<p class="notice">Curriculum context: UHPAB publishes curriculum-development information and official assessment materials. The presence of a subject in an assessment timetable does not mean this guide is endorsed by UHPAB.</p></section>';
+  const html = '<!doctype html><html lang="en-UG"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>' + esc(title) + '</title><meta name="description" content="' + esc(description) + '">' +
+    '<meta name="robots" content="index,follow,max-image-preview:large"><link rel="canonical" href="' + esc(canonical) + '">' +
+    '<meta property="og:type" content="article"><meta property="og:title" content="' + esc(title) + '">' +
+    '<meta property="og:description" content="' + esc(description) + '"><meta property="og:url" content="' + esc(canonical) + '">' +
+    '<meta name="google-adsense-account" content="ca-pub-9651439714273887">' +
+    '<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9651439714273887" crossorigin="anonymous"></script>' +
+    '<script type="application/ld+json">' + JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'LearningResource',
+      name: title,
+      description,
+      url: canonical,
+      inLanguage: 'en-UG',
+      learningResourceType: 'Study guide',
+      educationalLevel: 'Tertiary',
+      isAccessibleForFree: true,
+      publisher: { '@type': 'Organization', name: 'MediDocs Uganda', url: base + '/' },
+      teaches: page.objectives
+    }).replace(/</g, '\\u003c') + '</script>' +
+    '<style>body{margin:0;background:#f8fafc;color:#172033;font:16px/1.7 system-ui,sans-serif}main{max-width:900px;margin:auto;padding:2rem 1.25rem 4rem}.hero{padding:1rem 0 1.5rem}.eyebrow{font-size:.78rem;font-weight:700;letter-spacing:.1em;color:#047857}.hero h1{font-size:clamp(2rem,5vw,3rem);line-height:1.15;max-width:780px}.intro{font-size:1.12rem;max-width:760px;color:#475569}.meta,.notice{font-size:.9rem;color:#64748b}.lesson{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:1.2rem 1.4rem;margin:1.2rem 0}.lesson h2{font-size:1.35rem;margin:.1rem 0 .7rem}.lesson li{margin:.35rem 0}.question{border-top:1px solid #e2e8f0;padding:.8rem 0}.question summary{cursor:pointer;font-weight:650}.question p{margin:.55rem 0}.notice{background:#f1f5f9;padding:.8rem;border-radius:8px}a{color:#047857}a:focus-visible,summary:focus-visible{outline:2px solid #0f766e;outline-offset:3px}@media(prefers-color-scheme:dark){body{background:#0f172a;color:#e2e8f0}.intro,.meta,.notice{color:#cbd5e1}.lesson{background:#172033;border-color:#334155}.question{border-color:#334155}.notice{background:#1e293b}a{color:#6ee7b7}}</style>' +
+    '</head><body><main>' + body +
+    '<p><a href="/study-guides">All study guides</a> · <a href="/study-library">Search study library</a> · <a href="/study-materials-uganda">Uganda health sciences study materials</a></p>' +
+    '</main></body></html>';
+  return html;
+};
+
+app.get('/study-guides', (req, res) => {
+  const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\/$/, '');
+  const html = '<!doctype html><html lang="en-UG"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>Free Health Sciences Study Guides | MediDocs Uganda</title>' +
+    '<meta name="description" content="Free introductory health sciences study guides for Ugandan tertiary students, with learning objectives, revision questions and academic references.">' +
+    '<meta name="robots" content="index,follow"><link rel="canonical" href="' + base + '/study-guides">' +
+    '<meta name="google-adsense-account" content="ca-pub-9651439714273887">' +
+    '<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9651439714273887" crossorigin="anonymous"></script>' +
+    '<style>body{margin:0;background:#f8fafc;color:#172033;font:16px/1.6 system-ui,sans-serif}main{max-width:900px;margin:auto;padding:2rem 1.25rem}h1{font-size:2.2rem}.guide{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:1.2rem;margin:1rem 0}a{color:#047857}</style></head><body><main>' +
+    '<p>MEDIDOCS · FREE LEARNING RESOURCES</p><h1>Health Sciences Study Guides</h1>' +
+    '<p>Open-access introductory guides designed to support tertiary health sciences students. Each guide includes learning objectives, concise explanations, revision questions and further reading. Always check your institution’s current curriculum and lecturer instructions.</p>' +
+    '<article class="guide"><h2><a href="/study-guides/anatomy-physiology-foundations">Anatomy and Physiology: Foundations</a></h2>' +
+    '<p>Explore the organisation of the human body, anatomical position and directional terms, body cavities, homeostasis and feedback mechanisms. Includes a knowledge check and references to OpenStax.</p></article>' +
+    '<p><a href="/study-library">Search course units and listed resources</a> · <a href="/courses">Explore MediDocs study tools</a></p>' +
+    '</main></body></html>';
+  res.setHeader('Cache-Control', 'public, max-age=900, stale-while-revalidate=3600');
+  return res.type('html').send(html);
+});
+
+app.get('/study-guides/anatomy-physiology-foundations', (req, res) => {
+  const page = {
+    path: '/study-guides/anatomy-physiology-foundations',
+    title: 'Anatomy and Physiology: Foundations',
+    description: 'An introductory anatomy and physiology study guide covering body organisation, anatomical terminology, body cavities, homeostasis and feedback mechanisms for tertiary health sciences students.',
+    objectives: [
+      'Distinguish anatomy from physiology and explain how the two disciplines complement each other.',
+      'Describe the major levels of structural organisation in the human body.',
+      'Use standard anatomical position and directional terminology accurately.',
+      'Identify the major body cavities and their general contents.',
+      'Explain homeostasis and compare negative and positive feedback mechanisms.'
+    ],
+    sections: [
+      {
+        heading: '1. Anatomy and physiology',
+        paragraphs: [
+          'Anatomy is the study of body structures and the relationships between them. Physiology is the study of how those structures function. The two subjects are closely connected: the form of a structure often supports the work it performs.',
+          'For example, the thin walls of many capillaries allow substances to move between blood and surrounding tissues. This is a structural feature with a functional consequence.'
+        ],
+        points: ['Gross anatomy examines structures visible to the unaided eye.', 'Microscopic anatomy examines cells and tissues using magnification.', 'Systemic anatomy studies the body system by system; regional anatomy studies all structures within a body region.']
+      },
+      {
+        heading: '2. Levels of structural organisation',
+        paragraphs: [
+          'The human body can be considered as a hierarchy of organisation. At the chemical level, atoms and molecules form the materials of life. Organelles are specialised structures within cells, and cells are the basic living units of the body.',
+          'Groups of similar cells and their surrounding materials form tissues. Two or more tissue types combine to form an organ. Organs work together in organ systems, and all systems contribute to the functioning of the organism.'
+        ],
+        points: ['Chemical → cellular → tissue → organ → organ-system → organism.', 'The four commonly described primary tissue classes are epithelial, connective, muscle and nervous tissue.']
+      },
+      {
+        heading: '3. Anatomical position and directional terms',
+        paragraphs: [
+          'Anatomical descriptions use a standard reference position so that terms remain consistent regardless of how a person is actually standing. In anatomical position, the person stands upright, faces forward, keeps the upper limbs at the sides, turns the palms forward and points the feet forward.',
+          'Directional terms describe the location of one structure relative to another. Right and left refer to the subject’s right and left, not the observer’s.'
+        ],
+        points: ['Superior / inferior: toward the head / toward the feet.', 'Anterior / posterior: toward the front / toward the back.', 'Medial / lateral: nearer to / farther from the midline.', 'Proximal / distal: nearer to / farther from the point of attachment or origin.', 'Superficial / deep: nearer to / farther from the body surface.']
+      },
+      {
+        heading: '4. Body planes and cavities',
+        paragraphs: [
+          'A plane is an imaginary flat surface used to divide the body for description or imaging. The sagittal plane divides the body into right and left portions; the midsagittal plane divides it into equal right and left halves. The frontal (coronal) plane divides anterior and posterior portions, while the transverse plane divides superior and inferior portions.',
+          'The dorsal body cavity includes the cranial and vertebral (spinal) cavities. The ventral body cavity includes the thoracic and abdominopelvic cavities. The diaphragm separates the thoracic cavity from the abdominopelvic cavity.'
+        ],
+        points: ['Thoracic cavity: contains the lungs and mediastinal structures, including the heart.', 'Abdominal cavity: contains many digestive organs.', 'Pelvic cavity: contains the urinary bladder, internal reproductive organs and rectum.']
+      },
+      {
+        heading: '5. Homeostasis and feedback',
+        paragraphs: [
+          'Homeostasis is the maintenance of a relatively stable internal environment despite changes inside or outside the body. It is dynamic: physiological variables fluctuate within ranges rather than remaining at one unchanging value.',
+          'A typical homeostatic control system includes a receptor that detects a change, a control centre that evaluates information, and an effector that produces a response. Negative feedback counteracts the initial change and is the most common feedback pattern in the body.',
+          'Positive feedback amplifies an initial change until a particular event is completed. It is less common and operates in specific processes, such as the amplification of uterine contractions during childbirth.'
+        ],
+        points: ['Negative feedback example: regulation of body temperature through responses that promote heat loss or heat conservation.', 'Positive feedback example: oxytocin-associated amplification of uterine contractions during labour.']
+      }
+    ],
+    questions: [
+      { question: 'What is the main difference between anatomy and physiology?', answer: 'Anatomy studies structures; physiology studies how those structures function.', explanation: 'The disciplines are complementary because structure and function are closely related.' },
+      { question: 'Arrange these levels from simplest to most complex: organ, cell, tissue, organ system.', answer: 'Cell → tissue → organ → organ system.', explanation: 'Cells form tissues; tissues combine into organs; organs work together in organ systems.' },
+      { question: 'In anatomical position, which direction do the palms face?', answer: 'Forward (anteriorly).', explanation: 'The standard position has the person upright, facing forward, with arms at the sides and palms facing forward.' },
+      { question: 'Which plane divides the body into anterior and posterior portions?', answer: 'The frontal (coronal) plane.', explanation: 'The sagittal plane divides right and left; the transverse plane divides superior and inferior portions.' },
+      { question: 'What is the usual effect of negative feedback?', answer: 'It counteracts the initial change and moves a regulated variable toward its normal range.', explanation: 'Negative feedback stabilises a system; it does not mean that the response is harmful or undesirable.' },
+      { question: 'Give one example of a positive feedback process.', answer: 'The amplification of uterine contractions during childbirth.', explanation: 'The response reinforces the initial stimulus until the process reaches its endpoint.' }
+    ],
+    references: [
+      { label: 'OpenStax — Anatomy and Physiology (free textbook)', url: 'https://openstax.org/subjects/anatomy-and-physiology' },
+      { label: 'OpenStax — Anatomy and Physiology preface, scope and licensing information', url: 'https://openstax.org/books/anatomy-and-physiology/pages/preface' },
+      { label: 'Uganda Health Professions Assessment Board — Curriculum Development and Management', url: 'https://uhpab.go.ug/curricula-development' },
+      { label: 'UHPAB — June 2026 assessment timetable (official course titles)', url: 'https://uhpab.go.ug/wp-content/uploads/2026/05/JUNE-2026-UHPAB-ASSESSMENT-TIMETABLE.pdf' }
+    ]
+  };
+  res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+  return res.type('html').send(renderPublicGuidePage(page));
+});
+
 app.get('/study-library', async (req, res, next) => {
   try {
     const catalogue = await getPublicSeoCatalogue();
