@@ -2293,14 +2293,15 @@ const escapeXml = (value) => String(value || '')
 
 const generateSitemapXml = async () => {
   const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\/$/, '');
-  // Keep sitemap entries aligned with VALID_VIEWS in src/App.js. This SPA
-  // does not currently resolve per-course, articles, search, or terms routes.
-  // Do not emit lastmod until real content modification timestamps are available.
+  // Public SEO landing pages are served as crawlable HTML by this Express server.
+  // Keep this list aligned with PUBLIC_SEO_PAGES below. Never list private account,
+  // admin, premium files, or authenticated API endpoints in the sitemap.
   const staticUrls = [
     { loc: '/', changefreq: 'daily', priority: '1.0' },
     { loc: '/courses', changefreq: 'weekly', priority: '0.9' },
+    ...PUBLIC_SEO_PAGES.map((page) => ({ loc: page.path, changefreq: 'weekly', priority: '0.8' })),
     { loc: '/about', changefreq: 'monthly', priority: '0.7' },
-    { loc: '/contact', changefreq: 'monthly', priority: '0.7' },
+    { loc: '/contact', changefreq: 'monthly', priority: '0.6' },
     { loc: '/privacy', changefreq: 'yearly', priority: '0.3' },
   ];
 
@@ -2312,6 +2313,137 @@ const generateSitemapXml = async () => {
 
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"\n        xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9\n        http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">\n${lines.join('\n')}\n</urlset>\n`;
 };
+
+// Public, subject-focused landing pages provide meaningful HTML to search crawlers
+// without exposing private study files or requiring a client-side React render.
+const PUBLIC_SEO_PAGES = [
+  {
+    path: '/study-materials-uganda',
+    title: 'Study Materials in Uganda | MediDocs Uganda',
+    description: 'Explore medical, nursing, pharmacy, clinical medicine and allied health-sciences study resources for learners in Uganda.',
+    heading: 'Health Sciences Study Materials in Uganda',
+    intro: 'MediDocs Uganda is a digital learning platform for students in medical, nursing, pharmacy, clinical medicine, medical laboratory and related health-sciences programmes.',
+    topics: ['Course-organised learning resources', 'Subject revision and study support', 'Quizzes and digital flashcards', 'Clinical cases and OSCE preparation'],
+    subjects: ['Anatomy', 'Physiology', 'Pharmacology', 'Microbiology', 'Pathology', 'Nursing', 'Clinical Medicine', 'Medical Laboratory Science', 'Pharmaceutical Calculations']
+  },
+  {
+    path: '/health-sciences-notes',
+    title: 'Health Sciences Notes & Revision | Uganda | MediDocs',
+    description: 'Find health-sciences learning resources and revision support for Ugandan medical, nursing, pharmacy and allied-health students.',
+    heading: 'Health Sciences Notes and Revision',
+    intro: 'Browse health-sciences learning areas relevant to Uganda-based training programmes. Resources are organised around subjects and course units where available.',
+    topics: ['Medical and allied-health subject learning', 'Course-unit revision', 'Knowledge checks and quizzes', 'Clinical learning support'],
+    subjects: ['Human Anatomy', 'Human Physiology', 'Pharmacology', 'Pathology', 'Medical Microbiology', 'Nursing', 'Clinical Medicine', 'Laboratory Sciences']
+  },
+  {
+    path: '/anatomy-notes',
+    title: 'Anatomy Study Materials & Revision | MediDocs Uganda',
+    description: 'Study human anatomy with subject-focused learning resources for medical, nursing, clinical medicine and allied health-sciences students in Uganda.',
+    heading: 'Human Anatomy Study Materials',
+    intro: 'Human anatomy covers the structure and organisation of the human body. It is a foundational subject across medicine, nursing, pharmacy-related biomedical study and allied health programmes.',
+    topics: ['Musculoskeletal anatomy', 'Cardiovascular and respiratory anatomy', 'Digestive and urogenital systems', 'Nervous system and special senses'],
+    subjects: ['Physiology', 'Pathology', 'Clinical Medicine', 'Nursing']
+  },
+  {
+    path: '/physiology-notes',
+    title: 'Physiology Study Materials & Revision | MediDocs Uganda',
+    description: 'Explore human physiology learning areas for Ugandan medical, nursing and allied health-sciences students.',
+    heading: 'Human Physiology Study Materials',
+    intro: 'Physiology explains how body systems function and maintain homeostasis. It supports learning in anatomy, pathology, pharmacology, nursing and clinical medicine.',
+    topics: ['Cellular physiology and homeostasis', 'Cardiovascular and respiratory physiology', 'Renal and gastrointestinal physiology', 'Endocrine and nervous system physiology'],
+    subjects: ['Anatomy', 'Pharmacology', 'Pathology', 'Clinical Medicine']
+  },
+  {
+    path: '/pharmacology-notes',
+    title: 'Pharmacology Study Materials & Revision | MediDocs Uganda',
+    description: 'Explore pharmacology learning and revision topics for pharmacy, nursing, clinical medicine and other health-sciences students in Uganda.',
+    heading: 'Pharmacology Study Materials',
+    intro: 'Pharmacology examines how medicines interact with biological systems, including their mechanisms, uses, adverse effects and safe administration. Learning resources should be checked against current Ugandan clinical guidance and course requirements.',
+    topics: ['Pharmacokinetics and pharmacodynamics', 'Drug classes and mechanisms of action', 'Adverse drug reactions and interactions', 'Rational medicine use and medicine safety'],
+    subjects: ['Pharmaceutical Calculations', 'Pharmacy', 'Nursing', 'Clinical Medicine']
+  },
+  {
+    path: '/pharmaceutical-calculations',
+    title: 'Pharmaceutical Calculations & Pharmacy Revision | MediDocs',
+    description: 'Study pharmaceutical calculations, dosage mathematics and medicine-related quantitative skills for pharmacy and health-sciences learners in Uganda.',
+    heading: 'Pharmaceutical Calculations',
+    intro: 'Pharmaceutical calculations apply mathematics to medicine strengths, quantities, concentrations and dosage problems. Always verify clinical calculations against approved protocols and qualified supervision.',
+    topics: ['Units and conversions', 'Strengths and concentrations', 'Dilutions and reconstitution', 'Dose and infusion-rate calculations'],
+    subjects: ['Pharmacology', 'Pharmacy Practice', 'Medicine Safety']
+  },
+  {
+    path: '/nursing-notes-uganda',
+    title: 'Nursing Study Materials & Revision in Uganda | MediDocs',
+    description: 'Explore nursing subject learning and revision support for students in Uganda, including anatomy, physiology, pharmacology and clinical skills.',
+    heading: 'Nursing Study Materials in Uganda',
+    intro: 'Nursing education integrates biomedical sciences, patient assessment, safe care, communication and clinical decision-making. Use resources alongside your institution’s curriculum and current national guidelines.',
+    topics: ['Fundamentals of nursing', 'Anatomy and physiology', 'Pharmacology and medication safety', 'Maternal, child and community health'],
+    subjects: ['Anatomy', 'Physiology', 'Pharmacology', 'Clinical Skills']
+  },
+  {
+    path: '/clinical-medicine-notes',
+    title: 'Clinical Medicine Study Materials | Uganda | MediDocs',
+    description: 'Find clinical medicine learning areas and revision support for health-sciences students in Uganda.',
+    heading: 'Clinical Medicine Study Materials',
+    intro: 'Clinical medicine learning connects basic sciences with history taking, examination, differential diagnosis, investigations and patient management under appropriate clinical supervision.',
+    topics: ['Clinical history and examination', 'Medical conditions and differential diagnosis', 'Investigations and interpretation', 'Treatment principles and patient safety'],
+    subjects: ['Anatomy', 'Physiology', 'Pathology', 'Pharmacology']
+  },
+  {
+    path: '/medical-laboratory-notes',
+    title: 'Medical Laboratory Science Study Materials | MediDocs Uganda',
+    description: 'Explore medical laboratory science learning areas for laboratory technology and allied health students in Uganda.',
+    heading: 'Medical Laboratory Science Study Materials',
+    intro: 'Medical laboratory science supports diagnosis and patient care through specimen handling, analytical methods, quality assurance and interpretation of laboratory findings.',
+    topics: ['Clinical chemistry', 'Haematology', 'Medical microbiology', 'Parasitology and laboratory quality systems'],
+    subjects: ['Anatomy', 'Physiology', 'Pathology', 'Microbiology']
+  }
+];
+
+const renderSeoLandingPage = (page, base) => {
+  const esc = (value) => String(value || '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
+  const list = (items) => items.map((item) => '<li>' + esc(item) + '</li>').join('');
+  const canonical = base + page.path;
+  const schema = {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: page.title,
+    description: page.description,
+    url: canonical,
+    inLanguage: 'en-UG',
+    isPartOf: { '@type': 'WebSite', name: 'MediDocs Uganda', url: base + '/' },
+    about: page.subjects.map((name) => ({ '@type': 'Thing', name }))
+  };
+  return '<!doctype html><html lang="en-UG"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>' + esc(page.title) + '</title><meta name="description" content="' + esc(page.description) + '">' +
+    '<meta name="robots" content="index,follow,max-image-preview:large">' +
+    '<link rel="canonical" href="' + esc(canonical) + '">' +
+    '<meta property="og:type" content="website"><meta property="og:site_name" content="MediDocs Uganda">' +
+    '<meta property="og:title" content="' + esc(page.title) + '"><meta property="og:description" content="' + esc(page.description) + '">' +
+    '<meta property="og:url" content="' + esc(canonical) + '">' +
+    '<script type="application/ld+json">' + JSON.stringify(schema).replace(/</g, '\\u003c') + '</script>' +
+    '<style>body{font:16px/1.65 system-ui,-apple-system,Segoe UI,sans-serif;margin:0;color:#17212b;background:#f8fafc}main{max-width:900px;margin:0 auto;padding:36px 22px}header{background:#064e3b;color:white;padding:22px}header a{color:white}h1{line-height:1.2}h2{margin-top:30px}a{color:#047857}li{margin:7px 0}.cta{display:inline-block;background:#047857;color:white;padding:11px 17px;border-radius:8px;text-decoration:none;margin:12px 0}</style>' +
+    '</head><body><header><a href="/">MediDocs Uganda</a> · Medical and Health Sciences Learning</header><main>' +
+    '<nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/courses">Courses</a> / ' + esc(page.heading) + '</nav>' +
+    '<h1>' + esc(page.heading) + '</h1><p>' + esc(page.intro) + '</p>' +
+    '<h2>Explore learning areas</h2><ul>' + list(page.topics) + '</ul>' +
+    '<h2>Related subjects</h2><ul>' + list(page.subjects) + '</ul>' +
+    '<p>Availability of individual notes, papers and learning activities may vary by course and account access. Check the course catalogue for currently published resources.</p>' +
+    '<a class="cta" href="/courses">Browse MediDocs courses and study tools</a>' +
+    '<p><a href="/about">About MediDocs</a> · <a href="/contact">Contact</a> · <a href="/privacy">Privacy</a></p>' +
+    '</main></body></html>';
+};
+
+app.get(PUBLIC_SEO_PAGES.map((page) => page.path), (req, res, next) => {
+  const page = PUBLIC_SEO_PAGES.find((item) => item.path === req.path);
+  if (!page) return next();
+  const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\\/$/, '');
+  res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=1800');
+  res.type('html').send(renderSeoLandingPage(page, base));
+});
 
 app.post('/api/admin/seed-uhpab', generalLimiter, (req, res) => {
   return res.status(410).json({
