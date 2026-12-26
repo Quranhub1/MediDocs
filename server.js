@@ -2499,6 +2499,7 @@ const generateSitemapXml = async () => {
   const staticUrls = [
     { loc: '/', changefreq: 'daily', priority: '1.0' },
     { loc: '/courses', changefreq: 'weekly', priority: '0.9' },
+    { loc: '/study-library', changefreq: 'daily', priority: '0.9' },
     ...PUBLIC_SEO_PAGES.map((page) => ({ loc: page.path, changefreq: 'weekly', priority: '0.8' })),
     { loc: '/about', changefreq: 'monthly', priority: '0.7' },
     { loc: '/contact', changefreq: 'monthly', priority: '0.6' },
@@ -2683,6 +2684,124 @@ app.get(PUBLIC_SEO_PAGES.map((page) => page.path), (req, res, next) => {
 // Dynamic public programme and course-unit pages. Metadata is built from
 // the existing six-hour resource index; document records and file URLs are
 // never rendered or included in the sitemap.
+
+// Public searchable catalogue. It reuses the six-hour resource index, so
+// catalogue browsing does not trigger a new Firestore scan per request.
+app.get('/study-library', async (req, res, next) => {
+  try {
+    const catalogue = await getPublicSeoCatalogue();
+    const esc = (value) => String(value || '').replace(/[&<>"']/g, (char) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[char]));
+    const query = String(req.query.q || '').trim().slice(0, 100);
+    const normalizedQuery = query.toLowerCase();
+    const requestedPage = Math.max(1, Math.min(500, Number.parseInt(req.query.page, 10) || 1));
+    const searchableUnits = catalogue.units.filter((unit) => unit.documentCount > 0);
+    const matchingUnits = searchableUnits.map((unit) => {
+      const docs = catalogue.documents.filter((document) =>
+        document.courseId === unit.courseId &&
+        document.semesterId === unit.semesterId &&
+        document.unitId === unit.id
+      );
+      const unitMatches = !normalizedQuery ||
+        [unit.name, unit.courseName, unit.semesterName].some((value) =>
+          String(value || '').toLowerCase().includes(normalizedQuery)
+        );
+      const matchingDocs = normalizedQuery
+        ? docs.filter((document) => document.name.toLowerCase().includes(normalizedQuery))
+        : docs;
+      return { unit, docs: unitMatches ? docs : matchingDocs, matched: unitMatches || matchingDocs.length > 0 };
+    }).filter((entry) => entry.matched);
+
+    const pageSize = 50;
+    const totalPages = Math.max(1, Math.ceil(matchingUnits.length / pageSize));
+    const pageNumber = Math.min(requestedPage, totalPages);
+    const pageUnits = matchingUnits.slice((pageNumber - 1) * pageSize, pageNumber * pageSize);
+    const courseSummaries = catalogue.courses
+      .filter((course) => course.unitCount > 0)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const courseLinks = courseSummaries.map((course) =>
+      '<li><a href="/study-program/' + esc(course.slug) + '">' + esc(course.name) +
+      '</a> <span>(' + course.unitCount + ' course units, ' + course.documentCount + ' listed resources)</span></li>'
+    ).join('');
+    const unitCards = pageUnits.map(({ unit, docs }) => {
+      const visibleDocs = docs.slice(0, 40);
+      const docsHtml = visibleDocs.map((document) =>
+        '<li><span>' + esc(document.name) + '</span></li>'
+      ).join('');
+      const more = docs.length > visibleDocs.length
+        ? '<p class="muted">Showing ' + visibleDocs.length + ' of ' + docs.length +
+          ' matching resources. Open the course unit for the complete list.</p>'
+        : '';
+      return '<section class="unit"><h2><a href="/course-unit/' + esc(unit.courseSlug) + '/' +
+        esc(unit.slug) + '">' + esc(unit.name) + '</a></h2>' +
+        '<p class="muted">' + esc(unit.courseName) + ' · ' + esc(unit.semesterName) +
+        ' · ' + docs.length + ' listed resources</p>' +
+        (docsHtml ? '<ul>' + docsHtml + '</ul>' : '<p>No named resources are currently listed.</p>') +
+        more + '</section>';
+    }).join('');
+    const pagination = Array.from({ length: totalPages }, (_, index) => {
+      const number = index + 1;
+      const href = '/study-library?' + (query ? 'q=' + encodeURIComponent(query) + '&' : '') + 'page=' + number;
+      return number === pageNumber
+        ? '<strong aria-current="page">' + number + '</strong>'
+        : '<a href="' + href + '">' + number + '</a>';
+    }).join(' ');
+    const title = query
+      ? 'Search results for ' + query + ' | MediDocs Uganda'
+      : 'Uganda Health Sciences Study Library | MediDocs';
+    const description = 'Search the MediDocs Uganda public catalogue of health-sciences programmes, course units and named study resources.';
+    const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\/$/, '');
+    const canonical = base + '/study-library';
+    const body = '<header><h1>Uganda Health Sciences Study Library</h1>' +
+      '<p>Browse programmes, course units and named study resources listed in the MediDocs catalogue. Public listings show resource titles and academic organisation only; access to files remains subject to availability and account permissions.</p>' +
+      '<form method="get" action="/study-library"><label for="catalogue-search">Search programmes, course units or resource titles</label>' +
+      '<div class="search-row"><input id="catalogue-search" name="q" type="search" maxlength="100" value="' + esc(query) +
+      '" placeholder="e.g. anatomy, pharmacology, nursing"><button type="submit">Search catalogue</button>' +
+      (query ? '<a href="/study-library">Clear</a>' : '') + '</div></form>' +
+      '<p class="muted">' + catalogue.courses.length + ' programmes · ' + searchableUnits.length +
+      ' course units with named resources · ' + catalogue.documents.length + ' listed resource titles</p></header>' +
+      '<section><h2>Programmes</h2><ul>' + (courseLinks || '<li>Programme listings will appear when catalogue data is available.</li>') + '</ul></section>' +
+      '<section><h2>' + (query ? 'Matching course units and resources' : 'Browse course units and resources') + '</h2>' +
+      '<p class="muted">Page ' + pageNumber + ' of ' + totalPages + ' · ' + matchingUnits.length + ' matching course units</p>' +
+      (unitCards || '<p>No catalogue entries match this search. Try a broader subject or programme name.</p>') +
+      (totalPages > 1 ? '<nav class="pagination" aria-label="Catalogue pages">' + pagination + '</nav>' : '') + '</section>';
+    const html = '<!doctype html><html lang="en-UG"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<title>' + esc(title) + '</title><meta name="description" content="' + esc(description) + '">' +
+      '<meta name="robots" content="' + (query || pageNumber > 1 ? 'noindex,follow' : 'index,follow') + ',max-image-preview:large">' +
+      '<link rel="canonical" href="' + esc(canonical) + '">' +
+      '<meta name="google-adsense-account" content="ca-pub-9651439714273887">' +
+      '<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9651439714273887" crossorigin="anonymous"></script>' +
+      '<script type="application/ld+json">' + JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        name: title,
+        description,
+        url: canonical,
+        inLanguage: 'en-UG',
+        isPartOf: { '@type': 'WebSite', name: 'MediDocs Uganda', url: base + '/' },
+        mainEntity: {
+          '@type': 'ItemList',
+          numberOfItems: catalogue.documents.length,
+          itemListElement: courseSummaries.slice(0, 100).map((course, index) => ({
+            '@type': 'ListItem', position: index + 1,
+            name: course.name,
+            url: base + '/study-program/' + course.slug
+          }))
+        }
+      }).replace(/</g, '\\u003c') + '</script>' +
+      '<style>body{margin:0;background:#f8fafc;color:#172033;font:16px/1.6 system-ui,sans-serif}main{max-width:1050px;margin:auto;padding:2rem 1.25rem}h1{font-size:2rem;line-height:1.2}h2{font-size:1.25rem}.unit,main>section{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:1rem 1.25rem;margin:1rem 0}.unit ul{padding-left:1.25rem}.muted{color:#64748b;font-size:.92rem}.search-row{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.4rem}.search-row input{flex:1;min-width:220px;padding:.7rem;border:1px solid #94a3b8;border-radius:8px}.search-row button{padding:.7rem 1rem;border:0;border-radius:8px;background:#047857;color:white;font-weight:600}.pagination{display:flex;flex-wrap:wrap;gap:.75rem;padding:1rem 0}a{color:#047857}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #0f766e;outline-offset:3px}@media(prefers-color-scheme:dark){body{background:#0f172a;color:#e2e8f0}.unit,main>section{background:#172033;border-color:#334155}.muted{color:#cbd5e1}.search-row input{background:#0f172a;color:#e2e8f0}}</style>' +
+      '</head><body><main>' + body +
+      '<p><a href="/study-materials-uganda">Health sciences study materials</a> · <a href="/courses">MediDocs study tools</a> · <a href="/about">About MediDocs</a></p>' +
+      '</main></body></html>';
+    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=1800');
+    return res.type('html').send(html);
+  } catch (error) {
+    console.error('[SEO] Public study library failed:', error?.message || error);
+    return next(error);
+  }
+});
+
 app.get('/study-program/:courseSlug', async (req, res, next) => {
   try {
     const catalogue = await getPublicSeoCatalogue();
