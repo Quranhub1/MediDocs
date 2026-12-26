@@ -1590,8 +1590,11 @@ async function getPublicSeoCatalogue() {
       record.title, record.fileName, record.filename, record.originalFileName,
       record.originalName, record.name, record.documentName, record.documentTitle,
       record.displayName, record.file_name
-    ].find((value) => typeof value === 'string' && value.trim() && !/^to be updated soon$/i.test(value.trim()));
-    const fileName = String(rawName || '').trim().replace(/\s+/g, ' ').slice(0, 240);
+    ].find((value) => typeof value === 'string' && value.trim() &&
+      !/^to be updated soon$/i.test(value.trim()) && !/^https?:\/\//i.test(value.trim()));
+    // Keep only the basename if legacy title fields accidentally contain a path.
+    const fileName = path.basename(String(rawName || '').trim().replace(/\\/g, '/'))
+      .replace(/\s+/g, ' ').slice(0, 240);
     if (!fileName) continue;
 
     const key = [unit.courseId, unit.semesterId, unit.id, String(record.id)].join('/');
