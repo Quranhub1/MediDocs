@@ -2747,7 +2747,7 @@ app.get('/study-document/:courseSlug/:unitSlug/:documentSlug', async (req, res, 
       semesterName: document.semesterName
     };
     res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=1800');
-    return res.type('html').send(renderDynamicSeoPage(page, (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\\/$/, '')));
+    return res.type('html').send(renderDynamicSeoPage(page, (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\/$/, '')));
   } catch (error) {
     console.error('[SEO] Document page failed:', error?.message || error);
     return next(error);
