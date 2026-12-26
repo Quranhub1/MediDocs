@@ -69,7 +69,7 @@ app.get('/api/site-config', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
   res.json({
     email: (process.env.SITE_CONTACT_EMAIL || '').trim(),
-    phone: (process.env.SITE_CONTACT_PHONE || '').trim()
+    phone: '+256788326305'
   });
 });
 
