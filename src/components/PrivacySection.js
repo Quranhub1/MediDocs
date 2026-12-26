@@ -58,7 +58,7 @@ const PrivacySection = () => {
               <p>For privacy questions or requests, contact:</p>
               <ul className="list-disc list-inside space-y-1">
                 <li><strong>Email:</strong> kaigwaakram123@gmail.com</li>
-                <li><strong>Phone:</strong> +256 749 846 848</li>
+                <li><strong>Phone:</strong> 0788326305</li>
                 <li><strong>Location:</strong> Kampala, Uganda</li>
               </ul>
             </div>
