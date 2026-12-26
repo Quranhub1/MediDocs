@@ -509,7 +509,7 @@ function AppContent() {
                     </li>
                     <li className="flex items-center gap-3">
                       <Phone className="w-5 h-5 text-amber-500 shrink-0" aria-hidden="true" />
-                      {siteContact.phone ? <a className="text-emerald-100 hover:text-white" href={"tel:" + siteContact.phone}>{siteContact.phone}</a> : <span className="text-slate-300">Phone not configured</span>}
+                      {siteContact.phone ? <a className="text-emerald-100 hover:text-white" href={"tel:" + siteContact.phone}>{siteContact.phone.replace(/^\\+256/, '0')}</a> : <span className="text-slate-300">Phone not configured</span>}
                     </li>
                     <li className="flex items-center gap-3">
                       <MapPin className="w-5 h-5 text-slate-400 shrink-0" aria-hidden="true" />
@@ -522,6 +522,7 @@ function AppContent() {
               <div className="mt-5 flex flex-col gap-2 border-t border-white/10 pt-4 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
                 <p>© {new Date().getFullYear()} MediDocs Uganda. All rights reserved.</p>
                 <p className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" /> Built for your learning journey.</p>
+                <p>Developed by <a href="https://joestechnologies.linkpc.net" target="_blank" rel="noopener noreferrer" className="text-emerald-300 underline-offset-4 hover:underline focus-visible:underline">Joes Technologies</a></p>
               </div>
             </div>
           </footer>
