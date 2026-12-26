@@ -1493,6 +1493,131 @@ let resourceIndexRefreshPromise = null;
 let resourceCountCache = { value: null, cachedAt: 0 };
 const RESOURCE_COUNT_CACHE_MS = 6 * 60 * 60 * 1000;
 
+
+// Reuse the existing six-hour resource index for public SEO metadata. This
+// deliberately does not perform a second Firestore traversal or read document
+// contents into the HTML; only course and unit names are used on public pages.
+async function getSeoResourceIndex() {
+  if (resourceIndexCache.data && Date.now() - resourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
+    return resourceIndexCache.data;
+  }
+  if (resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
+    return resourceIndexCache.data || null;
+  }
+  if (!resourceIndexRefreshPromise) {
+    resourceIndexRefreshPromise = buildResourceIndex()
+      .then((result) => {
+        resourceIndexCache.data = result;
+        resourceIndexCache.cachedAt = Date.now();
+        return result;
+      })
+      .finally(() => { resourceIndexRefreshPromise = null; });
+  }
+  try {
+    return await resourceIndexRefreshPromise;
+  } catch (error) {
+    console.error('[SEO] Could not refresh cached course catalogue:', error?.message || error);
+    return resourceIndexCache.data || null;
+  }
+}
+
+const seoSlug = (value) => String(value || '')
+  .normalize('NFKD')
+  .replace(/[\\u0300-\\u036f]/g, '')
+  .toLowerCase()
+  .replace(/[^a-z0-9]+/g, '-')
+  .replace(/^-+|-+$/g, '')
+  .slice(0, 70) || 'item';
+
+async function getPublicSeoCatalogue() {
+  const index = await getSeoResourceIndex();
+  if (!index || !Array.isArray(index.courses) || !Array.isArray(index.units)) return { courses: [], units: [] };
+
+  const courses = index.courses
+    .filter((course) => course && course.id && course.name)
+    .map((course) => ({
+      id: String(course.id),
+      name: String(course.name),
+      slug: seoSlug(course.name) + '-' + seoSlug(course.id),
+      unitCount: 0
+    }));
+  const courseById = new Map(courses.map((course) => [course.id, course]));
+  const units = [];
+  const seen = new Set();
+
+  for (const unit of index.units) {
+    const course = courseById.get(String(unit.courseId || ''));
+    const unitId = String(unit.id || '');
+    const unitName = String(unit.name || '');
+    const semesterId = String(unit.semesterId || '');
+    if (!course || !unitId || !unitName || !semesterId) continue;
+    const key = [course.id, semesterId, unitId].join('/');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const entry = {
+      id: unitId,
+      name: unitName,
+      semesterId,
+      semesterName: String(unit.semesterName || semesterId),
+      courseId: course.id,
+      courseName: course.name,
+      courseSlug: course.slug,
+      slug: seoSlug(unitName) + '-' + seoSlug(unitId)
+    };
+    units.push(entry);
+    course.unitCount += 1;
+  }
+  return { courses, units };
+}
+
+const renderDynamicSeoPage = (page, base) => {
+  const esc = (value) => String(value || '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
+  const isUnit = page.type === 'unit';
+  const title = isUnit
+    ? page.name + ' | ' + page.courseName + ' | MediDocs Uganda'
+    : page.name + ' Course Study Materials | MediDocs Uganda';
+  const description = isUnit
+    ? 'Explore ' + page.name + ' in ' + page.courseName + ', including course-unit revision, related health-sciences learning and study support on MediDocs Uganda.'
+    : 'Explore the ' + page.name + ' programme on MediDocs Uganda, with course-organised health-sciences study support and course-unit revision.';
+  const canonical = base + page.path;
+  const schema = {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: title,
+    description,
+    url: canonical,
+    inLanguage: 'en-UG',
+    isPartOf: { '@type': 'WebSite', name: 'MediDocs Uganda', url: base + '/' },
+    about: [{ '@type': 'Thing', name: page.name }, { '@type': 'Thing', name: page.courseName || page.name }]
+  };
+  const related = page.relatedUnits || [];
+  const relatedLinks = related.map((unit) =>
+    '<li><a href="/course-unit/' + esc(unit.courseSlug) + '/' + esc(unit.slug) + '">' +
+    esc(unit.name) + '</a> · ' + esc(unit.semesterName) + '</li>'
+  ).join('');
+  const body = isUnit
+    ? '<p>This course unit forms part of the ' + esc(page.courseName) + ' programme in the MediDocs learning catalogue. Use this page to identify the unit and find related learning support. The materials available inside the platform may depend on publication status and account access.</p>' +
+      '<h2>Study focus</h2><p>Use your institution’s course outline to organise revision, connect foundational biomedical concepts with applied learning, and check your understanding with practice questions where available.</p>' +
+      '<p><strong>Programme:</strong> <a href="/study-program/' + esc(page.courseSlug) + '">' + esc(page.courseName) + '</a></p>' +
+      '<p><strong>Semester:</strong> ' + esc(page.semesterName) + '</p>'
+    : '<p>' + esc(page.name) + ' is listed in the MediDocs course catalogue for health-sciences learners. Browse its course-unit structure and use available study tools to support revision alongside your institution’s curriculum.</p>' +
+      '<h2>Course-unit directory</h2>' + (relatedLinks ? '<ul>' + relatedLinks + '</ul>' : '<p>Course-unit details will appear here as they are available in the catalogue.</p>') +
+      '<p>Course structure and resource availability may change as the catalogue is updated.</p>';
+  return '<!doctype html><html lang="en-UG"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>' + esc(title) + '</title><meta name="description" content="' + esc(description) + '">' +
+    '<meta name="robots" content="index,follow,max-image-preview:large"><link rel="canonical" href="' + esc(canonical) + '">' +
+    '<meta property="og:type" content="website"><meta property="og:site_name" content="MediDocs Uganda"><meta property="og:title" content="' + esc(title) + '">' +
+    '<meta property="og:description" content="' + esc(description) + '"><meta property="og:url" content="' + esc(canonical) + '">' +
+    '<script type="application/ld+json">' + JSON.stringify(schema).replace(/</g, '\\u003c') + '</script>' +
+    '<style>body{font:16px/1.65 system-ui,-apple-system,Segoe UI,sans-serif;margin:0;color:#17212b;background:#f8fafc}header{background:#064e3b;color:white;padding:22px}header a{color:white}main{max-width:900px;margin:auto;padding:36px 22px}h1{line-height:1.2}li{margin:8px 0}a{color:#047857}.cta{display:inline-block;background:#047857;color:white;padding:11px 17px;border-radius:8px;text-decoration:none;margin:12px 0}</style>' +
+    '</head><body><header><a href="/">MediDocs Uganda</a> · Health Sciences Learning</header><main><nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/courses">Courses</a></nav>' +
+    '<h1>' + esc(isUnit ? page.name : page.name + ' Programme') + '</h1>' + body +
+    '<a class="cta" href="/courses">Browse courses and study tools</a><p><a href="/study-materials-uganda">Health sciences study materials in Uganda</a> · <a href="/contact">Contact MediDocs</a></p>' +
+    '</main></body></html>';
+};
+
 async function buildResourceIndex() {
   if (!adminDb) throw new Error('Firebase Admin SDK is not initialized');
 
@@ -2310,7 +2435,14 @@ const generateSitemapXml = async () => {
     { loc: '/privacy', changefreq: 'yearly', priority: '0.3' },
   ];
 
-  const lines = staticUrls.map((u) => (
+  const catalogue = await getPublicSeoCatalogue();
+  const dynamicUrls = [
+    ...catalogue.courses.map((course) => ({ loc: '/study-program/' + course.slug, changefreq: 'weekly', priority: '0.7' })),
+    ...catalogue.units.map((unit) => ({ loc: '/course-unit/' + unit.courseSlug + '/' + unit.slug, changefreq: 'weekly', priority: '0.6' }))
+  ];
+  const allUrls = staticUrls.concat(dynamicUrls);
+
+  const lines = allUrls.map((u) => (
     `  <url>\n    <loc>${base}${escapeXml(u.loc)}</loc>\n` +
     `    <changefreq>${escapeXml(u.changefreq)}</changefreq>\n` +
     `    <priority>${escapeXml(u.priority)}</priority>\n  </url>`
@@ -2471,6 +2603,54 @@ app.get(PUBLIC_SEO_PAGES.map((page) => page.path), (req, res, next) => {
   const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\/$/, '');
   res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=1800');
   res.type('html').send(renderSeoLandingPage(page, base));
+});
+
+// Dynamic public programme and course-unit pages. Metadata is built from
+// the existing six-hour resource index; document records and file URLs are
+// never rendered or included in the sitemap.
+app.get('/study-program/:courseSlug', async (req, res, next) => {
+  try {
+    const catalogue = await getPublicSeoCatalogue();
+    const course = catalogue.courses.find((item) => item.slug === req.params.courseSlug);
+    if (!course) return next();
+    const relatedUnits = catalogue.units.filter((unit) => unit.courseId === course.id).slice(0, 150);
+    const page = {
+      type: 'course',
+      name: course.name,
+      path: '/study-program/' + course.slug,
+      courseName: course.name,
+      courseSlug: course.slug,
+      relatedUnits
+    };
+    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=1800');
+    return res.type('html').send(renderDynamicSeoPage(page, (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\\/$/, '')));
+  } catch (error) {
+    console.error('[SEO] Programme page failed:', error?.message || error);
+    return next(error);
+  }
+});
+
+app.get('/course-unit/:courseSlug/:unitSlug', async (req, res, next) => {
+  try {
+    const catalogue = await getPublicSeoCatalogue();
+    const unit = catalogue.units.find((item) =>
+      item.courseSlug === req.params.courseSlug && item.slug === req.params.unitSlug
+    );
+    if (!unit) return next();
+    const page = {
+      type: 'unit',
+      name: unit.name,
+      path: '/course-unit/' + unit.courseSlug + '/' + unit.slug,
+      courseName: unit.courseName,
+      courseSlug: unit.courseSlug,
+      semesterName: unit.semesterName
+    };
+    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=1800');
+    return res.type('html').send(renderDynamicSeoPage(page, (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\\/$/, '')));
+  } catch (error) {
+    console.error('[SEO] Course-unit page failed:', error?.message || error);
+    return next(error);
+  }
 });
 
 app.post('/api/admin/seed-uhpab', generalLimiter, (req, res) => {
