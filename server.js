@@ -2853,12 +2853,16 @@ app.get('/study-library', async (req, res, next) => {
     const normalizedQuery = query.toLowerCase();
     const requestedPage = Math.max(1, Math.min(500, Number.parseInt(req.query.page, 10) || 1));
     const searchableUnits = catalogue.units.filter((unit) => unit.documentCount > 0);
+    // Group documents once instead of filtering the entire document catalogue
+    // for every unit (avoids O(units × documents) work on large catalogues).
+    const documentsByUnit = new Map();
+    for (const document of catalogue.documents) {
+      const key = [document.courseId, document.semesterId, document.unitId].join('/');
+      if (!documentsByUnit.has(key)) documentsByUnit.set(key, []);
+      documentsByUnit.get(key).push(document);
+    }
     const matchingUnits = searchableUnits.map((unit) => {
-      const docs = catalogue.documents.filter((document) =>
-        document.courseId === unit.courseId &&
-        document.semesterId === unit.semesterId &&
-        document.unitId === unit.id
-      );
+      const docs = documentsByUnit.get([unit.courseId, unit.semesterId, unit.id].join('/')) || [];
       const unitMatches = !normalizedQuery ||
         [unit.name, unit.courseName, unit.semesterName].some((value) =>
           String(value || '').toLowerCase().includes(normalizedQuery)
