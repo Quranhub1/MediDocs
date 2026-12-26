@@ -1675,7 +1675,7 @@ const renderDynamicSeoPage = (page, base) => {
         '<p>Course structure and resource availability may change as the catalogue is updated.</p>';
   return '<!doctype html><html lang="en-UG"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<title>' + esc(title) + '</title><meta name="description" content="' + esc(description) + '">' +
-    '<meta name="robots" content="index,follow,max-image-preview:large"><link rel="canonical" href="' + esc(canonical) + '">' +
+    '<meta name="robots" content="' + (isDocument ? 'noindex,follow' : 'index,follow') + ',max-image-preview:large"><link rel="canonical" href="' + esc(canonical) + '">' +
     '<meta property="og:type" content="website"><meta property="og:site_name" content="MediDocs Uganda"><meta property="og:title" content="' + esc(title) + '">' +
     '<meta property="og:description" content="' + esc(description) + '"><meta property="og:url" content="' + esc(canonical) + '">' +
     '<script type="application/ld+json">' + JSON.stringify(schema).replace(/</g, '\\u003c') + '</script>' +
@@ -2504,10 +2504,12 @@ const generateSitemapXml = async () => {
   ];
 
   const catalogue = await getPublicSeoCatalogue();
+  // Keep the sitemap focused on substantive programme and course-unit pages.
+  // Individual filename pages remain linked from their course-unit pages, but
+  // are noindex because filename-only metadata is not sufficient standalone content.
   const dynamicUrls = [
     ...catalogue.courses.map((course) => ({ loc: '/study-program/' + course.slug, changefreq: 'weekly', priority: '0.7' })),
-    ...catalogue.units.map((unit) => ({ loc: '/course-unit/' + unit.courseSlug + '/' + unit.slug, changefreq: 'weekly', priority: '0.6' })),
-    ...catalogue.documents.map((document) => ({ loc: '/study-document/' + document.courseSlug + '/' + document.unitSlug + '/' + document.slug, changefreq: 'weekly', priority: '0.5' }))
+    ...catalogue.units.filter((unit) => unit.documentCount > 0).map((unit) => ({ loc: '/course-unit/' + unit.courseSlug + '/' + unit.slug, changefreq: 'weekly', priority: '0.6' }))
   ];
   const allUrls = staticUrls.concat(dynamicUrls);
 
