@@ -2440,7 +2440,7 @@ const renderSeoLandingPage = (page, base) => {
 app.get(PUBLIC_SEO_PAGES.map((page) => page.path), (req, res, next) => {
   const page = PUBLIC_SEO_PAGES.find((item) => item.path === req.path);
   if (!page) return next();
-  const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\\/$/, '');
+  const base = (process.env.REACT_APP_SITE_URL || process.env.SITE_URL || 'https://medidocs.onrender.com').replace(/\/$/, '');
   res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=1800');
   res.type('html').send(renderSeoLandingPage(page, base));
 });
