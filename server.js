@@ -2404,7 +2404,29 @@ const renderSeoLandingPage = (page, base) => {
   const esc = (value) => String(value || '').replace(/[&<>"']/g, (char) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[char]));
-  const list = (items) => items.map((item) => '<li>' + esc(item) + '</li>').join('');
+  const subjectPathByName = {
+    'Anatomy': '/anatomy-notes',
+    'Human Anatomy': '/anatomy-notes',
+    'Physiology': '/physiology-notes',
+    'Human Physiology': '/physiology-notes',
+    'Pharmacology': '/pharmacology-notes',
+    'Pharmaceutical Calculations': '/pharmaceutical-calculations',
+    'Nursing': '/nursing-notes-uganda',
+    'Clinical Medicine': '/clinical-medicine-notes',
+    'Medical Laboratory Science': '/medical-laboratory-notes',
+    'Laboratory Sciences': '/medical-laboratory-notes',
+    'Microbiology': '/medical-laboratory-notes'
+  };
+  const list = (items, linked = false) => items.map((item) => {
+    const target = linked ? subjectPathByName[item] : '';
+    return '<li>' + (target
+      ? '<a href="' + esc(target) + '">' + esc(item) + '</a>'
+      : esc(item)) + '</li>';
+  }).join('');
+  const exploreLinks = PUBLIC_SEO_PAGES
+    .filter((item) => item.path !== page.path)
+    .map((item) => '<li><a href="' + esc(item.path) + '">' + esc(item.heading) + '</a></li>')
+    .join('');
   const canonical = base + page.path;
   const schema = {
     '@context': 'https://schema.org',
@@ -2430,7 +2452,8 @@ const renderSeoLandingPage = (page, base) => {
     '<nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/courses">Courses</a> / ' + esc(page.heading) + '</nav>' +
     '<h1>' + esc(page.heading) + '</h1><p>' + esc(page.intro) + '</p>' +
     '<h2>Explore learning areas</h2><ul>' + list(page.topics) + '</ul>' +
-    '<h2>Related subjects</h2><ul>' + list(page.subjects) + '</ul>' +
+    '<h2>Related subjects</h2><ul>' + list(page.subjects, true) + '</ul>' +
+    '<nav aria-label="More MediDocs study topics"><h2>Explore more study topics</h2><ul>' + exploreLinks + '</ul></nav>' +
     '<p>Availability of individual notes, papers and learning activities may vary by course and account access. Check the course catalogue for currently published resources.</p>' +
     '<a class="cta" href="/courses">Browse MediDocs courses and study tools</a>' +
     '<p><a href="/about">About MediDocs</a> · <a href="/contact">Contact</a> · <a href="/privacy">Privacy</a></p>' +
