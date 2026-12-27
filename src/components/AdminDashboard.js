@@ -195,7 +195,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [storageRegistry, setStorageRegistry] = useState({ accounts: [], buckets: [] });
   const [storageRegistryLoading, setStorageRegistryLoading] = useState(false);
   const [storageAccountForm, setStorageAccountForm] = useState({
-    provider: 'backblaze-b2', label: '', bucketName: '', endpoint: 'https://s3.us-east-005.backblazeb2.com',
+    provider: 'backblaze-b2', label: '', accountEmail: '', bucketName: '', endpoint: 'https://s3.us-east-005.backblazeb2.com',
     region: 'us-east-005', capacityGb: '10', keyId: '', applicationKey: ''
   });
   const [storageAccountSaving, setStorageAccountSaving] = useState(false);
@@ -434,7 +434,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.success) throw new Error(result.error || 'Account registration failed.');
-      setStorageAccountForm((value) => ({ ...value, label: '', bucketName: '', keyId: '', applicationKey: '' }));
+      setStorageAccountForm((value) => ({ ...value, label: '', accountEmail: '', bucketName: '', keyId: '', applicationKey: '' }));
       const verifyResponse = await fetch('/api/admin/storage/accounts/' + encodeURIComponent(result.account.id) + '/verify', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + token }
@@ -2287,6 +2287,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                     <input required type="number" min="0.1" max="9.5" step="0.1" value={storageAccountForm.capacityGb} onChange={(e) => setStorageAccountForm((v) => ({ ...v, capacityGb: e.target.value }))} placeholder="Capacity in GB" className="px-3 py-2 border rounded-lg" />
                     {storageAccountForm.provider === 'backblaze-b2' && (
                       <>
+                        <input required type="email" value={storageAccountForm.accountEmail} onChange={(e) => setStorageAccountForm((v) => ({ ...v, accountEmail: e.target.value }))} placeholder="Backblaze account owner email" className="px-3 py-2 border rounded-lg" />
                         <input required value={storageAccountForm.endpoint} onChange={(e) => setStorageAccountForm((v) => ({ ...v, endpoint: e.target.value }))} placeholder="S3 endpoint" className="px-3 py-2 border rounded-lg" />
                         <input required value={storageAccountForm.region} onChange={(e) => setStorageAccountForm((v) => ({ ...v, region: e.target.value }))} placeholder="Region (e.g. us-east-005)" className="px-3 py-2 border rounded-lg" />
                         <input required value={storageAccountForm.keyId} onChange={(e) => setStorageAccountForm((v) => ({ ...v, keyId: e.target.value }))} placeholder="Backblaze Key ID" className="px-3 py-2 border rounded-lg" autoComplete="off" />
