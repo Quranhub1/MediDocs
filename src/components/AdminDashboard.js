@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   approveUserSubscription,
   uploadThumbnail,
-  uploadDocument,
   listStorageFiles,
   deleteStorageFile,
   createStorageFolder,
@@ -376,7 +375,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     setSubscriptionCountdowns(countdowns);
   }, [isAdmin, users]);
 
-  const loadStorageRegistry = async () => {
+  const loadStorageRegistry = useCallback(async () => {
     if (!currentUser) return;
     setStorageRegistryLoading(true);
     try {
@@ -390,11 +389,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
     } finally {
       setStorageRegistryLoading(false);
     }
-  };
+  }, [currentUser]);
 
   useEffect(() => {
     if (activeTab === 'storage' && isAdmin) void loadStorageRegistry();
-  }, [activeTab, isAdmin, currentUser]);
+  }, [activeTab, isAdmin, loadStorageRegistry]);
 
   const handleVerifyStorageAccount = async (accountId) => {
     if (!currentUser) return;
@@ -2365,10 +2364,14 @@ const AdminDashboard = ({ user, onViewChange }) => {
                     <input type="text" value={storageFolder} onChange={(e) => setStorageFolder(e.target.value)} placeholder="Folder path (e.g., thumbnails, documents)" className="flex-1 px-4 py-2 border rounded-lg" />
                     <button onClick={loadStorageFiles} disabled={loadingStorage} className="px-4 py-2 bg-emerald-600 text-white rounded-lg">{loadingStorage ? 'Loading...' : 'Load Files'}</button>
                   </div>
+                  <form onSubmit={handleCreateFolder} className="mb-4 flex gap-2">
+                    <input type="text" value={newFolderName} onChange={(e) => setNewFolderName(e.target.value)} placeholder="New Firebase Storage folder" className="flex-1 px-4 py-2 border rounded-lg" />
+                    <button type="submit" disabled={creatingFolder} className="px-4 py-2 bg-blue-600 text-white rounded-lg">{creatingFolder ? 'Creating…' : 'Create Folder'}</button>
+                  </form>
                   {storageMessage && <p className="text-sm mb-3 text-blue-700">{storageMessage}</p>}
                   <div className="overflow-x-auto">
                     <table className="w-full"><thead className="bg-gray-50"><tr><th className="px-4 py-3 text-left">Name</th><th className="px-4 py-3 text-left">Path</th><th className="px-4 py-3 text-left">Size</th><th className="px-4 py-3 text-left">Actions</th></tr></thead>
-                      <tbody className="divide-y">{storageFiles.map((file, index) => <tr key={index}><td className="px-4 py-3">{file.name}</td><td className="px-4 py-3">{file.fullPath}</td><td className="px-4 py-3">{file.size ? (file.size / 1024).toFixed(1) + ' KB' : 'N/A'}</td><td className="px-4 py-3"><a href={file.url} target="_blank" rel="noopener noreferrer" className="text-blue-700">View</a></td></tr>)}</tbody>
+                      <tbody className="divide-y">{storageFiles.map((file, index) => <tr key={index}><td className="px-4 py-3">{file.name}</td><td className="px-4 py-3">{file.fullPath}</td><td className="px-4 py-3">{file.size ? (file.size / 1024).toFixed(1) + ' KB' : 'N/A'}</td><td className="px-4 py-3"><div className="flex gap-3"><a href={file.url} target="_blank" rel="noopener noreferrer" className="text-blue-700">View</a><button type="button" onClick={() => handleDeleteStorageFile(file.fullPath)} className="text-red-700">Delete</button></div></td></tr>)}</tbody>
                     </table>
                   </div>
                 </section>
