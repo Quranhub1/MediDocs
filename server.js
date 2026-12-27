@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
 const app = express();
+const d1Client = require('./server/d1-client');
 
 app.set('trust proxy', 1);
 
@@ -145,6 +146,27 @@ const authenticateAdminRequest = async (req, res) => {
   }
   return decodedToken;
 };
+
+app.get('/api/admin/d1-status', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const health = await d1Client.health();
+    return res.json({
+      success: true,
+      connected: true,
+      databaseId: process.env.MEDIDOCS_D1_DATABASE_ID || null,
+      databaseReady: health.database === true
+    });
+  } catch (error) {
+    console.error('[D1_STATUS] Gateway health check failed:', error?.message || error);
+    return res.status(503).json({
+      success: false,
+      connected: false,
+      error: 'Cloudflare D1 is not reachable from the MediDocs backend'
+    });
+  }
+});
 
 const writeAdminAuditLog = async (actor, action, targetType, targetId, req, metadata = {}) => {
   if (!adminDb || !global.FirestoreFieldValue) throw new Error('Admin audit logging is not configured');
