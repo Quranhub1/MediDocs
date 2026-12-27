@@ -122,6 +122,25 @@ const isConfiguredAdmin = (email) => Boolean(email && CONFIGURED_ADMIN_EMAILS.ha
 
 // Authenticate privileged API requests with a Firebase ID token. Never trust
 // a client-supplied email or role when granting administrator access.
+const authenticateUserRequest = async (req, res) => {
+  if (!adminAuth) {
+    res.status(503).json({ success: false, error: 'Authentication verification is not configured' });
+    return null;
+  }
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) {
+    res.status(401).json({ success: false, error: 'Missing authorization token' });
+    return null;
+  }
+  try {
+    return await adminAuth.verifyIdToken(token);
+  } catch {
+    res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    return null;
+  }
+};
+
 const authenticateAdminRequest = async (req, res) => {
   if (!adminAuth) {
     res.status(503).json({ success: false, error: 'Administrator authentication is not configured' });
@@ -257,55 +276,105 @@ app.post('/api/admin/audit-log', async (req, res) => {
 
 app.get('/api/admin/status', async (req, res) => {
   try {
-    if (!adminAuth || !adminDb) {
-      return res.status(503).json({ success: false, isAdmin: false, error: 'Admin authentication is not configured' });
-    }
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    if (!token) return res.status(401).json({ success: false, isAdmin: false, error: 'Missing authorization token' });
-    let decodedToken;
-    try { decodedToken = await adminAuth.verifyIdToken(token); }
-    catch (error) { return res.status(401).json({ success: false, isAdmin: false, error: 'Invalid authentication token' }); }
+    const decodedToken = await authenticateUserRequest(req, res);
+    if (!decodedToken) return;
     const email = (decodedToken.email || '').trim().toLowerCase();
     if (!isConfiguredAdmin(email)) return res.json({ success: true, isAdmin: false });
+
     const cached = adminProfileCache.get(decodedToken.uid);
     if (cached && Date.now() - cached.cachedAt < ADMIN_PROFILE_CACHE_MS) {
       return res.json({ success: true, isAdmin: true, profile: cached.profile });
     }
 
-    const userRef = adminDb.collection('users').doc(decodedToken.uid);
-    let existing = {};
-    try {
-      const userSnap = await userRef.get();
-      existing = userSnap.exists ? userSnap.data() : {};
-    } catch (error) {
-      console.error('[AdminStatus] Firestore profile read failed:', {
-        code: error?.code,
-        message: error?.message
-      });
-      // The configured admin email has already been verified by Firebase Auth.
-      // Do not turn a temporary Firestore quota failure into an admin lockout.
-      const profile = getAdminProfile(decodedToken.uid, email, {});
-      adminProfileCache.set(decodedToken.uid, { profile, cachedAt: Date.now() });
-      return res.json({ success: true, isAdmin: true, profile });
-    }
-
+    const stored = await d1Client.getDocument('users/' + decodedToken.uid);
+    const existing = stored?.document?.data || {};
     const profile = getAdminProfile(decodedToken.uid, email, existing);
-    const responseProfile = {
-      ...profile,
-      createdAt: existing.createdAt || profile.createdAt || null
-    };
-
-    // Cache the result. Do not write the profile on every status check.
-    adminProfileCache.set(decodedToken.uid, {
-      profile: responseProfile,
-      cachedAt: Date.now()
-    });
-
-    res.json({ success: true, isAdmin: true, profile: responseProfile });
+    const responseProfile = { ...profile, createdAt: existing.createdAt || profile.createdAt || null };
+    adminProfileCache.set(decodedToken.uid, { profile: responseProfile, cachedAt: Date.now() });
+    return res.json({ success: true, isAdmin: true, profile: responseProfile });
   } catch (error) {
-    console.error('Admin status error:', error);
-    res.status(500).json({ success: false, isAdmin: false, error: 'Unable to restore administrator access' });
+    console.error('[AdminStatus] D1 profile read failed:', error?.message || error);
+    return res.status(503).json({ success: false, isAdmin: false, error: 'Unable to load administrator profile from D1' });
+  }
+});
+
+app.get('/api/profile', async (req, res) => {
+  try {
+    const user = await authenticateUserRequest(req, res);
+    if (!user) return;
+    if (user.firebase?.sign_in_provider === 'anonymous') {
+      return res.json({ success: true, profile: null });
+    }
+    const result = await d1Client.getDocument('users/' + user.uid);
+    return res.json({ success: true, profile: result?.document?.data || null });
+  } catch (error) {
+    console.error('[PROFILE] Read failed:', error?.message || error);
+    return res.status(503).json({ success: false, error: 'Unable to load user profile' });
+  }
+});
+
+app.put('/api/profile', async (req, res) => {
+  try {
+    const user = await authenticateUserRequest(req, res);
+    if (!user) return;
+    if (user.firebase?.sign_in_provider === 'anonymous') {
+      return res.status(403).json({ success: false, error: 'Anonymous accounts cannot create profiles' });
+    }
+    const current = await d1Client.getDocument('users/' + user.uid);
+    const existing = current?.document?.data || {};
+    const input = req.body || {};
+    const patch = {};
+    if (typeof input.name === 'string') patch.name = input.name.trim().slice(0, 100);
+    if (typeof input.phone === 'string') patch.phone = input.phone.trim().slice(0, 40);
+    if (input.lastLoginAt) patch.lastLoginAt = new Date().toISOString();
+    if (!existing.uid) {
+      patch.uid = user.uid;
+      patch.email = String(user.email || '').trim().toLowerCase();
+      patch.createdAt = new Date().toISOString();
+      patch.role = 'user';
+      patch.subscription = 'free';
+      patch.subscriptionApproved = false;
+      patch.subscriptionStatus = 'inactive';
+      patch.banned = false;
+    }
+    patch.email = String(user.email || existing.email || '').trim().toLowerCase();
+    patch.updatedAt = new Date().toISOString();
+    await d1Client.writeDocument('users/' + user.uid, patch, true);
+    const saved = await d1Client.getDocument('users/' + user.uid);
+    return res.json({ success: true, profile: saved?.document?.data || { ...existing, ...patch } });
+  } catch (error) {
+    console.error('[PROFILE] Write failed:', error?.message || error);
+    return res.status(503).json({ success: false, error: 'Unable to save user profile' });
+  }
+});
+
+app.patch('/api/admin/user-profile', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const uid = String(req.body?.uid || '').trim();
+    const input = req.body?.patch;
+    if (!/^[A-Za-z0-9:_-]{1,160}$/.test(uid) || !input || typeof input !== 'object' || Array.isArray(input)) {
+      return res.status(400).json({ success: false, error: 'Invalid user profile update' });
+    }
+    const allowed = new Set(['banned', 'subscription', 'subscriptionPlan', 'subscriptionApproved', 'subscriptionStatus', 'subscriptionExpiry']);
+    const patch = {};
+    for (const [key, value] of Object.entries(input)) {
+      if (!allowed.has(key)) return res.status(400).json({ success: false, error: 'Unsupported profile field: ' + key });
+      if (key === 'banned' || key === 'subscriptionApproved') {
+        if (typeof value !== 'boolean') return res.status(400).json({ success: false, error: 'Invalid boolean profile field' });
+      } else if (value !== null && !['string', 'number'].includes(typeof value)) {
+        return res.status(400).json({ success: false, error: 'Invalid profile field value' });
+      }
+      patch[key] = value;
+    }
+    patch.updatedAt = new Date().toISOString();
+    await d1Client.writeDocument('users/' + uid, patch, true);
+    adminProfileCache.delete(uid);
+    return res.json({ success: true });
+  } catch (error) {
+    console.error('[ADMIN_PROFILE] Update failed:', error?.message || error);
+    return res.status(503).json({ success: false, error: 'Unable to update user profile' });
   }
 });
 
