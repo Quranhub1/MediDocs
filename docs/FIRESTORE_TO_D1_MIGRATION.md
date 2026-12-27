@@ -5,9 +5,9 @@
 - [x] Create an isolated migration branch.
 - [x] Add a D1 schema that preserves Firestore document paths and JSON payloads.
 - [ ] Inventory every browser and server Firestore operation.
-- [ ] Provision a D1 database on the existing Cloudflare account (free plan only).
-- [ ] Add a protected D1 data API and server-side repository layer.
-- [ ] Export Firestore data and import it in resumable, verified batches.
+- [x] Provision a dedicated D1 database on the existing Cloudflare account (no paid add-on created).
+- [x] Deploy a protected D1 Worker gateway and bind it to the dedicated database.\n- [ ] Add the Express-side repository layer and route all server/client data access through it.
+- [x] Add an idempotent Firestore export/copy runner with bounded batches and a dry-run mode.\n- [ ] Add persistent checkpoints, then run and verify the full data copy.
 - [ ] Move client reads/writes/listeners to the MediDocs API.
 - [ ] Move server-side transactions, reports, course seeding, and payment workflows.
 - [ ] Verify record counts, representative records, permissions, and critical user flows.
@@ -24,7 +24,7 @@ The first D1 schema uses a document-compatible table keyed by the original Fires
 
 1. Do not disable or delete the current Firestore database during migration.
 2. Do not change production traffic until a complete export/import and parity check passes.
-3. Migration must be resumable and idempotent; use the full Firestore path as the stable primary key.
+3. The current copy runner is idempotent and can be safely restarted from the beginning; persistent checkpoints are still required before describing the migration as resumable. Use the full Firestore path as the stable primary key.
 4. Preserve Firestore timestamps, arrays, nested maps, booleans, nulls, and document IDs during serialization.
 5. Keep authorization server-side. Never trust a client-supplied UID, email, role, subscription, or document path.
 6. Use parameterized SQL for every value. Restrict SQL identifiers to an explicit allowlist.
@@ -42,3 +42,30 @@ The first D1 schema uses a document-compatible table keyed by the original Fires
 - Other client rules indicate bookmarks, recent searches, study notes, flashcards, quizzes, badges, document stats, learning reviews, study progress, quiz progress, chat messages, contact submissions, course ratings, downloads, notifications, study groups, announcements, trending, and articles.
 
 This inventory is preliminary. The code audit must confirm every collection, query, listener, transaction, and endpoint before cutover.
+
+## Provisioned Cloudflare resources
+
+- D1 database: `medidocs-production`
+- D1 database ID: `602c38c7-5b97-4891-9a16-d8b928cc538c`
+- Primary location hint: `WEUR`
+- Worker gateway: `medidocs-d1-gateway`
+- Gateway URL: `https://medidocs-d1-gateway.kaigwaakram123.workers.dev`
+- D1 binding: `MEDIDOCS_DB`
+- Gateway secret binding: `MEDIDOCS_D1_SECRET` (secret value is not stored in Git)
+- Render environment variables are saved without triggering a deployment:
+  - `MEDIDOCS_D1_API_URL`
+  - `MEDIDOCS_D1_API_SECRET`
+  - `MEDIDOCS_D1_DATABASE_ID`
+
+The existing `prosper-shs-cms` database was left untouched. The new D1 database currently contains only the compatibility schema tables; no Firestore production data has been copied yet.
+
+## Migration runner
+
+Run a dry-run first, then execute the copy from an environment that has the Firebase service-account JSON and the Render D1 gateway environment variables:
+
+```bash
+node scripts/migrate-firestore-to-d1.js --dry-run
+node scripts/migrate-firestore-to-d1.js
+```
+
+The runner reads Firestore recursively, includes nested subcollections, and writes batches of 30 documents through the authenticated Worker. It never writes to or deletes from Firestore. A rerun overwrites the same D1 document paths, so the copy is idempotent, but the current version restarts enumeration from the beginning rather than using persistent checkpoints.
