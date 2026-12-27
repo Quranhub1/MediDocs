@@ -20,6 +20,12 @@
       })();
     </script>
 
+    <style>
+      .md-boot{min-height:100vh;display:flex;align-items:center;justify-content:center}
+      .md-boot::after{content:"";width:40px;height:40px;border-radius:50%;border:3px solid rgba(16,185,129,.25);border-top-color:#059669;animation:md-boot-spin .8s linear infinite}
+      @keyframes md-boot-spin{to{transform:rotate(360deg)}}
+    </style>
+
     <title>MediDocs Uganda | Medical, Nursing & Health Sciences Study Materials</title>
     <meta name="description" content="Find medical, nursing, pharmacy and allied health sciences study resources in Uganda. Explore course materials, anatomy, physiology, pharmacology, revision tools, quizzes and clinical learning on MediDocs." />
     <meta name="keywords" content="MediDocs Uganda, study materials Uganda, health sciences notes Uganda, medical study materials, anatomy notes, physiology notes, pharmacology notes, pharmaceutical notes, pharmacy study materials, nursing notes Uganda, clinical medicine notes, medical laboratory notes, health sciences revision, OSCE practice, medical quizzes, flashcards, clinical cases" />
@@ -114,6 +120,7 @@
   </head>
   <body>
     <noscript>
+      <style>.md-boot{display:none}</style>
       <main>
         <h1>MediDocs Uganda – Medical and Health Sciences Study Materials</h1>
         <p>MediDocs is a study platform for medical, nursing, pharmacy, clinical medicine, medical laboratory and allied health-sciences learners in Uganda. Explore course-organised learning resources and revision tools.</p>
@@ -122,7 +129,7 @@
         <p><a href="/courses">Browse MediDocs courses and study tools</a> · <a href="/about">About MediDocs</a> · <a href="/contact">Contact</a></p>
       </main>
     </noscript>
-    <div id="root"></div>
+    <div id="root"><div class="md-boot" role="status" aria-label="Loading MediDocs"></div></div>
 
     <footer class="medidocs-seo-footer" aria-label="MediDocs study topics">
       <nav aria-label="Health sciences study topics">

@@ -225,7 +225,8 @@ const [statsLoading, setStatsLoading] = useState(true);
     setSelectedDocument(null);
     setShowReader(false);
     setSubLoadError('');
-    setSubLoading(Boolean(snapshot.course || snapshot.semester || snapshot.unit));
+    const needed = snapshot.unit ? snapshot.documents : snapshot.semester ? snapshot.courseUnits : snapshot.semesters;
+    setSubLoading(Boolean(snapshot.course) && !needed?.length);
   };
 
   useEffect(() => {
@@ -300,9 +301,7 @@ const [statsLoading, setStatsLoading] = useState(true);
   useEffect(() => {
     if (!selectedCourse?.id) return undefined;
     let active = true;
-    setSemesters([]);
     setSubLoadError('');
-    setSubLoading(true);
 
     // Never leave the semester screen spinning forever if Firestore does not
     // deliver an initial snapshot (for example, due to configuration/network issues).
@@ -349,9 +348,7 @@ const [statsLoading, setStatsLoading] = useState(true);
   useEffect(() => {
     if (!selectedCourse?.id || !selectedSemester?.id) return undefined;
     let active = true;
-    setCourseUnits([]);
     setSubLoadError('');
-    setSubLoading(true);
     const timeoutId = window.setTimeout(() => {
       if (!active) return;
       setSubLoading(false);
@@ -392,9 +389,7 @@ const [statsLoading, setStatsLoading] = useState(true);
   useEffect(() => {
     if (!selectedCourse?.id || !selectedSemester?.id || !selectedUnit?.id) return undefined;
     let active = true;
-    setDocuments([]);
     setSubLoadError('');
-    setSubLoading(true);
     const timeoutId = window.setTimeout(() => {
       if (!active) return;
       setSubLoading(false);
@@ -550,7 +545,12 @@ const [statsLoading, setStatsLoading] = useState(true);
       setSelectedCourse(course);
       setSelectedSemester(semester);
       setSelectedUnit(unit);
+      // Fill every level with what was just fetched, so none shows stale items.
+      setSemesters(semesterResult.data || []);
+      setCourseUnits(unitResult.data || []);
       setDocuments(unitDocuments);
+      setSubLoadError('');
+      setSubLoading(false);
       setSelectedDocument(null);
       setShowReader(false);
       setView('documents');
@@ -703,9 +703,7 @@ const [statsLoading, setStatsLoading] = useState(true);
     }
   };
 
-  if (loading) {
-    return <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-dark-bg"><div className="flex flex-col items-center gap-3"><Loader className="text-emerald-500" label="Loading MediDocs" /><p className="text-gray-500">Loading...</p></div></div>;
-  }
+  const sectionLoader = <div className="flex justify-center py-16"><Loader className="text-emerald-500" label="Loading study materials" /></div>;
 
   // Resource-index failures must not take the entire homepage offline. The
   // document carousel renders from the last-known-good browser cache when quota
@@ -715,7 +713,7 @@ const [statsLoading, setStatsLoading] = useState(true);
       <div>
         <HeroSection user={user} onLoginClick={onLoginClick} onRegisterClick={onRegisterClick} onViewChange={setView} />
         <section className="mx-auto my-8 max-w-6xl px-4 md:px-6"><div className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm dark:border-gray-700 dark:bg-gray-800 md:flex md:items-center md:justify-between md:gap-6"><div><p className="text-xs font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-400">MediDocs Knowledge Centre</p><h2 className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">Study guides for health-sciences students</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-gray-600 dark:text-gray-300">Explore original guides on pharmacology, OSCE preparation, infection prevention, medical calculations and effective study methods.</p></div><button type="button" onClick={() => setView('knowledge')} className="mt-5 shrink-0 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white hover:bg-emerald-700 md:mt-0">Explore study guides →</button></div></section>
-        <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} />
+        {loading ? sectionLoader : <DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} />}
         {isAuthenticated && (
           <StudentDashboard
             recentDocuments={recentDocuments}
@@ -806,10 +804,10 @@ const [statsLoading, setStatsLoading] = useState(true);
       );
       break;
     case 'semesters':
-      content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-gray-900 dark:to-gray-800 min-h-screen py-8"><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={() => { setSelectedCourse(null); setView && setView('courses'); }} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Courses</button><h2 className="text-3xl font-bold text-gray-800 dark:text-dark-text mb-6">{selectedCourse?.name || 'Select a Course'}</h2>{subLoading ? <div className="flex justify-center py-8"><Loader className="text-emerald-500" label="Loading course content" /></div> : subLoadError ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-center dark:border-amber-900 dark:bg-amber-950/30"><p className="text-amber-800 dark:text-amber-200">{subLoadError}</p><button type="button" onClick={() => setSemestersRetryKey((key) => key + 1)} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700">Retry loading semesters</button></div> : <div className="grid grid-cols-1 gap-6">{semesters.map((semester) => <button type="button" key={semester.id} onClick={() => handleSemesterClick(semester)} className="w-full text-left bg-gradient-to-br from-emerald-400 to-teal-500 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 transition-all duration-300 border border-emerald-300"><h3 className="text-2xl font-bold text-white">{semester.name || semester.id}</h3><p className="text-emerald-100 text-base mt-2">Click to view course units</p></button>)}{semesters.length === 0 && <p className="text-gray-500">No semesters found for this course.</p>}</div>}</div></div></div>;
+      content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-gray-900 dark:to-gray-800 min-h-screen py-8"><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={() => { setSelectedCourse(null); setView && setView('courses'); }} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Courses</button><h2 className="text-3xl font-bold text-gray-800 dark:text-dark-text mb-6">{selectedCourse?.name || 'Select a Course'}</h2>{subLoading ? <div className="flex justify-center py-8"><Loader className="text-emerald-500" label="Loading course content" /></div> : subLoadError ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-center dark:border-amber-900 dark:bg-amber-950/30"><p className="text-amber-800 dark:text-amber-200">{subLoadError}</p><button type="button" onClick={() => { setSubLoading(true); setSemestersRetryKey((key) => key + 1); }} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700">Retry loading semesters</button></div> : <div className="grid grid-cols-1 gap-6">{semesters.map((semester) => <button type="button" key={semester.id} onClick={() => handleSemesterClick(semester)} className="w-full text-left bg-gradient-to-br from-emerald-400 to-teal-500 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 transition-all duration-300 border border-emerald-300"><h3 className="text-2xl font-bold text-white">{semester.name || semester.id}</h3><p className="text-emerald-100 text-base mt-2">Click to view course units</p></button>)}{semesters.length === 0 && <p className="text-gray-500">No semesters found for this course.</p>}</div>}</div></div></div>;
       break;
     case 'courseunits':
-      content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-gray-900 dark:to-gray-800 min-h-screen py-8"><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={goBack} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Semesters</button><h2 className="text-3xl font-bold text-gray-800 dark:text-dark-text mb-6">{selectedSemester?.name || 'Select a Semester'}</h2>{subLoading ? <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500"></div></div> : subLoadError ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-center dark:border-amber-900 dark:bg-amber-950/30"><p className="text-amber-800 dark:text-amber-200">{subLoadError}</p><button type="button" onClick={() => setContentRetryKey((key) => key + 1)} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700">Retry loading course units</button></div> : <div className="grid grid-cols-1 gap-6">{courseUnits.map((unit) => <button type="button" key={unit.id} onClick={() => handleUnitClick(unit)} className="w-full text-left bg-gradient-to-br from-emerald-400 to-teal-500 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 transition-all duration-300 border border-emerald-300"><h3 className="text-2xl font-bold text-white">{unit.name || unit.id}</h3><p className="text-emerald-100 text-base mt-2">Click to view documents</p></button>)}{courseUnits.length === 0 && <p className="text-gray-500">No course units found for this semester.</p>}</div>}</div></div></div>;
+      content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-gray-900 dark:to-gray-800 min-h-screen py-8"><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={goBack} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Semesters</button><h2 className="text-3xl font-bold text-gray-800 dark:text-dark-text mb-6">{selectedSemester?.name || 'Select a Semester'}</h2>{subLoading ? <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500"></div></div> : subLoadError ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-center dark:border-amber-900 dark:bg-amber-950/30"><p className="text-amber-800 dark:text-amber-200">{subLoadError}</p><button type="button" onClick={() => { setSubLoading(true); setContentRetryKey((key) => key + 1); }} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700">Retry loading course units</button></div> : <div className="grid grid-cols-1 gap-6">{courseUnits.map((unit) => <button type="button" key={unit.id} onClick={() => handleUnitClick(unit)} className="w-full text-left bg-gradient-to-br from-emerald-400 to-teal-500 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 transition-all duration-300 border border-emerald-300"><h3 className="text-2xl font-bold text-white">{unit.name || unit.id}</h3><p className="text-emerald-100 text-base mt-2">Click to view documents</p></button>)}{courseUnits.length === 0 && <p className="text-gray-500">No course units found for this semester.</p>}</div>}</div></div></div>;
       break;
     case 'documents':
       content = (
@@ -843,7 +841,7 @@ const [statsLoading, setStatsLoading] = useState(true);
               ) : subLoadError ? (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-center dark:border-amber-900 dark:bg-amber-950/30">
                   <p className="text-amber-800 dark:text-amber-200">{subLoadError}</p>
-                  <button type="button" onClick={() => setContentRetryKey((key) => key + 1)} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700">Retry loading documents</button>
+                  <button type="button" onClick={() => { setSubLoading(true); setContentRetryKey((key) => key + 1); }} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700">Retry loading documents</button>
                 </div>
               ) : documents.length > 0 ? (
                 <VirtualizedDocumentGrid items={documents} renderItem={(doc) => {
@@ -927,7 +925,7 @@ const [statsLoading, setStatsLoading] = useState(true);
       content = <PrivacySection />;
       break;
     default:
-      content = <div className="space-y-0"><HeroSection user={user} onLoginClick={onLoginClick} /><StatsSection totalCourses={totalCourses} totalSemesters={totalSemesters} totalCourseUnits={totalCourseUnits} totalDocuments={totalDocumentsQuery.data ?? null} statsLoading={statsLoading || totalDocumentsQuery.isPending} />{loadError && <div role="status" className="mx-auto my-4 max-w-5xl rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"><p>{loadError}</p><button type="button" className="mt-2 font-semibold underline" onClick={() => setResourceRefreshKey((key) => key + 1)}>Retry loading documents</button></div>}<DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /></div>;
+      content = <div className="space-y-0"><HeroSection user={user} onLoginClick={onLoginClick} /><StatsSection totalCourses={totalCourses} totalSemesters={totalSemesters} totalCourseUnits={totalCourseUnits} totalDocuments={totalDocumentsQuery.data ?? null} statsLoading={statsLoading || totalDocumentsQuery.isPending} />{loadError && <div role="status" className="mx-auto my-4 max-w-5xl rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"><p>{loadError}</p><button type="button" className="mt-2 font-semibold underline" onClick={() => setResourceRefreshKey((key) => key + 1)}>Retry loading documents</button></div>}{loading ? sectionLoader : <><DocumentCarousel documents={latestDocuments} user={user} userProfile={userProfile} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /><LatestDocuments documents={latestDocuments} user={user} userProfile={userProfile} onViewChange={setView} onReadDocument={handleReadOnline} onDownloadDocument={handleDownload} onRetry={() => setResourceRefreshKey((key) => key + 1)} /></>}</div>;
       break;
   }
 
