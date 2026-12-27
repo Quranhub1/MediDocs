@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * One-way, idempotent Firestore -> MediDocs D1 copy.
+ * Resumable, idempotent Firestore -> MediDocs D1 copy.
  *
  * Required environment:
  *   FIREBASE_SERVICE_ACCOUNT
@@ -11,20 +11,24 @@
  *   node scripts/migrate-firestore-to-d1.js --dry-run
  *   node scripts/migrate-firestore-to-d1.js
  *   node scripts/migrate-firestore-to-d1.js --limit=500
+ *   node scripts/migrate-firestore-to-d1.js --reset-checkpoint
  *
- * Firestore is never modified or deleted by this script.
+ * Firestore is read-only throughout this process. No file binaries are moved.
  */
 
 const { cert, getApps, initializeApp } = require('firebase-admin/app');
-const { getFirestore } = require('firebase-admin/firestore');
+const { FieldPath, getFirestore } = require('firebase-admin/firestore');
 
 const API_URL = String(process.env.MEDIDOCS_D1_API_URL || '').replace(/\/$/, '');
 const API_SECRET = process.env.MEDIDOCS_D1_API_SECRET || '';
 const SERVICE_ACCOUNT_JSON = process.env.FIREBASE_SERVICE_ACCOUNT || '';
 const BATCH_SIZE = 30;
+const PAGE_SIZE = 100;
 const DRY_RUN = process.argv.includes('--dry-run');
+const RESET_CHECKPOINT = process.argv.includes('--reset-checkpoint');
 const limitArg = process.argv.find((arg) => arg.startsWith('--limit='));
 const MAX_DOCUMENTS = limitArg ? Math.max(1, Number(limitArg.split('=')[1]) || 1) : Infinity;
+const MIGRATION_KEY = 'firestore-full-export-v1';
 
 if (!SERVICE_ACCOUNT_JSON) throw new Error('FIREBASE_SERVICE_ACCOUNT is required');
 if (!DRY_RUN && (!API_URL || !API_SECRET)) {
@@ -36,18 +40,15 @@ function serialize(value) {
   if (value instanceof Date) return value.toISOString();
   if (typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map(serialize);
-
-  // Firestore Timestamp instances expose toDate(); preserve them as ISO-8601.
   if (typeof value.toDate === 'function') return value.toDate().toISOString();
-  // Firestore DocumentReference instances expose a stable document path.
-  if (typeof value.path === 'string' && typeof value.get === 'function') return { __type: 'firestore-reference', path: value.path };
-  // GeoPoint values are not plain JSON objects.
+  if (typeof value.path === 'string' && typeof value.get === 'function') {
+    return { __type: 'firestore-reference', path: value.path };
+  }
   if (typeof value.latitude === 'number' && typeof value.longitude === 'number' &&
       Object.keys(value).length <= 2) {
     return { latitude: value.latitude, longitude: value.longitude };
   }
   if (Buffer.isBuffer(value)) return { __type: 'buffer', base64: value.toString('base64') };
-
   const output = {};
   for (const [key, nested] of Object.entries(value)) {
     if (nested !== undefined) output[key] = serialize(nested);
@@ -55,27 +56,59 @@ function serialize(value) {
   return output;
 }
 
-async function sendBatch(operations, attempt = 1) {
-  const response = await fetch(API_URL + '/v1/documents/batch', {
+async function gateway(route, payload = {}, attempt = 1) {
+  const response = await fetch(API_URL + route, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       authorization: 'Bearer ' + API_SECRET
     },
-    body: JSON.stringify({ operations })
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(30000)
   });
 
   if (!response.ok) {
     const message = await response.text();
-    if (attempt < 4 && (response.status === 429 || response.status >= 500)) {
-      await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
-      return sendBatch(operations, attempt + 1);
+    if (attempt < 5 && (response.status === 429 || response.status >= 500)) {
+      await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
+      return gateway(route, payload, attempt + 1);
     }
     throw new Error('D1 gateway returned HTTP ' + response.status + ': ' + message.slice(0, 500));
   }
-
   const result = await response.json();
-  if (!result.success) throw new Error(result.error || 'D1 batch failed');
+  if (!result.success) throw new Error(result.error || 'D1 gateway request failed');
+  return result;
+}
+
+async function sendBatch(operations) {
+  if (operations.length) await gateway('/v1/documents/batch', { operations });
+}
+
+async function loadCheckpoint() {
+  const result = await gateway('/v1/migration/state', { action: 'get', key: MIGRATION_KEY });
+  return result.state || null;
+}
+
+async function saveCheckpoint(state) {
+  await gateway('/v1/migration/state', {
+    action: 'put',
+    key: MIGRATION_KEY,
+    sourceName: 'firestore',
+    cursor: JSON.stringify(state),
+    rowsCopied: state.documentsWritten,
+    completed: state.completed === true
+  });
+}
+
+function collectionFromPath(db, path) {
+  const parts = path.split('/').filter(Boolean);
+  if (!parts.length || parts.length % 2 === 0) throw new Error('Invalid collection path in checkpoint: ' + path);
+  let collection = db.collection(parts[0]);
+  for (let index = 1; index < parts.length; index += 2) {
+    const document = collection.doc(parts[index]);
+    if (index + 1 < parts.length) collection = document.collection(parts[index + 1]);
+  }
+  return collection;
 }
 
 async function main() {
@@ -83,56 +116,106 @@ async function main() {
   const app = getApps().length ? getApps()[0] : initializeApp({ credential: cert(serviceAccount) });
   const db = getFirestore(app);
 
-  const collectionQueue = await db.listCollections();
-  let queueIndex = 0;
-  let documentsSeen = 0;
-  let documentsWritten = 0;
-  let pending = [];
-
-  async function flush() {
-    if (!pending.length || DRY_RUN) {
-      pending = [];
-      return;
+  let state;
+  if (DRY_RUN || RESET_CHECKPOINT) {
+    const roots = await db.listCollections();
+    state = {
+      queue: roots.map((collection) => ({ path: collection.path, cursor: null })),
+      documentsSeen: 0,
+      documentsWritten: 0,
+      collectionsVisited: 0,
+      completed: false
+    };
+    if (RESET_CHECKPOINT && !DRY_RUN) await saveCheckpoint(state);
+  } else {
+    const saved = await loadCheckpoint();
+    state = saved?.cursor ? JSON.parse(saved.cursor) : null;
+    if (!state) {
+      const roots = await db.listCollections();
+      state = {
+        queue: roots.map((collection) => ({ path: collection.path, cursor: null })),
+        documentsSeen: 0,
+        documentsWritten: 0,
+        collectionsVisited: 0,
+        completed: false
+      };
+      await saveCheckpoint(state);
     }
-    const current = pending;
-    pending = [];
-    await sendBatch(current);
-    documentsWritten += current.length;
-    console.log('[D1 migration] Copied ' + documentsWritten + ' documents');
   }
 
-  while (queueIndex < collectionQueue.length && documentsSeen < MAX_DOCUMENTS) {
-    const collectionRef = collectionQueue[queueIndex++];
-    const snapshot = await collectionRef.get();
+  if (state.completed) {
+    console.log('[D1 migration] Checkpoint is already complete. Use --reset-checkpoint only when intentionally starting a fresh full scan.');
+    console.log(JSON.stringify({ success: true, ...state, resumed: true, firestoreChanged: false }, null, 2));
+    return;
+  }
+
+  let pending = [];
+  let documentsThisRun = 0;
+
+  async function flush() {
+    if (!pending.length) return;
+    const batch = pending;
+    pending = [];
+    if (!DRY_RUN) await sendBatch(batch);
+    state.documentsWritten += DRY_RUN ? 0 : batch.length;
+  }
+
+  while (state.queue.length && documentsThisRun < MAX_DOCUMENTS) {
+    const current = state.queue[0];
+    const collection = collectionFromPath(db, current.path);
+    let query = collection.orderBy(FieldPath.documentId()).limit(PAGE_SIZE);
+    if (current.cursor) query = query.startAfter(current.cursor);
+    const snapshot = await query.get();
+
+    if (snapshot.empty) {
+      state.queue.shift();
+      state.collectionsVisited += 1;
+      if (!DRY_RUN) await saveCheckpoint(state);
+      continue;
+    }
 
     for (const document of snapshot.docs) {
-      if (documentsSeen >= MAX_DOCUMENTS) break;
-      documentsSeen += 1;
+      if (documentsThisRun >= MAX_DOCUMENTS) break;
       pending.push({
         type: 'set',
         path: document.ref.path,
         data: serialize(document.data())
       });
+      state.documentsSeen += 1;
+      documentsThisRun += 1;
+      current.cursor = document.id;
 
-      // Walk every nested subcollection; Firestore's root collection list does
-      // not include nested paths automatically.
       const nestedCollections = await document.ref.listCollections();
-      collectionQueue.push(...nestedCollections);
+      for (const nested of nestedCollections) {
+        if (!state.queue.some((item) => item.path === nested.path)) {
+          state.queue.push({ path: nested.path, cursor: null });
+        }
+      }
 
       if (pending.length >= BATCH_SIZE) await flush();
     }
 
-    console.log('[D1 migration] Scanned ' + documentsSeen + ' documents across ' + queueIndex + ' collections');
+    await flush();
+    // Checkpoint only after all documents in this page have been safely written.
+    if (!DRY_RUN) await saveCheckpoint(state);
+    console.log('[D1 migration] Scanned ' + state.documentsSeen +
+      ', copied this run ' + documentsThisRun +
+      ', queued collections ' + state.queue.length);
   }
 
-  await flush();
+  if (!state.queue.length) state.completed = true;
+  if (!DRY_RUN) await saveCheckpoint(state);
+
   console.log(JSON.stringify({
     success: true,
     mode: DRY_RUN ? 'dry-run' : 'copy',
-    documentsSeen,
-    documentsWritten,
-    collectionsVisited: queueIndex,
-    limited: Number.isFinite(MAX_DOCUMENTS) && documentsSeen >= MAX_DOCUMENTS,
+    documentsSeen: state.documentsSeen,
+    documentsWritten: state.documentsWritten,
+    documentsThisRun,
+    collectionsVisited: state.collectionsVisited,
+    remainingCollections: state.queue.length,
+    limited: Number.isFinite(MAX_DOCUMENTS) && documentsThisRun >= MAX_DOCUMENTS && !state.completed,
+    completed: state.completed,
     firestoreChanged: false
   }, null, 2));
 }
