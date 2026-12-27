@@ -9,6 +9,7 @@
 - [x] Deploy a protected D1 Worker gateway and bind it to the dedicated database.\n- [ ] Add the Express-side repository layer and route all server/client data access through it.
 - [x] Add an idempotent Firestore export/copy runner with bounded batches and a dry-run mode.\n- [ ] Add persistent checkpoints, then run and verify the full data copy.
 - [ ] Move client reads/writes/listeners to the MediDocs API.
+- [x] Move new administrator audit-log writes and reads to D1 (historical audit records remain in Firestore until the bulk copy).
 - [ ] Move server-side transactions, reports, course seeding, and payment workflows.
 - [ ] Verify record counts, representative records, permissions, and critical user flows.
 - [ ] Switch production reads/writes to D1 and monitor.
