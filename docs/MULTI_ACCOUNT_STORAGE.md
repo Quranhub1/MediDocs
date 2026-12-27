@@ -8,7 +8,7 @@ The first registered origins are:
 - Cloudflare R2 binding `MEDIDOCS_R2`, bucket `medidocs-files`.
 - Backblaze B2 bucket `medidocs-archive`, using the existing `B2_KEY_ID` and `B2_APPLICATION_KEY` Worker secrets.
 
-Additional B2 accounts are added from the administrator Storage tab. Each account is initially paused. The administrator verifies its bucket credentials before the allocator can use it.
+Additional B2 accounts are added from the administrator Storage tab with an owner email recorded for audit and duplicate-account prevention. Each account is initially paused. The administrator verifies its bucket credentials before the allocator can use it.
 
 ## Required D1 migration
 
@@ -58,7 +58,7 @@ The gateway endpoints are private behind `MEDIDOCS_STORAGE_SECRET`. B2 applicati
 - Capacity is reserved with a conditional D1 update before upload and released on failure.
 - The current gateway upload limit is 25 MiB per file.
 - The free-mode per-bucket cap is 9.5 GB to leave operational headroom under a nominal 10 GB allowance.
-- Register only accounts and buckets that MediDocs is authorized to use. Do not duplicate registrations or use additional accounts to evade a provider's terms or billing limits. Each provider may change free allowances; monitor actual usage and billing independently.
+- Register only accounts and buckets that MediDocs is authorized to use. The owner email must identify the actual account owner, and each Backblaze account should be represented once in the ledger. Do not duplicate registrations or use additional accounts to evade a provider's terms or billing limits. Each provider may change free allowances; monitor actual usage and billing independently.
 - The 100 GB target is a capacity goal, not a guarantee of perpetual free storage.
 
 ## Rollout checklist
