@@ -2243,6 +2243,8 @@ app.post('/api/activity/document-progress', async (req, res) => {
       seconds: global.FirestoreFieldValue.increment(seconds),
       lastReadAt: global.FirestoreFieldValue.serverTimestamp()
     }, { merge: true });
+    // Ensure the next report includes the newest document-reading totals.
+    dailyReportCache.data = null;
     return res.json({ success: true });
   } catch (error) {
     console.error('[ACTIVITY] Document tracking failed:', error);
