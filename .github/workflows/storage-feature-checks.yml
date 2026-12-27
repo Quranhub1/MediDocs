@@ -1,0 +1,30 @@
+name: MediDocs storage feature checks
+
+on:
+  push:
+    branches:
+      - feature/multi-account-storage-ledger
+  pull_request:
+    branches:
+      - migration/cloudflare-d1
+    paths:
+      - 'server.js'
+      - 'src/components/AdminDashboard.js'
+      - 'workers/medidocs-storage-gateway/**'
+      - 'migrations/d1/0003_multi_account_storage.sql'
+      - 'package.json'
+      - 'package-lock.json'
+
+jobs:
+  build-and-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --check server.js
+      - run: node --check workers/medidocs-storage-gateway/worker.js
+      - run: npm run build
