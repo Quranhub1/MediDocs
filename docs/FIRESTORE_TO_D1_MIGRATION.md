@@ -37,10 +37,15 @@ From a trusted terminal with the migration branch checked out and those three va
 
 ```bash
 npm install
-npm run migrate:firestore-to-d1 -- --dry-run
+# After Firestore's daily read quota has reset, make a small real copy first:
+npm run migrate:firestore-to-d1 -- --limit=50
+# Inspect the D1 records and checkpoint before continuing:
 npm run migrate:firestore-to-d1 -- --limit=500
+# Repeat bounded batches, then resume without a limit for the remaining data:
 npm run migrate:firestore-to-d1
 ```
+
+Avoid a full `--dry-run` against an exhausted or nearly exhausted Firestore quota: dry-run still scans Firestore and consumes read/API quota. The runner already performs the second proposed script's recursive root/subcollection traversal, but writes each page directly to the dedicated D1 compatibility table instead of building one potentially huge in-memory JSON array. This is the preferred migration path because it is paginated, idempotent, and checkpointed. It does not bypass Firestore quota; start only after read access is restored. The first `--limit=50` run is a controlled copy, not a read-only test.
 
 The first command scans without writing. The limited copy is a small controlled test; the final command resumes from its D1 checkpoint. Keep the terminal output and compare the D1 checkpoint with the source scan before any cutover. Re-run a final reconciliation after application writes have been redirected or briefly paused; a long-running export while Firestore remains writable is not, by itself, a consistent point-in-time snapshot.
 
