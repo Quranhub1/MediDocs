@@ -2340,6 +2340,15 @@ app.get('/api/daily-report-data', async (req, res) => {
         .get()
     ]);
     const sessions = sessionSnapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+    const activityUids = [...new Set(sessions.map((session) => session.uid).filter(Boolean))];
+    const activityProfiles = new Map();
+    if (activityUids.length) {
+      const profileRefs = activityUids.map((uid) => adminDb.collection('users').doc(uid));
+      const profileSnapshots = await adminDb.getAll(...profileRefs);
+      profileSnapshots.forEach((snapshot) => {
+        if (snapshot.exists) activityProfiles.set(snapshot.id, snapshot.data() || {});
+      });
+    }
     const documentsBySession = new Map();
     documentActivitySnapshot.docs.forEach((item) => {
       const sessionId = item.ref.parent.parent?.id;
@@ -2357,13 +2366,19 @@ app.get('/api/daily-report-data', async (req, res) => {
       const sessionDocs = documentsBySession.get(session.id) || [];
       const started = session.startedAt?.toDate?.() || null;
       const ended = session.endedAt?.toDate?.() || null;
+      const profile = activityProfiles.get(session.uid) || {};
+      const expiry = profile.subscriptionExpiry?.toDate?.() || (profile.subscriptionExpiry ? new Date(profile.subscriptionExpiry) : null);
       return {
-        name: session.name || 'Unknown user',
-        email: session.email || '',
+        name: session.name || profile.name || 'Unknown user',
+        email: session.email || profile.email || '',
         loginTime: started?.toISOString?.() || null,
         logoutTime: ended?.toISOString?.() || null,
         activeSeconds: Number(session.activeSeconds) || 0,
         status: session.status || 'active',
+        subscription: profile.subscriptionPlan || profile.subscription || 'free',
+        subscriptionStatus: profile.subscriptionStatus || (profile.subscriptionApproved ? 'active' : 'inactive'),
+        subscriptionApproved: profile.subscriptionApproved === true,
+        subscriptionExpiry: expiry && !Number.isNaN(expiry.getTime()) ? expiry.toISOString() : null,
         documentsRead: sessionDocs,
         documentsReadCount: sessionDocs.length,
         documentReadingSeconds: sessionDocs.reduce((sum, item) => sum + item.seconds, 0)
