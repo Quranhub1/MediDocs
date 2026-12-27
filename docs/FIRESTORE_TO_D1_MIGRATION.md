@@ -29,6 +29,21 @@ Use Cloudflare D1 (SQLite) as the sole application database. Keep Firebase Authe
 
 The first D1 schema uses a document-compatible table keyed by the original Firestore document path. It preserves nested collection paths and arbitrary legacy JSON fields, making the initial cutover reversible and reducing data-shape risk. Add indexes for collection/path access and high-frequency lookup fields. Do not put document binaries in D1.
 
+## Running and verifying the bulk copy
+
+The migration runner requires the existing Firebase service-account JSON and the D1 gateway URL/secret as environment variables. These are already configured on the current Render web service, but their values are secret and are not exposed through the connected Render audit API. Do not paste them into chat or commit them.
+
+From a trusted terminal with the migration branch checked out and those three values supplied locally:
+
+```bash
+npm install
+npm run migrate:firestore-to-d1 -- --dry-run
+npm run migrate:firestore-to-d1 -- --limit=500
+npm run migrate:firestore-to-d1
+```
+
+The first command scans without writing. The limited copy is a small controlled test; the final command resumes from its D1 checkpoint. Keep the terminal output and compare the D1 checkpoint with the source scan before any cutover. Re-run a final reconciliation after application writes have been redirected or briefly paused; a long-running export while Firestore remains writable is not, by itself, a consistent point-in-time snapshot.
+
 ## Important implementation constraints
 
 1. Do not disable or delete the current Firestore database during migration.
