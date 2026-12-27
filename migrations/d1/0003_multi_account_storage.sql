@@ -70,3 +70,17 @@ CREATE INDEX IF NOT EXISTS idx_storage_events_created
 
 -- Legacy fixed-provider counters remain intact during the compatibility period.
 -- New allocations use medidocs_storage_buckets and object records.
+
+-- Seed the two existing MediDocs origins without copying or moving any files.
+-- Capacities are conservative operational caps; they are not provider billing guarantees.
+INSERT OR IGNORE INTO medidocs_storage_accounts
+(id,provider,label,status,priority,created_at,updated_at,last_verified_at)
+VALUES
+('r2-primary-account','cloudflare-r2','MediDocs primary Cloudflare R2','active',10,datetime('now'),datetime('now'),NULL),
+('b2-primary-account','backblaze-b2','MediDocs primary Backblaze B2','active',20,datetime('now'),datetime('now'),NULL);
+
+INSERT OR IGNORE INTO medidocs_storage_buckets
+(id,account_id,bucket_name,endpoint,region,capacity_bytes,used_bytes,reserved_bytes,enabled,priority,created_at,updated_at)
+VALUES
+('r2-primary-bucket','r2-primary-account','medidocs-files',NULL,NULL,9500000000,0,0,1,10,datetime('now'),datetime('now')),
+('b2-primary-bucket','b2-primary-account','medidocs-archive','https://s3.us-east-005.backblazeb2.com','us-east-005',9500000000,0,0,1,20,datetime('now'),datetime('now'));
