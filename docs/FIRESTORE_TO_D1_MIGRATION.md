@@ -6,9 +6,11 @@
 - [x] Add a D1 schema that preserves Firestore document paths and JSON payloads.
 - [ ] Inventory every browser and server Firestore operation.
 - [x] Provision a dedicated D1 database on the existing Cloudflare account (no paid add-on created).
-- [x] Deploy a protected D1 Worker gateway and bind it to the dedicated database.\n- [ ] Add the Express-side repository layer and route all server/client data access through it.
+- [x] Deploy a protected D1 Worker gateway and bind it to the dedicated database.
+- [ ] Add the Express-side repository layer and route all server/client data access through it.
 - [x] Add an idempotent, paginated Firestore export/copy runner with bounded batches, dry-run mode, and persistent resume checkpoints.
-- [x] Add an authenticated administrator endpoint to inspect migration progress without exposing checkpoint contents.\n- [x] Add persistent checkpoints to a dedicated D1 compatibility document.
+- [x] Add an authenticated administrator endpoint to inspect migration progress without exposing checkpoint contents.
+- [x] Add persistent checkpoints to a dedicated D1 compatibility document.
 - [ ] Run and verify the full Firestore-to-D1 data copy.
 - [ ] Move client reads/writes/listeners to the MediDocs API.
 - [x] Move new administrator audit-log writes and reads to D1 (historical audit records remain in Firestore until the bulk copy).
