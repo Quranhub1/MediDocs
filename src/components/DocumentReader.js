@@ -360,7 +360,26 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
         }
 
         if (!cancelled && sourceToLoad) {
-          const loadOptions = { filename: fileName || 'document' };
+          const filenameExtension = String(fileName || '').match(/\\.([a-z0-9]{2,8})$/i)?.[1]?.toLowerCase();
+          const declaredExtension = String(
+            doc?.extension || doc?.fileExtension || doc?.file_extension || ''
+          ).replace(/^\\./, '').toLowerCase();
+          const mimeExtension = ({
+            'application/pdf': 'pdf',
+            'application/msword': 'doc',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+            'application/vnd.ms-powerpoint': 'ppt',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+            'application/vnd.ms-excel': 'xls',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx'
+          })[String(doc?.mimeType || doc?.contentType || '').toLowerCase()];
+          const documentExtension = declaredExtension || filenameExtension || mimeExtension ||
+            (provider === 'icedrive.net' || provider === 'icedrive.io' ? 'pdf' : '');
+          const loadFilename = documentExtension && !filenameExtension
+            ? (fileName || 'document') + '.' + documentExtension
+            : (fileName || 'document');
+          const loadOptions = { filename: loadFilename };
+          if (documentExtension) loadOptions.extension = documentExtension;
           if (cloudSource) {
             const currentUser = auth?.currentUser;
             if (!currentUser || currentUser.isAnonymous) {
