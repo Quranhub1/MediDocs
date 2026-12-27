@@ -65,6 +65,23 @@ async function handle(request, env) {
   try { body = await request.json(); } catch { return json({ success: false, error: "Invalid JSON body" }, 400); }
 
   try {
+    if (url.pathname === "/v1/documents/counts") {
+      const rows = await env.MEDIDOCS_DB.prepare(
+        "SELECT collection_name, COUNT(*) AS document_count FROM firestore_documents GROUP BY collection_name ORDER BY collection_name"
+      ).all();
+      const total = await env.MEDIDOCS_DB.prepare(
+        "SELECT COUNT(*) AS document_count FROM firestore_documents"
+      ).first();
+      return json({
+        success: true,
+        total: Number(total?.document_count || 0),
+        collections: (rows.results || []).map((row) => ({
+          collectionName: row.collection_name,
+          count: Number(row.document_count || 0)
+        }))
+      });
+    }
+
     if (url.pathname === "/v1/documents/get") {
       const { path } = documentParts(body.path);
       const row = await env.MEDIDOCS_DB.prepare(
