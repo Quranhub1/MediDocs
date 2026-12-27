@@ -66,6 +66,32 @@ const StudyTimeTracker = () => {
     streakAttemptDayRef.current = null;
 
     const studyRef = doc(db, 'userStudyData', currentUser.uid);
+    const sessionStorageKey = `medidocs_activity_session_${currentUser.uid}`;
+    let sessionId = '';
+    try {
+      sessionId = window.sessionStorage.getItem(sessionStorageKey) || '';
+      if (!sessionId) {
+        sessionId = window.crypto?.randomUUID?.() || `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+        window.sessionStorage.setItem(sessionStorageKey, sessionId);
+      }
+    } catch {
+      sessionId = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    }
+
+    const sendSessionActivity = async (action) => {
+      try {
+        const token = await currentUser.getIdToken();
+        await fetch('/api/activity/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ action, sessionId })
+        });
+      } catch (error) {
+        console.warn('[ACTIVITY] Session heartbeat skipped:', error?.message || error);
+      }
+    };
+
+    void sendSessionActivity('start');
 
     const syncDailyStreak = async (dateKey, recordedAt) => {
       if (streakAttemptDayRef.current === dateKey) return;
@@ -218,7 +244,10 @@ const StudyTimeTracker = () => {
     };
 
     intervalId = window.setInterval(() => {
-      if (active) void flush(false);
+      if (active) {
+        void flush(false);
+        void sendSessionActivity('heartbeat');
+      }
     }, FLUSH_INTERVAL_MS);
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -231,6 +260,10 @@ const StudyTimeTracker = () => {
       window.removeEventListener('focus', handleFocus);
       window.removeEventListener('blur', handleBlur);
       void flush(true);
+      void sendSessionActivity('end');
+      try {
+        window.sessionStorage.removeItem(sessionStorageKey);
+      } catch {}
     };
   }, [currentUser]);
 
