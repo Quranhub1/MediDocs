@@ -1588,12 +1588,13 @@ app.get('/api/document/content', async (req, res) => {
   }
 });
 
-const sendBackblazeDocument = async (storageKey, filename, download, rangeHeader, res) => {
+const sendStoredDocument = async (storageProvider, storageKey, filename, download, rangeHeader, res) => {
   const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\\/$/, '');
   const gatewaySecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET || '';
-  if (!gatewayUrl || !gatewaySecret) throw new Error('Backblaze storage gateway is not configured on the MediDocs backend.');
+  if (!gatewayUrl || !gatewaySecret) throw new Error('MediDocs storage gateway is not configured.');
   const target = new URL(gatewayUrl + '/v1/object');
   target.searchParams.set('key', storageKey);
+  target.searchParams.set('provider', storageProvider);
   const response = await fetch(target, {
     method: 'GET',
     headers: {
@@ -1605,7 +1606,7 @@ const sendBackblazeDocument = async (storageKey, filename, download, rangeHeader
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
-    throw new Error('Backblaze storage returned HTTP ' + response.status + (detail ? ': ' + detail.slice(0, 200) : ''));
+    throw new Error(storageProvider + ' storage returned HTTP ' + response.status + (detail ? ': ' + detail.slice(0, 200) : ''));
   }
   return streamWebResponseToExpress(response, res, {
     filename,
@@ -1622,13 +1623,14 @@ const sendDocument = async (documentData, req, res) => {
     const download = String(req.query.download || '') === '1';
     const rangeHeader = String(req.headers.range || '');
 
-    if (String(documentData.storageProvider || '').toLowerCase() === 'backblaze-b2') {
+    const storageProvider = String(documentData.storageProvider || '').toLowerCase();
+    if (storageProvider === 'r2' || storageProvider === 'backblaze-b2') {
       const storageKey = String(documentData.storageKey || '').trim();
       if (!storageKey || !storageKey.startsWith('documents/') || storageKey.includes('..') || storageKey.includes('\\')) {
-        return res.status(400).json({ success: false, error: 'This document has an invalid Backblaze storage reference.' });
+        return res.status(400).json({ success: false, error: 'This document has an invalid storage reference.' });
       }
       res.setHeader('Cache-Control', 'private, no-store');
-      return sendBackblazeDocument(storageKey, filenameHint, download, rangeHeader, res);
+      return sendStoredDocument(storageProvider, storageKey, filenameHint, download, rangeHeader, res);
     }
 
     const sourceCandidates = [
@@ -1824,12 +1826,12 @@ app.put('/api/admin/documents/storage',
         signal: AbortSignal.timeout(60000)
       });
       const uploadResult = await uploaded.json().catch(() => ({}));
-      if (!uploaded.ok || !uploadResult.success) {
-        return res.status(502).json({ success: false, error: uploadResult.error || 'Backblaze upload failed.' });
+      if (!uploaded.ok || !uploadResult.success || !['r2', 'backblaze-b2'].includes(String(uploadResult.provider || ''))) {
+        return res.status(uploaded.status === 507 ? 507 : 502,).json({ success: false, error: uploadResult.error || 'MediDocs storage upload failed.', details: uploadResult.details || undefined });
       }
 
       const metadata = {
-        storageProvider: 'backblaze-b2',
+        storageProvider: uploadResult.provider,
         storageKey,
         storageFileName: filename,
         storageContentType: contentType,
@@ -1840,8 +1842,8 @@ app.put('/api/admin/documents/storage',
       await documentRef.update(metadata);
       return res.status(201).json({ success: true, documentPath, ...metadata });
     } catch (error) {
-      console.error('[B2_UPLOAD] Admin document upload failed:', error?.message || error);
-      return res.status(502).json({ success: false, error: 'Unable to upload this document to Backblaze.' });
+      console.error('[STORAGE_UPLOAD] Admin document upload failed:', error?.message || error);
+      return res.status(502).json({ success: false, error: 'Unable to upload this document to MediDocs storage.' });
     }
   }
 );
