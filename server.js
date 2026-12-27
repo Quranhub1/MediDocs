@@ -169,14 +169,14 @@ app.get('/api/admin/d1-status', async (req, res) => {
 });
 
 const writeAdminAuditLog = async (actor, action, targetType, targetId, req, metadata = {}) => {
-  if (!adminDb || !global.FirestoreFieldValue) throw new Error('Admin audit logging is not configured');
   const safeMetadata = Object.fromEntries(
     Object.entries(metadata || {}).filter(([key, value]) =>
       /^[a-zA-Z0-9_]{1,40}$/.test(key) &&
       ['string', 'number', 'boolean'].includes(typeof value)
     ).map(([key, value]) => [key, typeof value === 'string' ? value.slice(0, 240) : value])
   );
-  await adminDb.collection('adminAuditLogs').add({
+  const createdAt = new Date().toISOString();
+  await d1Client.writeDocument('adminAuditLogs/' + crypto.randomUUID(), {
     actorUid: actor.uid,
     actorEmail: String(actor.email || '').trim().toLowerCase(),
     action: String(action || '').slice(0, 80),
@@ -185,7 +185,7 @@ const writeAdminAuditLog = async (actor, action, targetType, targetId, req, meta
     metadata: safeMetadata,
     ipAddress: String(req?.ip || '').slice(0, 80),
     userAgent: String(req?.headers?.['user-agent'] || '').slice(0, 240),
-    createdAt: global.FirestoreFieldValue.serverTimestamp()
+    createdAt
   });
 };
 
@@ -211,20 +211,17 @@ app.get('/api/admin/audit-logs', async (req, res) => {
   try {
     const actor = await authenticateAdminRequest(req, res);
     if (!actor) return;
-    if (!adminDb) return res.status(503).json({ success: false, error: 'Audit database is not configured' });
     const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 50));
-    const snapshot = await adminDb.collection('adminAuditLogs').orderBy('createdAt', 'desc').limit(limit).get();
-    return res.json({
-      success: true,
-      data: snapshot.docs.map((item) => {
-        const data = item.data();
-        return {
-          id: item.id,
-          ...data,
-          createdAt: data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : data.createdAt || null
-        };
-      })
-    });
+    const result = await d1Client.listDocuments('adminAuditLogs', '', limit);
+    const data = (Array.isArray(result.documents) ? result.documents : [])
+      .map((item) => ({
+        id: item.id,
+        ...(item.data || {}),
+        createdAt: item.data?.createdAt || null
+      }))
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+      .slice(0, limit);
+    return res.json({ success: true, data });
   } catch (error) {
     console.error('[ADMIN_AUDIT] Failed to read audit log:', error?.message || error);
     return res.status(500).json({ success: false, error: 'Unable to load administrator audit history' });
