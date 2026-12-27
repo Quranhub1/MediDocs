@@ -393,6 +393,40 @@ app.get('/api/admin/users', async (req, res) => {
   }
 });
 
+app.get('/api/admin/database/migration-status', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const result = await d1Client.getDocument('medidocs_migration_state/firestore-full-export-v1');
+    const checkpoint = result.document?.data || null;
+    let progress = null;
+    if (checkpoint?.cursor) {
+      try {
+        const state = JSON.parse(checkpoint.cursor);
+        progress = {
+          documentsSeen: Number(state.documentsSeen) || 0,
+          documentsWritten: Number(state.documentsWritten) || 0,
+          collectionsVisited: Number(state.collectionsVisited) || 0,
+          remainingCollections: Array.isArray(state.queue) ? state.queue.length : 0,
+          completed: state.completed === true
+        };
+      } catch {
+        return res.status(500).json({ success: false, error: 'Migration checkpoint is unreadable' });
+      }
+    }
+    return res.json({
+      success: true,
+      configured: true,
+      started: Boolean(checkpoint),
+      updatedAt: checkpoint?.updatedAt || null,
+      progress
+    });
+  } catch (error) {
+    console.error('[D1_MIGRATION_STATUS] Read failed:', error?.message || error);
+    return res.status(503).json({ success: false, error: 'Unable to read D1 migration status' });
+  }
+});
+
 app.get('/api/admin/payments', async (req, res) => {
   try {
     const actor = await authenticateAdminRequest(req, res);
