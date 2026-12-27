@@ -216,6 +216,7 @@ app.post('/api/admin/storage/accounts', async (req, res) => {
     const payload = {
       provider: req.body?.provider,
       label: req.body?.label,
+      accountEmail: req.body?.accountEmail,
       bucketName: req.body?.bucketName,
       endpoint: req.body?.endpoint,
       region: req.body?.region,
