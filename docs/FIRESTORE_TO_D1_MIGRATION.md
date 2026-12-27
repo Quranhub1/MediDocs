@@ -7,7 +7,7 @@
 - [ ] Inventory every browser and server Firestore operation.
 - [x] Provision a dedicated D1 database on the existing Cloudflare account (no paid add-on created).
 - [x] Deploy a protected D1 Worker gateway and bind it to the dedicated database.\n- [ ] Add the Express-side repository layer and route all server/client data access through it.
-- [x] Add an idempotent Firestore export/copy runner with bounded batches and a dry-run mode.\n- [ ] Add persistent checkpoints, then run and verify the full data copy.
+- [x] Add an idempotent Firestore export/copy runner with bounded batches and a dry-run mode.\n- [x] Add persistent checkpoints to a dedicated D1 compatibility document, then run and verify the full data copy.
 - [ ] Move client reads/writes/listeners to the MediDocs API.
 - [x] Move new administrator audit-log writes and reads to D1 (historical audit records remain in Firestore until the bulk copy).
 - [x] Move user profile reads, registration writes, and last-login updates to authenticated D1 API endpoints.
@@ -29,7 +29,7 @@ The first D1 schema uses a document-compatible table keyed by the original Fires
 
 1. Do not disable or delete the current Firestore database during migration.
 2. Do not change production traffic until a complete export/import and parity check passes.
-3. The current copy runner is idempotent and can be safely restarted from the beginning; persistent checkpoints are still required before describing the migration as resumable. Use the full Firestore path as the stable primary key.
+3. The copy runner is idempotent and resumable. It pages each Firestore collection by document ID, stores its queue/cursor in `medidocs_migration_state/firestore-full-export-v1` in D1, and checkpoints only after a page has been written. A crash can replay the last page safely. Use `--reset-checkpoint` only to intentionally start a new full scan.
 4. Preserve Firestore timestamps, arrays, nested maps, booleans, nulls, and document IDs during serialization.
 5. Keep authorization server-side. Never trust a client-supplied UID, email, role, subscription, or document path.
 6. Use parameterized SQL for every value. Restrict SQL identifiers to an explicit allowlist.
@@ -73,4 +73,4 @@ node scripts/migrate-firestore-to-d1.js --dry-run
 node scripts/migrate-firestore-to-d1.js
 ```
 
-The runner reads Firestore recursively, includes nested subcollections, and writes batches of 30 documents through the authenticated Worker. It never writes to or deletes from Firestore. A rerun overwrites the same D1 document paths, so the copy is idempotent, but the current version restarts enumeration from the beginning rather than using persistent checkpoints.
+The runner reads Firestore recursively, includes nested subcollections, pages each collection in batches of 100, and writes D1 batches of 30 documents through the authenticated Worker. It persists a resumable cursor/collection queue in D1 after each successful page. `--limit=N` is useful for a controlled partial run; rerun without a limit to continue from the saved checkpoint. `--reset-checkpoint` intentionally starts a fresh scan. `--dry-run` performs a read-only scan without writing documents or checkpoints. It never writes to or deletes from Firestore. Document binaries are not copied.
