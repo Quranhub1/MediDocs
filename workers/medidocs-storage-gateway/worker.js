@@ -179,7 +179,7 @@ async function dynamicB2Fetch(method,bucket,key,credentials,body,range,queryStri
   const endpoint=new URL(bucket.endpoint);
   const region=bucket.region||endpoint.hostname.match(/^s3\.([a-z0-9-]+)\.backblazeb2\.com$/i)?.[1];
   if(!region) throw new Error("Bucket region is invalid.");
-  const path="/"+awsEncode(bucket.bucket_name)+"/"+key.split("/").map(awsEncode).join("/");
+  const path=key ? "/"+awsEncode(bucket.bucket_name)+"/"+key.split("/").map(awsEncode).join("/") : "/"+awsEncode(bucket.bucket_name);
   const target=new URL(endpoint.origin+path+(queryString?"?"+queryString:"")), now=new Date();
   const amz=now.toISOString().replace(/[:-]/g,"").replace(/\.\d{3}Z$/,"Z"), date=amz.slice(0,8);
   const payload=await hash(body||new ArrayBuffer(0));
