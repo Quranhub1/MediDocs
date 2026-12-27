@@ -149,8 +149,8 @@ async function registerAccount(request,env) {
   let encrypted={ciphertext:null,iv:null};
   if(provider==="backblaze-b2") encrypted=await encryptCredentials(env,{keyId:String(body.keyId),applicationKey:String(body.applicationKey)});
   await env.MEDIDOCS_STORAGE_DB.batch([
-    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_accounts(id,provider,label,credential_ciphertext,credential_iv,status,priority,created_at,updated_at,last_verified_at) VALUES(?,?,?,?,?,'active',?,?,?,?)")
-      .bind(id,provider,label,encrypted.ciphertext,encrypted.iv,Number(body.priority)||100,now,now,now),
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_accounts(id,provider,label,credential_ciphertext,credential_iv,status,priority,created_at,updated_at,last_verified_at) undefined")
+      .bind(id,provider,label,encrypted.ciphertext,encrypted.iv,Number(body.priority)||100,now,now),
     env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_buckets(id,account_id,bucket_name,endpoint,region,capacity_bytes,used_bytes,reserved_bytes,enabled,priority,created_at,updated_at) VALUES(?,?,?,?,?,?,0,0,1,?,?,?)")
       .bind(bucketId,id,bucketName,endpoint||null,region||null,capacity,Number(body.priority)||100,now,now)
   ]);
@@ -174,13 +174,13 @@ async function finishBucket(env,bucket,bytes,success) {
   await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=used_bytes+?,updated_at=? WHERE id=?")
     .bind(bytes,success?bytes:0,now,bucket.id).run();
 }
-async function dynamicB2Fetch(method,bucket,key,credentials,body,range) {
+async function dynamicB2Fetch(method,bucket,key,credentials,body,range,queryString="") {
   const request=new Request("https://gateway.invalid/"+key,{method,headers:{"content-type":"application/octet-stream",...(range?{range}: {})}});
   const endpoint=new URL(bucket.endpoint);
   const region=bucket.region||endpoint.hostname.match(/^s3\.([a-z0-9-]+)\.backblazeb2\.com$/i)?.[1];
   if(!region) throw new Error("Bucket region is invalid.");
   const path="/"+awsEncode(bucket.bucket_name)+"/"+key.split("/").map(awsEncode).join("/");
-  const target=new URL(endpoint.origin+path), now=new Date();
+  const target=new URL(endpoint.origin+path+(queryString?"?"+queryString:"")), now=new Date();
   const amz=now.toISOString().replace(/[:-]/g,"").replace(/\.\d{3}Z$/,"Z"), date=amz.slice(0,8);
   const payload=await hash(body||new ArrayBuffer(0));
   const canonicalHeaders="host:"+endpoint.host+"\n"+"x-amz-content-sha256:"+payload+"\n"+"x-amz-date:"+amz+"\n";
@@ -197,6 +197,30 @@ async function dynamicB2Fetch(method,bucket,key,credentials,body,range) {
   if(range&&method==="GET") headers.set("range",range);
   return fetch(target,{method,headers,...(method==="PUT"?{body}:{})});
 }
+
+async function verifyAccount(env,accountId) {
+  const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT a.id,a.provider,a.credential_ciphertext,a.credential_iv,b.id AS bucket_id,b.bucket_name,b.endpoint,b.region FROM medidocs_storage_accounts a JOIN medidocs_storage_buckets b ON b.account_id=a.id WHERE a.id=? LIMIT 1").bind(accountId).first();
+  if(!row) return json({success:false,error:"Storage account not found."},404);
+  try {
+    if(row.provider==="cloudflare-r2") {
+      if(!env.MEDIDOCS_R2) throw new Error("R2 binding is unavailable.");
+      await env.MEDIDOCS_R2.head("__medidocs_storage_health_check__");
+    } else {
+      const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) :
+        (row.id==="b2-primary-account"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+      if(!credentials) throw new Error("Storage credentials are unavailable.");
+      const response=await dynamicB2Fetch("GET",row,"",credentials,null,null,"list-type=2&max-keys=1");
+      if(!response.ok) throw new Error("Bucket verification returned HTTP "+response.status+". Check the key's bucket scope and list permission.");
+    }
+    const now=new Date().toISOString();
+    await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_accounts SET status='active',last_verified_at=?,updated_at=? WHERE id=?").bind(now,now,accountId).run();
+    return json({success:true,verified:true,accountId,lastVerifiedAt:now});
+  } catch(error) {
+    await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_accounts SET status='invalid',updated_at=? WHERE id=?").bind(new Date().toISOString(),accountId).run();
+    return json({success:false,verified:false,error:error?.message||"Storage account verification failed."},400);
+  }
+}
+
 async function dynamicObject(request,env,url) {
   const key=validKey(url.searchParams.get("key")); if(!key) return json({success:false,error:"A valid documents/ object key is required."},400);
   if(request.method==="PUT") {
@@ -259,6 +283,12 @@ export default {
       const auth=request.headers.get("authorization")||"";
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
       try { return json({success:true,...await listRegistry(env)}); } catch(e) { return json({success:false,error:"Storage registry unavailable."},503); }
+    }
+    const verifyMatch=url.pathname.match(/^\\/v1\\/admin\\/accounts\\/([a-f0-9-]+)\\/verify$/i);
+    if(verifyMatch&&request.method==="POST") {
+      const auth=request.headers.get("authorization")||"";
+      if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
+      try { return await verifyAccount(env,verifyMatch[1]); } catch(e) { return json({success:false,error:e?.message||"Verification failed."},400); }
     }
     if(url.pathname==="/v1/admin/accounts"&&request.method==="POST") {
       const auth=request.headers.get("authorization")||"";
