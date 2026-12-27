@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS medidocs_storage_accounts (
   id TEXT PRIMARY KEY,
   provider TEXT NOT NULL CHECK (provider IN ('cloudflare-r2','backblaze-b2')),
   label TEXT NOT NULL,
+  account_email TEXT,
   credential_ciphertext TEXT,
   credential_iv TEXT,
   credential_fingerprint TEXT,
@@ -14,6 +15,8 @@ CREATE TABLE IF NOT EXISTS medidocs_storage_accounts (
   updated_at TEXT NOT NULL,
   last_verified_at TEXT
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_storage_accounts_provider_email
+  ON medidocs_storage_accounts(provider,lower(account_email)) WHERE account_email IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_storage_accounts_credential_fingerprint
   ON medidocs_storage_accounts(credential_fingerprint) WHERE credential_fingerprint IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_storage_accounts_provider_status
