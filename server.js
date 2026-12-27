@@ -166,6 +166,66 @@ const authenticateAdminRequest = async (req, res) => {
   return decodedToken;
 };
 
+
+const storageGatewayRequest = async (path, options = {}) => {
+  const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\\/$/, '');
+  const gatewaySecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET || '';
+  if (!gatewayUrl || !gatewaySecret) throw new Error('MediDocs storage gateway is not configured.');
+  return fetch(gatewayUrl + path, {
+    ...options,
+    headers: { Authorization: 'Bearer ' + gatewaySecret, ...(options.headers || {}) },
+    signal: options.signal || AbortSignal.timeout(30000)
+  });
+};
+
+app.get('/api/admin/storage/registry', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const response = await storageGatewayRequest('/v1/admin/registry');
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.success) return res.status(response.status || 502).json({ success: false, error: data.error || 'Storage registry unavailable.' });
+    return res.json(data);
+  } catch (error) {
+    console.error('[STORAGE_REGISTRY] Unable to load registry:', error?.message || error);
+    return res.status(503).json({ success: false, error: 'Unable to reach the storage registry.' });
+  }
+});
+
+app.post('/api/admin/storage/accounts', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const payload = {
+      provider: req.body?.provider,
+      label: req.body?.label,
+      bucketName: req.body?.bucketName,
+      endpoint: req.body?.endpoint,
+      region: req.body?.region,
+      capacityBytes: req.body?.capacityBytes,
+      priority: req.body?.priority,
+      keyId: req.body?.keyId,
+      applicationKey: req.body?.applicationKey
+    };
+    const response = await storageGatewayRequest('/v1/admin/accounts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.success) return res.status(response.status || 502).json({ success: false, error: data.error || 'Account registration failed.' });
+    await writeAdminAuditLog(actor, 'storage.account.registered', 'storage-account', data.account?.id || '', req, {
+      provider: data.account?.provider || '',
+      label: data.account?.label || '',
+      bucket: data.bucket?.bucketName || ''
+    });
+    return res.status(201).json(data);
+  } catch (error) {
+    console.error('[STORAGE_ACCOUNT] Registration failed:', error?.message || error);
+    return res.status(502).json({ success: false, error: 'Unable to register this storage account.' });
+  }
+});
+
 app.get('/api/admin/d1-status', async (req, res) => {
   try {
     const actor = await authenticateAdminRequest(req, res);
@@ -1817,8 +1877,9 @@ app.put('/api/admin/documents/storage',
 
       const pathHash = crypto.createHash('sha256').update(documentPath).digest('hex');
       const storageKey = 'documents/' + pathHash + '/' + crypto.randomUUID() + '-' + filename;
-      const target = new URL(gatewayUrl + '/v1/object');
+      const target = new URL(gatewayUrl + '/v2/object');
       target.searchParams.set('key', storageKey);
+      if (req.query.bucketId) target.searchParams.set('bucketId', String(req.query.bucketId));
       const uploaded = await fetch(target, {
         method: 'PUT',
         headers: { Authorization: 'Bearer ' + gatewaySecret, 'Content-Type': contentType },
@@ -1826,12 +1887,16 @@ app.put('/api/admin/documents/storage',
         signal: AbortSignal.timeout(60000)
       });
       const uploadResult = await uploaded.json().catch(() => ({}));
-      if (!uploaded.ok || !uploadResult.success || !['r2', 'backblaze-b2'].includes(String(uploadResult.provider || ''))) {
+      if (!uploaded.ok || !uploadResult.success || !['r2', 'backblaze-b2', 'cloudflare-r2'].includes(String(uploadResult.provider || ''))) {
         return res.status(uploaded.status === 507 ? 507 : 502).json({ success: false, error: uploadResult.error || 'MediDocs storage upload failed.', details: uploadResult.details || undefined });
       }
 
       const metadata = {
-        storageProvider: uploadResult.provider,
+        storageProvider: 'multi-account',
+        storageBackendProvider: uploadResult.provider,
+        storageAccountId: uploadResult.accountId || '',
+        storageBucketId: uploadResult.bucketId || '',
+        storageObjectId: uploadResult.objectId || '',
         storageKey,
         storageFileName: filename,
         storageContentType: contentType,
