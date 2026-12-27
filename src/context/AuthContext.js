@@ -268,6 +268,33 @@ export const AuthProvider = ({ children }) => {
 
   const logout = async () => {
     try {
+      // Close the analytics session while the Firebase ID token is still valid.
+      // The tracker cleanup is retained as a fallback for tab closes/navigation.
+      const user = auth?.currentUser;
+      if (user && !user.isAnonymous) {
+        const storageKey = `medidocs_activity_session_${user.uid}`;
+        let sessionId = '';
+        try { sessionId = window.sessionStorage.getItem(storageKey) || ''; } catch {}
+        if (sessionId) {
+          try {
+            const token = await user.getIdToken();
+            const response = await fetch('/api/activity/session', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+              body: JSON.stringify({ action: 'end', sessionId }),
+              keepalive: true
+            });
+            if (!response.ok) {
+              const result = await response.json().catch(() => ({}));
+              console.warn('[ACTIVITY] Logout event was not accepted:', result.error || response.status);
+            } else {
+              console.info('[ACTIVITY] Logout event recorded.');
+            }
+          } catch (trackingError) {
+            console.warn('[ACTIVITY] Could not record logout before sign-out:', trackingError?.message || trackingError);
+          }
+        }
+      }
       await signOut(auth);
       setUserProfile(null);
       setIsBanned(false);
