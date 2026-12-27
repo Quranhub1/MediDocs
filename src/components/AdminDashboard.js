@@ -884,15 +884,17 @@ const AdminDashboard = ({ user, onViewChange }) => {
         fileUrl = '';
       }
 
-      if (!fileUrl) {
+      if (!fileUrl && !newDoc.documentFile) {
         throw new Error('Provide a document URL or choose a document file to upload');
       }
 
-      try {
-        const parsed = new URL(fileUrl);
-        if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error();
-      } catch {
-        throw new Error('Document URL must be a valid http(s) URL');
+      if (fileUrl) {
+        try {
+          const parsed = new URL(fileUrl);
+          if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error();
+        } catch {
+          throw new Error('Document URL must be a valid http(s) URL');
+        }
       }
 
       let thumbnailUrl = newDoc.thumbnailUrl;
