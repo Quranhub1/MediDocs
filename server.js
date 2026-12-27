@@ -2259,7 +2259,7 @@ const isValidReportSecret = (provided) => {
 
 app.get('/api/daily-report-data', async (req, res) => {
   try {
-    const reportSecret = req.headers['x-report-secret'] || req.query.reportSecret;
+    const reportSecret = req.headers['x-report-secret'];
     if (!isValidReportSecret(reportSecret)) {
       if (!(await authenticateAdminRequest(req, res))) return;
     }
