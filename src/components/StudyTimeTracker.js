@@ -75,13 +75,21 @@ const StudyTimeTracker = () => {
     const sendSessionActivity = async (action) => {
       try {
         const token = await currentUser.getIdToken();
-        await fetch('/api/activity/session', {
+        const response = await fetch('/api/activity/session', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ action, sessionId })
+          body: JSON.stringify({ action, sessionId }),
+          keepalive: action === 'end'
         });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || result.success !== true) {
+          throw new Error(result.error || `HTTP ${response.status}`);
+        }
+        console.info('[ACTIVITY] Session event recorded:', action);
+        return true;
       } catch (error) {
-        console.warn('[ACTIVITY] Session heartbeat skipped:', error?.message || error);
+        console.error('[ACTIVITY] Session event failed:', action, error?.message || error);
+        return false;
       }
     };
 
