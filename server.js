@@ -2201,7 +2201,8 @@ app.post('/api/activity/session', async (req, res) => {
       const previous = snap.data() || {};
       if (previous.endedAt) return res.json({ success: true, closed: true });
       const lastSeen = previous.lastSeenAt?.toDate?.() || now;
-      const elapsed = Math.max(0, Math.min(90, Math.floor((now.getTime() - lastSeen.getTime()) / 1000)));
+      const elapsedSinceHeartbeat = Math.floor((now.getTime() - lastSeen.getTime()) / 1000);
+      const elapsed = elapsedSinceHeartbeat >= 0 && elapsedSinceHeartbeat <= 90 ? elapsedSinceHeartbeat : 0;
       const patch = {
         lastSeenAt: global.FirestoreFieldValue.serverTimestamp(),
         activeSeconds: global.FirestoreFieldValue.increment(elapsed)
@@ -2324,7 +2325,6 @@ app.get('/api/daily-report-data', async (req, res) => {
       count(usersRef.where('banned', '==', true)),
       recentPaymentsQuery.get()
     ]);
-    const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Kampala' }).format(now);
     const activityStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
     const [sessionSnapshot, documentActivitySnapshot] = await Promise.all([
       adminDb.collection('userActivitySessions')
@@ -2372,9 +2372,9 @@ app.get('/api/daily-report-data', async (req, res) => {
         name: session.name || profile.name || 'Unknown user',
         email: session.email || profile.email || '',
         loginTime: started?.toISOString?.() || null,
-        logoutTime: ended?.toISOString?.() || null,
+        logoutTime: (ended || session.lastSeenAt?.toDate?.() || null)?.toISOString?.() || null,
         activeSeconds: Number(session.activeSeconds) || 0,
-        status: session.status || 'active',
+        status: ended ? 'ended' : (session.status === 'active' ? 'inactive / tab closed or idle' : (session.status || 'unknown')),
         subscription: profile.subscriptionPlan || profile.subscription || 'free',
         subscriptionStatus: profile.subscriptionStatus || (profile.subscriptionApproved ? 'active' : 'inactive'),
         subscriptionApproved: profile.subscriptionApproved === true,
