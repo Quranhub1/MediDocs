@@ -149,7 +149,7 @@ async function registerAccount(request,env) {
   let encrypted={ciphertext:null,iv:null};
   if(provider==="backblaze-b2") encrypted=await encryptCredentials(env,{keyId:String(body.keyId),applicationKey:String(body.applicationKey)});
   await env.MEDIDOCS_STORAGE_DB.batch([
-    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_accounts(id,provider,label,credential_ciphertext,credential_iv,status,priority,created_at,updated_at,last_verified_at) undefined")
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_accounts(id,provider,label,credential_ciphertext,credential_iv,status,priority,created_at,updated_at,last_verified_at) VALUES(?,?,?,?,?,'paused',?,?,?,NULL)")
       .bind(id,provider,label,encrypted.ciphertext,encrypted.iv,Number(body.priority)||100,now,now),
     env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_buckets(id,account_id,bucket_name,endpoint,region,capacity_bytes,used_bytes,reserved_bytes,enabled,priority,created_at,updated_at) VALUES(?,?,?,?,?,?,0,0,1,?,?,?)")
       .bind(bucketId,id,bucketName,endpoint||null,region||null,capacity,Number(body.priority)||100,now,now)
