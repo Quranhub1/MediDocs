@@ -197,7 +197,7 @@ app.post('/api/admin/storage/accounts/:accountId/verify', async (req, res) => {
     const actor = await authenticateAdminRequest(req, res);
     if (!actor) return;
     const accountId = String(req.params.accountId || '').trim();
-    if (!/^[a-f0-9-]{36}$/i.test(accountId)) return res.status(400).json({ success: false, error: 'Invalid storage account ID.' });
+    if (!/^[a-zA-Z0-9-]{1,80}$/.test(accountId)) return res.status(400).json({ success: false, error: 'Invalid storage account ID.' });
     const response = await storageGatewayRequest('/v1/admin/accounts/' + accountId + '/verify', { method: 'POST' });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.success) return res.status(response.status || 400).json({ success: false, error: data.error || 'Storage account verification failed.' });
