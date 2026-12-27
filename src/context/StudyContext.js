@@ -466,6 +466,29 @@ export const StudyProvider = ({ children }) => {
         }, { merge: true })
       ]);
 
+      // Mirror document-level reading time into the server-owned daily activity
+      // report. This is best-effort: a reporting outage must not interrupt reading.
+      try {
+        const sessionId = window.sessionStorage.getItem(`medidocs_activity_session_${currentUser.uid}`);
+        if (sessionId) {
+          const token = await currentUser.getIdToken();
+          const response = await fetch('/api/activity/document-progress', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({
+              sessionId,
+              documentId: cleanId,
+              title: metadata.title || metadata.documentTitle || metadata.fileName || cleanId,
+              courseName: metadata.courseName || metadata.course || '',
+              seconds: addedSeconds
+            })
+          });
+          if (!response.ok) console.warn('[ACTIVITY] Daily document reading report was not updated:', response.status);
+        }
+      } catch (activityError) {
+        console.warn('[ACTIVITY] Document report mirror skipped:', activityError?.message || activityError);
+      }
+
       window.dispatchEvent(new CustomEvent('medidocs:document-progress-updated', {
         detail: { documentId: cleanId, seconds: addedSeconds, progressPercent }
       }));
