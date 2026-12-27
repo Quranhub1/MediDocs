@@ -583,7 +583,7 @@ const [statsLoading, setStatsLoading] = useState(true);
     if (!canAccessDocument(doc)) return;
     const sourceUrl = getDocumentUrl(doc);
     let sourceHost = '';
-    try { sourceHost = new URL(sourceUrl, window.location.origin).hostname.replace(/^www\\./, '').toLowerCase(); }
+    try { sourceHost = new URL(sourceUrl, window.location.origin).hostname.replace(/^www\./, '').toLowerCase(); }
     catch {}
 
     // Use Icedrive's own public-share preview page when the source is a share

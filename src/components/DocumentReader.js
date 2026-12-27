@@ -31,7 +31,66 @@ import { auth, storage } from '../firebase';
 import AdUnit from './AdUnit';
 
 const READER_PROGRESS_KEY = 'medidocs_reader_page_v1';
-const VIEWER_LOAD_TIMEOUT_MS = 20000;
+// Slow mobile connections need time to fetch the viewer engine and the file.
+const VIEWER_LOAD_TIMEOUT_MS = 120000;
+
+const EXTENSION_BY_MIME = {
+  'application/pdf': 'pdf',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-powerpoint': 'ppt',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'image/jpeg': 'jpg',
+  'image/png': 'png'
+};
+
+// Only match types the viewer renders, so a title such as "Lecture 2.notes"
+// is not mistaken for a file type.
+const getExtension = (name) =>
+  String(name || '').match(/\.(pdf|docx?|pptx?|xlsx?|jpe?g|png)$/i)?.[1]?.toLowerCase() || '';
+
+const getDispositionFileName = (header) => {
+  const encoded = String(header || '').match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded);
+    } catch {
+      // Fall back to the plain filename below.
+    }
+  }
+  return String(header || '').match(/filename="([^"]+)"/i)?.[1] || '';
+};
+
+// Fetch a cloud document through the MediDocs server, so that the server's own
+// error message reaches the reader and the real file type is known.
+const fetchCloudDocument = async (url, signal) => {
+  const currentUser = auth?.currentUser;
+  if (!currentUser || currentUser.isAnonymous) {
+    throw new Error('Sign in with a registered MediDocs account to open this document.');
+  }
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${await currentUser.getIdToken()}` },
+    signal
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.error || `The document could not be downloaded (error ${response.status}).`);
+  }
+  const mime = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (mime === 'text/html') {
+    throw new Error('The file link returned a web page instead of the document. Check that the file is shared publicly.');
+  }
+  const blob = await response.blob();
+  const signature = await new Response(blob.slice(0, 4)).text();
+  return {
+    blob,
+    fileName: getDispositionFileName(response.headers.get('content-disposition')),
+    extension: signature === '%PDF' ? 'pdf' : '',
+    mimeExtension: EXTENSION_BY_MIME[mime] || ''
+  };
+};
 
 const readSavedPage = (docKey) => {
   if (!docKey) return 1;
@@ -79,6 +138,8 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
   const viewerInstanceRef = useRef(null);
   const themeRef = useRef(theme);
   themeRef.current = theme;
+  const docRef = useRef(doc);
+  docRef.current = doc;
   const sessionStartedRef = useRef(null);
   const lastProgressFlushRef = useRef(0);
 
@@ -233,8 +294,8 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
 
   useEffect(() => {
     let cancelled = false;
-    let storageBlob = null;
     let loadTimeoutId = null;
+    const abortController = new AbortController();
 
     setViewerReady(false);
     setDocumentLoaded(false);
@@ -244,7 +305,15 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
     setPageCount(0);
     setIsFitWidth(false);
 
-    if (!viewerElementRef.current || !doc) return undefined;
+    const currentDoc = docRef.current;
+    if (!viewerElementRef.current || !currentDoc) return undefined;
+
+    // Each attempt gets its own mount node, so a new viewer is never created
+    // inside an element that already held a disposed one.
+    const host = document.createElement('div');
+    host.style.width = '100%';
+    host.style.height = '100%';
+    viewerElementRef.current.appendChild(host);
 
     loadTimeoutId = window.setTimeout(() => {
       if (!cancelled) {
@@ -263,7 +332,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
 
     const initialize = async () => {
       try {
-        const instance = await WebViewer(webViewerOptions, viewerElementRef.current);
+        const instance = await WebViewer(webViewerOptions, host);
         if (cancelled) {
           instance.UI.dispose?.();
           return;
@@ -286,6 +355,8 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
             window.clearTimeout(loadTimeoutId);
             loadTimeoutId = null;
           }
+          // A slow load can finish after the timeout message was shown.
+          setContentError('');
           setDocumentLoaded(true);
           try {
             const total = Number(documentViewer.getPageCount?.()) || 0;
@@ -332,8 +403,8 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
             error?.detail?.message ||
             'The complete document could not be loaded.';
           console.error('[DocumentReader] Apryse document load error:', {
-            id: doc?.id || null,
-            title: doc?.title || null,
+            id: currentDoc.id || null,
+            title: currentDoc.title || null,
             provider: provider || 'direct',
             source: contentUrl || filePath,
             error: message
@@ -348,59 +419,42 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
 
         let sourceToLoad = contentUrl;
         if (!sourceToLoad && !validUrl && storage && filePath) {
-          try {
-            storageBlob = await getBlob(ref(storage, filePath));
-            if (!cancelled) {
-              sourceToLoad = storageBlob;
-            }
-          } catch (error) {
-            console.error('[DocumentReader] Firebase Storage file retrieval failed:', error);
-            setContentError('The stored document could not be retrieved from Firebase Storage.');
-          }
+          sourceToLoad = await getBlob(ref(storage, filePath));
         }
+        if (cancelled) return;
 
-        if (!cancelled && sourceToLoad) {
-          const filenameExtension = String(fileName || '').match(/\\.([a-z0-9]{2,8})$/i)?.[1]?.toLowerCase();
-          const declaredExtension = String(
-            doc?.extension || doc?.fileExtension || doc?.file_extension || ''
-          ).replace(/^\\./, '').toLowerCase();
-          const mimeExtension = ({
-            'application/pdf': 'pdf',
-            'application/msword': 'doc',
-            'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
-            'application/vnd.ms-powerpoint': 'ppt',
-            'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
-            'application/vnd.ms-excel': 'xls',
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx'
-          })[String(doc?.mimeType || doc?.contentType || '').toLowerCase()];
-          const documentExtension = declaredExtension || filenameExtension || mimeExtension ||
-            (provider === 'icedrive.net' || provider === 'icedrive.io' ? 'pdf' : '');
-          const loadFilename = documentExtension && !filenameExtension
-            ? (fileName || 'document') + '.' + documentExtension
-            : (fileName || 'document');
-          const loadOptions = { filename: loadFilename };
-          if (documentExtension) loadOptions.extension = documentExtension;
-          if (cloudSource) {
-            const currentUser = auth?.currentUser;
-            if (!currentUser || currentUser.isAnonymous) {
-              throw new Error('Sign in with a registered MediDocs account to open this document.');
-            }
-            loadOptions.customHeaders = {
-              Authorization: `Bearer ${await currentUser.getIdToken()}`
-            };
-          }
-          await instance.UI.loadDocument(sourceToLoad, loadOptions);
-        } else if (!cancelled) {
-          if (loadTimeoutId) {
-            window.clearTimeout(loadTimeoutId);
-            loadTimeoutId = null;
-          }
-          setContentError(
+        if (!sourceToLoad) {
+          throw new Error(
             filePath
               ? 'This document does not have a valid file path registered yet.'
               : 'This document has no file URL.'
           );
         }
+
+        const cloudFile = cloudSource
+          ? await fetchCloudDocument(sourceToLoad, abortController.signal)
+          : null;
+        if (cancelled) return;
+
+        const declaredExtension = String(
+          currentDoc.extension || currentDoc.fileExtension || currentDoc.file_extension || ''
+        ).replace(/^\./, '').toLowerCase();
+        const mimeType = String(currentDoc.mimeType || currentDoc.contentType || '').toLowerCase();
+        // Titles often have no extension, so PDF is the last resort.
+        const extension =
+          cloudFile?.extension ||
+          getExtension(cloudFile?.fileName) ||
+          declaredExtension ||
+          getExtension(fileName) ||
+          cloudFile?.mimeExtension ||
+          EXTENSION_BY_MIME[mimeType] ||
+          'pdf';
+        const baseName = cloudFile?.fileName || fileName || 'document';
+
+        await instance.UI.loadDocument(cloudFile ? cloudFile.blob : sourceToLoad, {
+          extension,
+          filename: getExtension(baseName) === extension ? baseName : `${baseName}.${extension}`
+        });
       } catch (error) {
         if (cancelled) return;
         if (loadTimeoutId) {
@@ -419,6 +473,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
 
     return () => {
       cancelled = true;
+      abortController.abort();
       if (loadTimeoutId) window.clearTimeout(loadTimeoutId);
       const instance = viewerInstanceRef.current;
       viewerInstanceRef.current = null;
@@ -429,9 +484,11 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
           console.info('[DocumentReader] Apryse cleanup warning:', error?.message || error);
         }
       }
-      storageBlob = null;
+      host.remove();
     };
-  }, [doc, docKey, filePath, fileName, provider, cloudSource, contentUrl, validUrl, reloadKey]);
+    // Depend on the file's identity, not the document object: updating metadata
+    // such as a thumbnail must not restart the viewer.
+  }, [docKey, filePath, fileName, provider, cloudSource, contentUrl, validUrl, reloadKey]);
 
   const handleDownload = () => {
     const targetDoc = normalizedDoc || doc;

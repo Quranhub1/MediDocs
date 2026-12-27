@@ -937,6 +937,16 @@ const mimeTypeFromFilename = (filename) => {
   return types[ext] || 'application/octet-stream';
 };
 
+// HTTP headers only allow ASCII, so titles with dashes, curly quotes or emoji
+// need an ASCII fallback plus an encoded UTF-8 name.
+const buildContentDisposition = (type, filename) => {
+  const clean = Buffer.from(String(filename)).toString('utf8');
+  const ascii = clean.replace(/[^\x20-\x7E]|["\\]/g, '_');
+  const encoded = encodeURIComponent(clean)
+    .replace(/['()*]/g, (char) => '%' + char.charCodeAt(0).toString(16).toUpperCase());
+  return type + '; filename="' + ascii + '"; filename*=UTF-8\'\'' + encoded;
+};
+
 const getSetCookieHeader = (response) => {
   try {
     if (typeof response.headers.getSetCookie === 'function') {
@@ -1141,11 +1151,7 @@ const streamWebResponseToExpress = async (response, res, options = {}) => {
   const upstreamFilename = getFilenameFromDisposition(upstreamDisposition);
   const finalFilename = getSafeFilename(filename || upstreamFilename || 'document', 'document');
 
-  res.setHeader(
-    'Content-Disposition',
-    (download ? 'attachment' : 'inline') +
-      '; filename="' + finalFilename.replace(/"/g, '\\"') + '"'
-  );
+  res.setHeader('Content-Disposition', buildContentDisposition(download ? 'attachment' : 'inline', finalFilename));
   res.setHeader('Cache-Control', 'private, no-store');
 
   if (!response.body) return res.end();
@@ -1213,11 +1219,7 @@ const streamMegaDocument = async (sourceUrl, res, options = {}) => {
   res.setHeader('Accept-Ranges', 'bytes');
   if (contentLength) res.setHeader('Content-Length', String(contentLength));
   if (contentRange) res.setHeader('Content-Range', contentRange);
-  res.setHeader(
-    'Content-Disposition',
-    (download ? 'attachment' : 'inline') +
-      '; filename="' + finalFilename.replace(/"/g, '\\"') + '"'
-  );
+  res.setHeader('Content-Disposition', buildContentDisposition(download ? 'attachment' : 'inline', finalFilename));
   res.setHeader('Cache-Control', 'private, no-store');
 
   stream.pipe(res);
@@ -1386,8 +1388,8 @@ app.get('/api/document/content', async (req, res) => {
         resolved.fileName || filenameHint,
         filenameHint
       );
-      const extension = String(resolved.extension || '').replace(/^\\./, '').toLowerCase();
-      const filenameWithExtension = extension && !/\\.[a-z0-9]{2,8}$/i.test(icedriveFilename)
+      const extension = String(resolved.extension || '').replace(/^\./, '').toLowerCase();
+      const filenameWithExtension = extension && !/\.[a-z0-9]{2,8}$/i.test(icedriveFilename)
         ? icedriveFilename + '.' + extension
         : icedriveFilename;
       return await streamWebResponseToExpress(response, res, {
@@ -1408,8 +1410,14 @@ app.get('/api/document/content', async (req, res) => {
     if (provider === 'google-drive') {
       const response = await fetchGoogleDriveDocument(sourceUrl, rangeHeader);
       const upstreamFilename = getFilenameFromDisposition(response.headers.get('content-disposition'));
+      // Keep the readable title, but carry over the real file type from Drive.
+      const upstreamExtension = path.extname(upstreamFilename);
+      let driveFilename = filenameHint !== 'document' ? filenameHint : upstreamFilename;
+      if (upstreamExtension && !driveFilename.toLowerCase().endsWith(upstreamExtension.toLowerCase())) {
+        driveFilename += upstreamExtension;
+      }
       return await streamWebResponseToExpress(response, res, {
-        filename: filenameHint !== 'document' ? filenameHint : upstreamFilename,
+        filename: driveFilename,
         download,
         fallbackMime: mimeTypeFromFilename(filenameHint)
       });
