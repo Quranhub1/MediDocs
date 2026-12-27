@@ -396,6 +396,25 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (activeTab === 'storage' && isAdmin) void loadStorageRegistry();
   }, [activeTab, isAdmin, currentUser]);
 
+  const handleVerifyStorageAccount = async (accountId) => {
+    if (!currentUser) return;
+    setStorageMessage('Verifying storage credentials…');
+    try {
+      const token = await currentUser.getIdToken();
+      const response = await fetch('/api/admin/storage/accounts/' + encodeURIComponent(accountId) + '/verify', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token }
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) throw new Error(result.error || 'Storage verification failed.');
+      setStorageMessage('Storage account verified and activated.');
+      await loadStorageRegistry();
+    } catch (error) {
+      setStorageMessage(error?.message || 'Storage verification failed.');
+      await loadStorageRegistry();
+    }
+  };
+
   const handleRegisterStorageAccount = async (event) => {
     event.preventDefault();
     if (!currentUser) return;
@@ -2277,7 +2296,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
                             <td className="p-3">{bucket.bucket_name}</td>
                             <td className="p-3">{gb(bucket.capacity_bytes)}</td>
                             <td className="p-3">{gb(bucket.used_bytes)} <span className="text-gray-400">+ {gb(bucket.reserved_bytes)} reserved</span></td>
-                            <td className="p-3">{Number(bucket.enabled) ? account?.status || 'enabled' : 'disabled'}</td>
+                            <td className="p-3">
+                              {Number(bucket.enabled) ? account?.status || 'enabled' : 'disabled'}
+                              {account && account.status !== 'active' && <button type="button" onClick={() => handleVerifyStorageAccount(account.id)} className="ml-2 text-blue-700 underline">Verify</button>}
+                            </td>
                           </tr>;
                         })}
                       </tbody>
