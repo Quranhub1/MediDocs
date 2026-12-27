@@ -85,18 +85,21 @@ async function sendBatch(operations) {
 }
 
 async function loadCheckpoint() {
-  const result = await gateway('/v1/migration/state', { action: 'get', key: MIGRATION_KEY });
-  return result.state || null;
+  const result = await gateway('/v1/documents/get', { path: 'medidocs_migration_state/' + MIGRATION_KEY });
+  return result.document?.data || null;
 }
 
 async function saveCheckpoint(state) {
-  await gateway('/v1/migration/state', {
-    action: 'put',
-    key: MIGRATION_KEY,
-    sourceName: 'firestore',
-    cursor: JSON.stringify(state),
-    rowsCopied: state.documentsWritten,
-    completed: state.completed === true
+  await gateway('/v1/documents/write', {
+    path: 'medidocs_migration_state/' + MIGRATION_KEY,
+    data: {
+      sourceName: 'firestore',
+      cursor: JSON.stringify(state),
+      rowsCopied: state.documentsWritten,
+      completed: state.completed === true,
+      updatedAt: new Date().toISOString()
+    },
+    merge: false
   });
 }
 
