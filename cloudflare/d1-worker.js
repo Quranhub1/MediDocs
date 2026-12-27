@@ -52,6 +52,15 @@ async function handle(request, env) {
   if (request.method !== "POST") return json({ success: false, error: "Method not allowed" }, 405);
   if (!env.MEDIDOCS_DB) return json({ success: false, error: "D1 binding is missing" }, 503);
 
+  try {
+    if (request.method === "POST" && url.pathname === "/v1/health") {
+      const probe = await env.MEDIDOCS_DB.prepare("SELECT 1 AS ok").first();
+      return json({ success: true, database: probe?.ok === 1 });
+    }
+  } catch {
+    return json({ success: false, error: "D1 health check failed" }, 503);
+  }
+
   let body;
   try { body = await request.json(); } catch { return json({ success: false, error: "Invalid JSON body" }, 400); }
 
