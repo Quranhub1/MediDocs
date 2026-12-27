@@ -2284,15 +2284,21 @@ app.post('/api/activity/session', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Invalid session activity payload' });
     }
     const ref = activitySessionRef(user.uid, sessionId);
-    const profileSnap = await adminDb.collection('users').doc(user.uid).get();
-    const profile = profileSnap.exists ? profileSnap.data() || {} : {};
-    const identity = {
-      uid: user.uid,
-      email: String(user.email || profile.email || '').slice(0, 254),
-      name: String(profile.name || user.name || user.email || 'Unknown user').slice(0, 120)
-    };
     const now = new Date();
     if (action === 'start') {
+      // Profile data is needed only once when a session starts. Reading it on
+      // every heartbeat multiplied Firestore reads for every active user.
+      const profileSnap = await adminDb.collection('users').doc(user.uid).get();
+      const profile = profileSnap.exists ? profileSnap.data() || {} : {};
+      const identity = {
+        uid: user.uid,
+        email: String(user.email || profile.email || '').slice(0, 254),
+        name: String(profile.name || user.name || user.email || 'Unknown user').slice(0, 120),
+        subscription: profile.subscriptionPlan || profile.subscription || 'free',
+        subscriptionStatus: profile.subscriptionStatus || (profile.subscriptionApproved ? 'active' : 'inactive'),
+        subscriptionApproved: profile.subscriptionApproved === true,
+        subscriptionExpiry: profile.subscriptionExpiry || null
+      };
       await ref.set({
         ...identity,
         sessionId,
@@ -2338,11 +2344,10 @@ app.post('/api/activity/document-progress', async (req, res) => {
     const title = String(req.body?.title || 'Untitled document').slice(0, 240);
     const seconds = Math.max(0, Math.min(90, Math.floor(Number(req.body?.seconds) || 0)));
     if (!sessionId || !documentId || !seconds) return res.status(400).json({ success: false, error: 'Invalid document activity payload' });
+    // The session document is already namespaced by the authenticated UID.
+    // Avoid a read on every progress heartbeat; a failed analytics write must
+    // never interfere with document delivery.
     const sessionRef = activitySessionRef(user.uid, sessionId);
-    const sessionSnap = await sessionRef.get();
-    if (!sessionSnap.exists || sessionSnap.data()?.endedAt) {
-      return res.status(409).json({ success: false, error: 'Activity session is not active' });
-    }
     const safeDocId = crypto.createHash('sha256').update(documentId).digest('hex');
     await sessionRef.collection('documents').doc(safeDocId).set({
       documentId,
@@ -2351,8 +2356,8 @@ app.post('/api/activity/document-progress', async (req, res) => {
       seconds: global.FirestoreFieldValue.increment(seconds),
       lastReadAt: global.FirestoreFieldValue.serverTimestamp()
     }, { merge: true });
-    // Ensure the next report includes the newest document-reading totals.
-    dailyReportCache.data = null;
+    // The report is intentionally cached; do not invalidate it for every
+    // reading heartbeat, which would trigger expensive aggregate queries.
     return res.json({ success: true });
   } catch (error) {
     console.error('[ACTIVITY] Document tracking failed:', error);
@@ -2441,24 +2446,25 @@ app.get('/api/daily-report-data', async (req, res) => {
         .where('startedAt', '>=', activityStart)
         .where('startedAt', '<=', now)
         .orderBy('startedAt', 'desc')
-        .limit(500)
+        .limit(100)
         .get(),
       adminDb.collectionGroup('documents')
         .where('lastReadAt', '>=', activityStart)
         .where('lastReadAt', '<=', now)
-        .limit(1500)
+        .limit(500)
         .get()
     ]);
     const sessions = sessionSnapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-    const activityUids = [...new Set(sessions.map((session) => session.uid).filter(Boolean))];
-    const activityProfiles = new Map();
-    if (activityUids.length) {
-      const profileRefs = activityUids.map((uid) => adminDb.collection('users').doc(uid));
-      const profileSnapshots = await adminDb.getAll(...profileRefs);
-      profileSnapshots.forEach((snapshot) => {
-        if (snapshot.exists) activityProfiles.set(snapshot.id, snapshot.data() || {});
-      });
-    }
+    // Identity and subscription fields are snapshotted at session start. Reuse
+    // them here instead of issuing up to 500 additional user-profile reads.
+    const activityProfiles = new Map(sessions.map((session) => [session.uid, {
+      name: session.name || 'Unknown user',
+      email: session.email || '',
+      subscription: session.subscription || 'free',
+      subscriptionStatus: session.subscriptionStatus || 'inactive',
+      subscriptionApproved: session.subscriptionApproved === true,
+      subscriptionExpiry: session.subscriptionExpiry || null
+    }]));
     const documentsBySession = new Map();
     documentActivitySnapshot.docs.forEach((item) => {
       const sessionId = item.ref.parent.parent?.id;
