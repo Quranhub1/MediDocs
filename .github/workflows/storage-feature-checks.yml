@@ -24,7 +24,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm install --no-audit --no-fund
       - run: node --check server.js
       - run: node --check workers/medidocs-storage-gateway/worker.js
       - run: npm run build
