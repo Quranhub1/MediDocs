@@ -12,6 +12,7 @@
 - [x] Move new administrator audit-log writes and reads to D1 (historical audit records remain in Firestore until the bulk copy).
 - [x] Move user profile reads, registration writes, and last-login updates to authenticated D1 API endpoints.
 - [x] Move administrator status/profile restoration and ban/subscription profile patches to D1-backed endpoints.
+- [x] Move administrator user listing, expiring-subscription queries, expiry updates, and expired-account locking to D1-backed endpoints (bounded to 1,000 users / 500 expiry updates per request).
 - [ ] Move server-side transactions, reports, course seeding, and payment workflows.
 - [ ] Verify record counts, representative records, permissions, and critical user flows.
 - [ ] Switch production reads/writes to D1 and monitor.
