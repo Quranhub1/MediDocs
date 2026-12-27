@@ -589,11 +589,14 @@ const [statsLoading, setStatsLoading] = useState(true);
     // Use Icedrive's own public-share preview page when the source is a share
     // link. This remains usable even when its private file-URL API is refusing
     // direct-file URL generation.
-    if (
-      sourceHost === 'icedrive.net' &&
-      /^https:\\/\\/icedrive\\.net\\/s\\/[A-Za-z0-9_-]+(?:[?#].*)?$/i.test(sourceUrl || '')
-    ) {
-      const previewTab = window.open(sourceUrl, '_blank', 'noopener,noreferrer');
+    let isIcedriveShare = false;
+    try {
+      isIcedriveShare = sourceHost === 'icedrive.net' &&
+        /^\/s\/[A-Za-z0-9_-]+$/.test(new URL(sourceUrl).pathname);
+    } catch {}
+    if (isIcedriveShare) {
+      const previewTab = window.open(sourceUrl, '_blank');
+      if (previewTab) previewTab.opener = null;
       if (!previewTab) {
         addToast('Allow pop-ups to open the Icedrive document preview.', 'warning');
         return;
