@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS medidocs_storage_accounts (
   label TEXT NOT NULL,
   credential_ciphertext TEXT,
   credential_iv TEXT,
+  credential_fingerprint TEXT,
   credential_key_version INTEGER NOT NULL DEFAULT 1,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','invalid')),
   priority INTEGER NOT NULL DEFAULT 100,
@@ -13,6 +14,8 @@ CREATE TABLE IF NOT EXISTS medidocs_storage_accounts (
   updated_at TEXT NOT NULL,
   last_verified_at TEXT
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_storage_accounts_credential_fingerprint
+  ON medidocs_storage_accounts(credential_fingerprint) WHERE credential_fingerprint IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_storage_accounts_provider_status
   ON medidocs_storage_accounts(provider,status,priority);
 
