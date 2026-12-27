@@ -2327,7 +2327,7 @@ app.post('/api/activity/session', async (req, res) => {
       }
       await ref.set(patch, { merge: true });
     }
-    dailyReportCache.data = null;
+    if (action === 'start' || action === 'end') dailyReportCache.data = null;
     return res.json({ success: true });
   } catch (error) {
     console.error('[ACTIVITY] Session tracking failed:', error);
@@ -2360,8 +2360,10 @@ app.post('/api/activity/document-progress', async (req, res) => {
     // reading heartbeat, which would trigger expensive aggregate queries.
     return res.json({ success: true });
   } catch (error) {
-    console.error('[ACTIVITY] Document tracking failed:', error);
-    return res.status(500).json({ success: false, error: 'Unable to record document activity' });
+    // Reading analytics are best-effort. Report the tracking failure without
+    // turning a successful document open into a client-visible failure.
+    console.warn('[ACTIVITY] Document progress write skipped:', error?.code || error?.message || error);
+    return res.status(202).json({ success: true, tracked: false });
   }
 });
 
