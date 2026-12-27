@@ -48,7 +48,7 @@ async function signAndFetch(request, env, key, bytes) {
   const date=amz.slice(0,8), payload=await hash(bytes||new ArrayBuffer(0));
   const canonicalHeaders="host:"+endpoint.host+"\n"+"x-amz-content-sha256:"+payload+"\n"+"x-amz-date:"+amz+"\n";
   const signed="host;x-amz-content-sha256;x-amz-date";
-  const canonical=[method,path,queryString,canonicalHeaders,signed,payload].join("\n");
+  const canonical=[method,path,"",canonicalHeaders,signed,payload].join("\n");
   const scope=date+"/"+region+"/s3/aws4_request";
   const toSign=["AWS4-HMAC-SHA256",amz,scope,await hash(enc.encode(canonical))].join("\n");
   const kd=await hmac(await importHmac(enc.encode("AWS4"+env.B2_APPLICATION_KEY)),date);
