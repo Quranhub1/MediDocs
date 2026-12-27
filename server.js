@@ -1588,7 +1588,49 @@ app.get('/api/document/content', async (req, res) => {
   }
 });
 
+const sendBackblazeDocument = async (storageKey, filename, download, rangeHeader, res) => {
+  const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\\/$/, '');
+  const gatewaySecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET || '';
+  if (!gatewayUrl || !gatewaySecret) throw new Error('Backblaze storage gateway is not configured on the MediDocs backend.');
+  const target = new URL(gatewayUrl + '/v1/object');
+  target.searchParams.set('key', storageKey);
+  const response = await fetch(target, {
+    method: 'GET',
+    headers: {
+      Authorization: 'Bearer ' + gatewaySecret,
+      Accept: '*/*',
+      ...(rangeHeader ? { Range: rangeHeader } : {})
+    },
+    signal: AbortSignal.timeout(60000)
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error('Backblaze storage returned HTTP ' + response.status + (detail ? ': ' + detail.slice(0, 200) : ''));
+  }
+  return streamWebResponseToExpress(response, res, {
+    filename,
+    download,
+    fallbackMime: mimeTypeFromFilename(filename)
+  });
+};
+
 const sendDocument = async (documentData, req, res) => {
+    const filenameHint = getSafeFilename(
+      documentData.storageFileName || documentData.fileName || documentData.filename || documentData.name || documentData.title || '',
+      'document'
+    );
+    const download = String(req.query.download || '') === '1';
+    const rangeHeader = String(req.headers.range || '');
+
+    if (String(documentData.storageProvider || '').toLowerCase() === 'backblaze-b2') {
+      const storageKey = String(documentData.storageKey || '').trim();
+      if (!storageKey || !storageKey.startsWith('documents/') || storageKey.includes('..') || storageKey.includes('\\')) {
+        return res.status(400).json({ success: false, error: 'This document has an invalid Backblaze storage reference.' });
+      }
+      res.setHeader('Cache-Control', 'private, no-store');
+      return sendBackblazeDocument(storageKey, filenameHint, download, rangeHeader, res);
+    }
+
     const sourceCandidates = [
       documentData.fileUrl, documentData.fileURL, documentData.file_url,
       documentData.downloadUrl, documentData.downloadURL, documentData.download_url,
@@ -1619,14 +1661,7 @@ const sendDocument = async (documentData, req, res) => {
       return res.status(400).json({ success: false, error: 'This document does not have a supported secure cloud-file link.' });
     }
 
-    const filenameHint = getSafeFilename(
-      documentData.fileName || documentData.filename || documentData.name || documentData.title || '',
-      'document'
-    );
-    const download = String(req.query.download || '') === '1';
-
     res.setHeader('Cache-Control', 'private, no-store');
-    const rangeHeader = String(req.headers.range || '');
 
     if (provider === 'icedrive') {
       const resolved = await fetchIcedrivePreview(sourceUrl);
@@ -1744,6 +1779,73 @@ const sendDocument = async (documentData, req, res) => {
 
 // Temporary public link for Microsoft's Office viewer, which cannot send the
 // student's sign-in token. It is only issued after the access checks above.
+// Admin-only B2 upload. The existing provider URL is retained for rollback.
+app.put('/api/admin/documents/storage',
+  express.raw({ type: 'application/octet-stream', limit: '25mb' }),
+  async (req, res) => {
+    try {
+      const actor = await authenticateAdminRequest(req, res);
+      if (!actor) return;
+      if (!adminDb) return res.status(503).json({ success: false, error: 'Document database is not configured.' });
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        return res.status(400).json({ success: false, error: 'Send a non-empty application/octet-stream file.' });
+      }
+      const documentPath = String(req.query.documentPath || '').trim().replace(/^\\/+/, '');
+      const parts = documentPath.split('/');
+      const validPath = parts.length === 8 &&
+        parts[0] === 'RESOURCES_STUDYPEDIA' &&
+        parts[2] === 'semesters' &&
+        parts[4] === 'courseunits' &&
+        parts[6] === 'documents' &&
+        parts.every((part) => part && part !== '.' && part !== '..');
+      if (!validPath) return res.status(400).json({ success: false, error: 'A valid MediDocs document reference is required.' });
+
+      const documentRef = adminDb.doc(documentPath);
+      const documentSnapshot = await documentRef.get();
+      const existing = documentSnapshot.exists ? documentSnapshot.data() || {} : null;
+      if (!existing || String(existing.status || '').toLowerCase() === 'deleted') {
+        return res.status(404).json({ success: false, error: 'The target document does not exist or is deleted.' });
+      }
+
+      const filename = getSafeFilename(req.query.fileName || existing.fileName || existing.filename || existing.title || 'document', 'document');
+      const contentType = String(req.headers['content-type'] || 'application/octet-stream').slice(0, 160);
+      const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\\/$/, '');
+      const gatewaySecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET || '';
+      if (!gatewayUrl || !gatewaySecret) return res.status(503).json({ success: false, error: 'Backblaze storage gateway is not configured.' });
+
+      const pathHash = crypto.createHash('sha256').update(documentPath).digest('hex');
+      const storageKey = 'documents/' + pathHash + '/' + crypto.randomUUID() + '-' + filename;
+      const target = new URL(gatewayUrl + '/v1/object');
+      target.searchParams.set('key', storageKey);
+      const uploaded = await fetch(target, {
+        method: 'PUT',
+        headers: { Authorization: 'Bearer ' + gatewaySecret, 'Content-Type': contentType },
+        body: req.body,
+        signal: AbortSignal.timeout(60000)
+      });
+      const uploadResult = await uploaded.json().catch(() => ({}));
+      if (!uploaded.ok || !uploadResult.success) {
+        return res.status(502).json({ success: false, error: uploadResult.error || 'Backblaze upload failed.' });
+      }
+
+      const metadata = {
+        storageProvider: 'backblaze-b2',
+        storageKey,
+        storageFileName: filename,
+        storageContentType: contentType,
+        storageSize: req.body.length,
+        storageETag: String(uploadResult.etag || ''),
+        storageUploadedAt: new Date().toISOString()
+      };
+      await documentRef.update(metadata);
+      return res.status(201).json({ success: true, documentPath, ...metadata });
+    } catch (error) {
+      console.error('[B2_UPLOAD] Admin document upload failed:', error?.message || error);
+      return res.status(502).json({ success: false, error: 'Unable to upload this document to Backblaze.' });
+    }
+  }
+);
+
 app.get('/api/document/shared/:token/:name', async (req, res) => {
   const documentPath = readShareToken(req.params.token);
   if (!adminDb || !documentPath) {
