@@ -1827,7 +1827,7 @@ app.put('/api/admin/documents/storage',
       });
       const uploadResult = await uploaded.json().catch(() => ({}));
       if (!uploaded.ok || !uploadResult.success || !['r2', 'backblaze-b2'].includes(String(uploadResult.provider || ''))) {
-        return res.status(uploaded.status === 507 ? 507 : 502,).json({ success: false, error: uploadResult.error || 'MediDocs storage upload failed.', details: uploadResult.details || undefined });
+        return res.status(uploaded.status === 507 ? 507 : 502).json({ success: false, error: uploadResult.error || 'MediDocs storage upload failed.', details: uploadResult.details || undefined });
       }
 
       const metadata = {
