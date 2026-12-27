@@ -176,7 +176,8 @@ const writeAdminAuditLog = async (actor, action, targetType, targetId, req, meta
     ).map(([key, value]) => [key, typeof value === 'string' ? value.slice(0, 240) : value])
   );
   const createdAt = new Date().toISOString();
-  await d1Client.writeDocument('adminAuditLogs/' + crypto.randomUUID(), {
+  const sortableId = String(9999999999999 - Date.now()).padStart(13, '0') + '_' + crypto.randomUUID();
+  await d1Client.writeDocument('adminAuditLogs/' + sortableId, {
     actorUid: actor.uid,
     actorEmail: String(actor.email || '').trim().toLowerCase(),
     action: String(action || '').slice(0, 80),
