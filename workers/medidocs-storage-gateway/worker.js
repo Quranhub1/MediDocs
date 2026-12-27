@@ -17,7 +17,7 @@ async function signAndFetch(request, env, key, bytes) {
   const path="/"+awsEncode(env.B2_BUCKET_NAME)+"/"+key.split("/").map(awsEncode).join("/");
   const target=new URL(endpoint.origin+path);
   const now=new Date();
-  const amz=now.toISOString().replace(/[:-]\.\d{3}/g,"").replace(/\.\d{3}/,"");
+  const amz=now.toISOString().replace(/[:-]/g,"").replace(/\.\d{3}Z$/,"Z");
   const date=amz.slice(0,8), payload=await hash(bytes||new ArrayBuffer(0));
   const canonicalHeaders="host:"+endpoint.host+"\n"+"x-amz-content-sha256:"+payload+"\n"+"x-amz-date:"+amz+"\n";
   const signed="host;x-amz-content-sha256;x-amz-date";
