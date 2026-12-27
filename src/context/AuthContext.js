@@ -419,7 +419,8 @@ export const AuthProvider = ({ children }) => {
 
   return (
     <AuthContext.Provider value={value}>
-      {!loading && children}
+      {/* Same spinner as public/index.html, so sign-in never shows a blank screen. */}
+      {loading ? <div className="md-boot" role="status" aria-label="Loading MediDocs" /> : children}
     </AuthContext.Provider>
   );
 };
