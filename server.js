@@ -1652,9 +1652,10 @@ const sendStoredDocument = async (storageProvider, storageKey, filename, downloa
   const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\\/$/, '');
   const gatewaySecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET || '';
   if (!gatewayUrl || !gatewaySecret) throw new Error('MediDocs storage gateway is not configured.');
-  const target = new URL(gatewayUrl + '/v1/object');
+  const dynamicStorage = storageProvider === 'multi-account';
+  const target = new URL(gatewayUrl + (dynamicStorage ? '/v2/object' : '/v1/object'));
   target.searchParams.set('key', storageKey);
-  target.searchParams.set('provider', storageProvider);
+  if (!dynamicStorage) target.searchParams.set('provider', storageProvider);
   const response = await fetch(target, {
     method: 'GET',
     headers: {
@@ -1684,7 +1685,7 @@ const sendDocument = async (documentData, req, res) => {
     const rangeHeader = String(req.headers.range || '');
 
     const storageProvider = String(documentData.storageProvider || '').toLowerCase();
-    if (storageProvider === 'r2' || storageProvider === 'backblaze-b2') {
+    if (storageProvider === 'r2' || storageProvider === 'backblaze-b2' || storageProvider === 'multi-account') {
       const storageKey = String(documentData.storageKey || '').trim();
       if (!storageKey || !storageKey.startsWith('documents/') || storageKey.includes('..') || storageKey.includes('\\')) {
         return res.status(400).json({ success: false, error: 'This document has an invalid storage reference.' });
