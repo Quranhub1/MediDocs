@@ -2366,15 +2366,17 @@ app.get('/api/daily-report-data', async (req, res) => {
       const sessionDocs = documentsBySession.get(session.id) || [];
       const started = session.startedAt?.toDate?.() || null;
       const ended = session.endedAt?.toDate?.() || null;
+      const lastSeen = session.lastSeenAt?.toDate?.() || null;
+      const isRecentlyActive = lastSeen && (now.getTime() - lastSeen.getTime()) <= 90 * 1000;
       const profile = activityProfiles.get(session.uid) || {};
       const expiry = profile.subscriptionExpiry?.toDate?.() || (profile.subscriptionExpiry ? new Date(profile.subscriptionExpiry) : null);
       return {
         name: session.name || profile.name || 'Unknown user',
         email: session.email || profile.email || '',
         loginTime: started?.toISOString?.() || null,
-        logoutTime: (ended || session.lastSeenAt?.toDate?.() || null)?.toISOString?.() || null,
+        logoutTime: (ended || lastSeen || null)?.toISOString?.() || null,
         activeSeconds: Number(session.activeSeconds) || 0,
-        status: ended ? 'ended' : (session.status === 'active' ? 'inactive / tab closed or idle' : (session.status || 'unknown')),
+        status: ended ? 'ended' : (isRecentlyActive ? 'active' : 'inactive / tab closed or idle'),
         subscription: profile.subscriptionPlan || profile.subscription || 'free',
         subscriptionStatus: profile.subscriptionStatus || (profile.subscriptionApproved ? 'active' : 'inactive'),
         subscriptionApproved: profile.subscriptionApproved === true,
