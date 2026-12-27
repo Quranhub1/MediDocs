@@ -65,6 +65,33 @@ async function handle(request, env) {
   try { body = await request.json(); } catch { return json({ success: false, error: "Invalid JSON body" }, 400); }
 
   try {
+    if (url.pathname === "/v1/migration/state") {
+      const key = String(body.key || "");
+      if (!/^[A-Za-z0-9._:-]{1,120}$/.test(key)) {
+        return json({ success: false, error: "Invalid migration key" }, 400);
+      }
+      if (body.action === "get") {
+        const row = await env.MEDIDOCS_DB.prepare(
+          "SELECT source_name, cursor, rows_copied, completed, last_error, updated_at_ms FROM medidocs_migration_state WHERE migration_key = ?1 LIMIT 1"
+        ).bind(key).first();
+        return json({ success: true, state: row || null });
+      }
+      if (body.action === "put") {
+        if (typeof body.cursor !== "string" || body.cursor.length > 900000) {
+          return json({ success: false, error: "Invalid or oversized migration checkpoint" }, 400);
+        }
+        const rowsCopied = Math.max(0, Math.floor(Number(body.rowsCopied) || 0));
+        const completed = body.completed === true ? 1 : 0;
+        await env.MEDIDOCS_DB.prepare(
+          "INSERT INTO medidocs_migration_state (migration_key, source_name, cursor, rows_copied, completed, last_error, updated_at_ms) " +
+          "VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6) " +
+          "ON CONFLICT(migration_key) DO UPDATE SET source_name = excluded.source_name, cursor = excluded.cursor, rows_copied = excluded.rows_copied, completed = excluded.completed, last_error = NULL, updated_at_ms = excluded.updated_at_ms"
+        ).bind(key, String(body.sourceName || "firestore"), body.cursor, rowsCopied, completed, Date.now()).run();
+        return json({ success: true, saved: true, rowsCopied, completed: completed === 1 });
+      }
+      return json({ success: false, error: "Unsupported migration-state action" }, 400);
+    }
+
     if (url.pathname === "/v1/documents/get") {
       const { path } = documentParts(body.path);
       const row = await env.MEDIDOCS_DB.prepare(
