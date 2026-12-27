@@ -2253,7 +2253,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                   <div className="flex items-center justify-between gap-3 mb-4">
                     <div>
                       <h2 className="text-xl font-bold text-gray-800">MediDocs Storage Accounts</h2>
-                      <p className="text-sm text-gray-500">Register additional Backblaze B2 accounts and buckets. Credentials are sent to the server-side encrypted vault and are never displayed again.</p>
+                      <p className="text-sm text-gray-500">Cloudflare R2 is pre-registered. Add additional authorized Backblaze B2 accounts and buckets here. Credentials are encrypted server-side and never displayed again.</p>
                     </div>
                     <button onClick={loadStorageRegistry} disabled={storageRegistryLoading} className="px-3 py-2 border rounded-lg text-sm">
                       {storageRegistryLoading ? 'Refreshing…' : 'Refresh'}
@@ -2262,7 +2262,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
                   <form onSubmit={handleRegisterStorageAccount} className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <select value={storageAccountForm.provider} onChange={(e) => setStorageAccountForm((v) => ({ ...v, provider: e.target.value }))} className="px-3 py-2 border rounded-lg">
                       <option value="backblaze-b2">Backblaze B2</option>
-                      <option value="cloudflare-r2">Cloudflare R2 (bound bucket only)</option>
                     </select>
                     <input required value={storageAccountForm.label} onChange={(e) => setStorageAccountForm((v) => ({ ...v, label: e.target.value }))} placeholder="Account label (e.g. Archive account 2)" className="px-3 py-2 border rounded-lg" />
                     <input required value={storageAccountForm.bucketName} onChange={(e) => setStorageAccountForm((v) => ({ ...v, bucketName: e.target.value }))} placeholder="Bucket name" className="px-3 py-2 border rounded-lg" />
