@@ -73,16 +73,17 @@ async function handle(request, env) {
       return json({ success: true, document: parseRow(row) });
     }
 
-    if (url.pathname === "/v1/documents/list" || url.pathname === "/v1/documents/query") {
+    if (url.pathname === "/v1/documents/list" || url.pathname === "/v1/documents/query" || url.pathname === "/v1/documents/group") {
       const collectionName = String(body.collectionName || "");
-      const parentPath = String(body.parentPath || "").replace(/^\/+|\/+$/g, "");
+      const isCollectionGroup = url.pathname.endsWith("/group");
+      const parentPath = String(body.parentPath || "").replace(/^\\/+|\\/+$/g, "");
       if (!/^[A-Za-z0-9_-]{1,180}$/.test(collectionName) || parentPath.length > 1300) {
         return json({ success: false, error: "Invalid collection selector" }, 400);
       }
       const filters = url.pathname.endsWith("/query") ? (Array.isArray(body.filters) ? body.filters : []) : [];
       if (filters.length > 10) return json({ success: false, error: "Too many filters" }, 400);
-      const clauses = ["collection_name = ?1", "parent_path = ?2"];
-      const params = [collectionName, parentPath];
+      const clauses = isCollectionGroup ? ["collection_name = ?1"] : ["collection_name = ?1", "parent_path = ?2"];
+      const params = isCollectionGroup ? [collectionName] : [collectionName, parentPath];
       for (const filter of filters) {
         if (!filter || typeof filter.field !== "string" || !/^[A-Za-z0-9_.-]{1,120}$/.test(filter.field)) {
           return json({ success: false, error: "Invalid filter" }, 400);
