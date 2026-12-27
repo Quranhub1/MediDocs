@@ -16,6 +16,8 @@
  * Firestore is read-only throughout this process. No file binaries are moved.
  */
 
+const fs = require('node:fs');
+const path = require('node:path');
 const { cert, getApps, initializeApp } = require('firebase-admin/app');
 const { FieldPath, getFirestore } = require('firebase-admin/firestore');
 
@@ -29,6 +31,8 @@ const RESET_CHECKPOINT = process.argv.includes('--reset-checkpoint');
 const limitArg = process.argv.find((arg) => arg.startsWith('--limit='));
 const MAX_DOCUMENTS = limitArg ? Math.max(1, Number(limitArg.split('=')[1]) || 1) : Infinity;
 const MIGRATION_KEY = 'firestore-full-export-v1';
+// Local mirror of the D1 checkpoint. Contains paths/cursors only, never credentials.
+const LOCAL_PROGRESS_FILE = path.resolve(process.cwd(), '.medidocs-firestore-d1-progress.json');
 
 if (!SERVICE_ACCOUNT_JSON) throw new Error('FIREBASE_SERVICE_ACCOUNT is required');
 if (!DRY_RUN && (!API_URL || !API_SECRET)) {
@@ -84,9 +88,44 @@ async function sendBatch(operations) {
   if (operations.length) await gateway('/v1/documents/batch', { operations });
 }
 
+async function loadLocalCheckpoint() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(LOCAL_PROGRESS_FILE, 'utf8'));
+    if (saved.migrationKey !== MIGRATION_KEY || !saved.state) return null;
+    return saved.state;
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw new Error('Could not read local migration progress file: ' + error.message);
+  }
+}
+
+function saveLocalCheckpoint(state) {
+  const temporaryPath = LOCAL_PROGRESS_FILE + '.tmp';
+  const payload = {
+    migrationKey: MIGRATION_KEY,
+    updatedAt: new Date().toISOString(),
+    state
+  };
+  fs.writeFileSync(temporaryPath, JSON.stringify(payload, null, 2), { mode: 0o600 });
+  fs.renameSync(temporaryPath, LOCAL_PROGRESS_FILE);
+}
+
 async function loadCheckpoint() {
   const result = await gateway('/v1/documents/get', { path: 'medidocs_migration_state/' + MIGRATION_KEY });
-  return result.document?.data || null;
+  if (result.document?.data) {
+    const state = result.document.data.cursor ? JSON.parse(result.document.data.cursor) : null;
+    if (state) saveLocalCheckpoint(state);
+    return result.document.data;
+  }
+
+  // D1 is authoritative. Use the local mirror only when D1 has no checkpoint yet.
+  const localState = loadLocalCheckpoint();
+  return localState ? {
+    sourceName: 'firestore',
+    cursor: JSON.stringify(localState),
+    rowsCopied: localState.documentsWritten,
+    completed: localState.completed === true
+  } : null;
 }
 
 async function saveCheckpoint(state) {
@@ -101,6 +140,8 @@ async function saveCheckpoint(state) {
     },
     merge: false
   });
+  // Write the local mirror only after D1 confirms the checkpoint.
+  saveLocalCheckpoint(state);
 }
 
 function collectionFromPath(db, path) {
