@@ -2305,7 +2305,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                   </div>
                 </section>
               </div>
-            )}}
+            )}
           </div>
         </div>
       </div>
