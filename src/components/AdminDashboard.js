@@ -2278,6 +2278,24 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       {storageRegistryLoading ? 'Refreshing…' : 'Refresh'}
                     </button>
                   </div>
+                  {(() => {
+                    const archived = storageRegistry.buckets.reduce((sum, bucket) => sum + Number(bucket.used_bytes || 0), 0);
+                    const capacity = storageRegistry.buckets.reduce((sum, bucket) => sum + Number(bucket.capacity_bytes || 0), 0);
+                    const goal = 100 * 1024 * 1024 * 1024;
+                    const progress = Math.min(100, (archived / goal) * 100);
+                    const gb = (value) => (value / (1024 ** 3)).toFixed(2);
+                    return (
+                      <div className="mb-5 rounded-lg border border-gray-200 p-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+                          <div><span className="block text-gray-500">Archived</span><strong className="text-lg">{gb(archived)} GB</strong></div>
+                          <div><span className="block text-gray-500">Registered capacity</span><strong className="text-lg">{gb(capacity)} GB</strong></div>
+                          <div><span className="block text-gray-500">100 GB archive goal</span><strong className="text-lg">{progress.toFixed(2)}%</strong></div>
+                        </div>
+                        <div className="mt-3 h-2 rounded-full bg-gray-100 overflow-hidden"><div className="h-full bg-emerald-600" style={{ width: progress + '%' }} /></div>
+                        <p className="mt-2 text-xs text-gray-500">Capacity remaining in registered buckets: {gb(Math.max(0, capacity - archived))} GB. The 100 GB goal is an archive target, not a promise of free provider capacity.</p>
+                      </div>
+                    );
+                  })()}
                   <form onSubmit={handleRegisterStorageAccount} className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <select value={storageAccountForm.provider} onChange={(e) => setStorageAccountForm((v) => ({ ...v, provider: e.target.value }))} className="px-3 py-2 border rounded-lg">
                       <option value="backblaze-b2">Backblaze B2</option>
