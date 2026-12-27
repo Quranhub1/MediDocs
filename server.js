@@ -201,7 +201,7 @@ app.post('/api/admin/storage/accounts/:accountId/verify', async (req, res) => {
     const response = await storageGatewayRequest('/v1/admin/accounts/' + accountId + '/verify', { method: 'POST' });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.success) return res.status(response.status || 400).json({ success: false, error: data.error || 'Storage account verification failed.' });
-    await writeAdminAuditLog(actor, 'storage.account.verified', 'storage-account', accountId, req, {});
+    try { await writeAdminAuditLog(actor, 'storage.account.verified', 'storage-account', accountId, req, {}); } catch (auditError) { console.error('[STORAGE_VERIFY] Audit write failed:', auditError?.message || auditError); }
     return res.json(data);
   } catch (error) {
     console.error('[STORAGE_VERIFY] Account verification failed:', error?.message || error);
@@ -231,11 +231,11 @@ app.post('/api/admin/storage/accounts', async (req, res) => {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.success) return res.status(response.status || 502).json({ success: false, error: data.error || 'Account registration failed.' });
-    await writeAdminAuditLog(actor, 'storage.account.registered', 'storage-account', data.account?.id || '', req, {
+    try { await writeAdminAuditLog(actor, 'storage.account.registered', 'storage-account', data.account?.id || '', req, {
       provider: data.account?.provider || '',
       label: data.account?.label || '',
       bucket: data.bucket?.bucketName || ''
-    });
+    }); } catch (auditError) { console.error('[STORAGE_ACCOUNT] Audit write failed:', auditError?.message || auditError); }
     return res.status(201).json(data);
   } catch (error) {
     console.error('[STORAGE_ACCOUNT] Registration failed:', error?.message || error);
