@@ -649,27 +649,55 @@ const fetchIcedrivePreview = async (shareUrl) => {
   const cached = icedrivePreviewCache.get(shareUrl);
   if (cached && Date.now() - cached.cachedAt < ICEDRIVE_PREVIEW_CACHE_MS) return cached.value;
 
-  const shareResponse = await fetch(shareUrl, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (compatible; MediDocs/1.0; document-preview)',
-      'Accept': 'text/html,application/xhtml+xml'
-    },
-    redirect: 'follow'
-  });
+  // Follow redirects manually so cookies set by intermediate Icedrive
+  // responses are not discarded by fetch's automatic redirect handling.
+  // Icedrive's public-share APIs require this anonymous session cookie.
+  const shareHeaders = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+  };
+  let shareCookie = '';
+  let shareRequestUrl = shareUrl;
+  let shareResponse = null;
 
-  if (!shareResponse.ok) {
-    throw new Error(`Icedrive share page returned HTTP ${shareResponse.status}`);
+  for (let redirectCount = 0; redirectCount <= 5; redirectCount += 1) {
+    const requestHeaders = { ...shareHeaders };
+    if (shareCookie) requestHeaders.Cookie = shareCookie;
+    shareResponse = await fetch(shareRequestUrl, {
+      headers: requestHeaders,
+      redirect: 'manual'
+    });
+
+    const responseCookies = getSetCookieHeader(shareResponse);
+    if (responseCookies) {
+      const cookieMap = new Map(
+        shareCookie.split(';').map((item) => item.trim()).filter(Boolean)
+          .map((item) => [item.split('=')[0], item])
+      );
+      responseCookies.split(';').map((item) => item.trim()).filter(Boolean)
+        .forEach((item) => cookieMap.set(item.split('=')[0], item));
+      shareCookie = Array.from(cookieMap.values()).join('; ');
+    }
+
+    if (![301, 302, 303, 307, 308].includes(shareResponse.status)) break;
+    const location = shareResponse.headers.get('location');
+    if (!location || redirectCount === 5) {
+      throw new Error('Icedrive share page returned an incomplete redirect.');
+    }
+    const nextUrl = new URL(location, shareRequestUrl);
+    if (!isAllowedIcedriveShareUrl(nextUrl.toString())) {
+      throw new Error('Icedrive redirected the public share to an unsupported host.');
+    }
+    shareRequestUrl = nextUrl.toString();
+  }
+
+  if (!shareResponse?.ok) {
+    throw new Error(`Icedrive share page returned HTTP ${shareResponse?.status || 'unknown'}`);
   }
 
   const canonicalShareUrl = isAllowedIcedriveShareUrl(shareResponse.url)
     ? shareResponse.url
-    : shareUrl;
-
-  // Icedrive's public-share API is session-aware. The public share page can
-  // establish an anonymous Icedrive session/cookie even though no login is
-  // required. Preserve that cookie for the follow-up API request; otherwise
-  // Icedrive responds with HTTP 403.
-  const shareCookie = getSetCookieHeader(shareResponse);
+    : shareRequestUrl;
   const html = await shareResponse.text();
   const metadata = extractIcedriveShareMetadata(html);
 
@@ -1354,10 +1382,18 @@ app.get('/api/document/content', async (req, res) => {
       });
 
       if (!response.ok) throw new Error('Icedrive file returned HTTP ' + response.status);
+      const icedriveFilename = getSafeFilename(
+        resolved.fileName || filenameHint,
+        filenameHint
+      );
+      const extension = String(resolved.extension || '').replace(/^\\./, '').toLowerCase();
+      const filenameWithExtension = extension && !/\\.[a-z0-9]{2,8}$/i.test(icedriveFilename)
+        ? icedriveFilename + '.' + extension
+        : icedriveFilename;
       return await streamWebResponseToExpress(response, res, {
-        filename: filenameHint,
+        filename: filenameWithExtension,
         download,
-        fallbackMime: mimeTypeFromFilename(filenameHint)
+        fallbackMime: mimeTypeFromFilename(filenameWithExtension)
       });
     }
 
