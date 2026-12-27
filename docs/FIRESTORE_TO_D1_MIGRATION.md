@@ -13,7 +13,8 @@
 - [x] Move user profile reads, registration writes, and last-login updates to authenticated D1 API endpoints.
 - [x] Move administrator status/profile restoration and ban/subscription profile patches to D1-backed endpoints.
 - [x] Move administrator user listing, expiring-subscription queries, expiry updates, and expired-account locking to D1-backed endpoints (bounded to 1,000 users / 500 expiry updates per request).
-- [ ] Move server-side transactions, reports, course seeding, and payment workflows.
+- [ ] Move server-side transactions, reports, course seeding, and payment writes/reviews.
+- [x] Move administrator payment listing to a bounded D1-backed API (maximum 1,000 records); payment submission, approval, decline, and activation remain on Firestore pending an atomic D1 transition design and data parity.
 - [ ] Verify record counts, representative records, permissions, and critical user flows.
 - [ ] Switch production reads/writes to D1 and monitor.
 - [ ] Remove Firestore SDK/Admin SDK and Firebase project database dependencies.
