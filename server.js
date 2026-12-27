@@ -393,6 +393,26 @@ app.get('/api/admin/users', async (req, res) => {
   }
 });
 
+app.get('/api/admin/payments', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const limit = Math.max(1, Math.min(1000, Number(req.query.limit) || 500));
+    const result = await d1Client.listDocuments('payments', '', limit);
+    const payments = (result.documents || [])
+      .map((item) => ({ id: item.id, ...(item.data || {}) }))
+      .sort((a, b) => {
+        const aTime = new Date(a.createdAt || 0).getTime() || 0;
+        const bTime = new Date(b.createdAt || 0).getTime() || 0;
+        return bTime - aTime;
+      });
+    return res.json({ success: true, data: payments, count: payments.length, capped: payments.length === limit });
+  } catch (error) {
+    console.error('[ADMIN_PAYMENTS] D1 list failed:', error?.message || error);
+    return res.status(503).json({ success: false, error: 'Unable to load payments from D1', data: [] });
+  }
+});
+
 app.get('/api/admin/subscriptions/expiring', async (req, res) => {
   try {
     const actor = await authenticateAdminRequest(req, res);
