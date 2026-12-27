@@ -2139,9 +2139,129 @@ app.get('/api/resources/index', async (req, res) => {
 const dailyReportCache = { data: null, cachedAt: 0 };
 const ADMIN_REPORT_CACHE_MS = 10 * 60 * 1000;
 
+const verifyActivityUser = async (req, res) => {
+  if (!adminAuth || !adminDb) {
+    res.status(503).json({ success: false, error: 'Activity tracking is not configured' });
+    return null;
+  }
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (!token) {
+    res.status(401).json({ success: false, error: 'Authentication required' });
+    return null;
+  }
+  try {
+    const decoded = await adminAuth.verifyIdToken(token);
+    if (!decoded.uid || decoded.firebase?.sign_in_provider === 'anonymous') {
+      res.status(401).json({ success: false, error: 'A registered account is required' });
+      return null;
+    }
+    return decoded;
+  } catch {
+    res.status(401).json({ success: false, error: 'Invalid authentication token' });
+    return null;
+  }
+};
+
+const safeActivityId = (value) => String(value || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
+const activitySessionRef = (uid, sessionId) => adminDb.collection('userActivitySessions').doc(`${uid}_${sessionId}`);
+
+app.post('/api/activity/session', async (req, res) => {
+  try {
+    const user = await verifyActivityUser(req, res);
+    if (!user) return;
+    const sessionId = safeActivityId(req.body?.sessionId);
+    const action = String(req.body?.action || '');
+    if (!sessionId || !['start', 'heartbeat', 'end'].includes(action)) {
+      return res.status(400).json({ success: false, error: 'Invalid session activity payload' });
+    }
+    const ref = activitySessionRef(user.uid, sessionId);
+    const profileSnap = await adminDb.collection('users').doc(user.uid).get();
+    const profile = profileSnap.exists ? profileSnap.data() || {} : {};
+    const identity = {
+      uid: user.uid,
+      email: String(user.email || profile.email || '').slice(0, 254),
+      name: String(profile.name || user.name || user.email || 'Unknown user').slice(0, 120)
+    };
+    const now = new Date();
+    if (action === 'start') {
+      await ref.set({
+        ...identity,
+        sessionId,
+        startedAt: global.FirestoreFieldValue.serverTimestamp(),
+        lastSeenAt: global.FirestoreFieldValue.serverTimestamp(),
+        endedAt: null,
+        activeSeconds: 0,
+        status: 'active',
+        userAgent: String(req.headers['user-agent'] || '').slice(0, 240)
+      }, { merge: true });
+    } else {
+      const snap = await ref.get();
+      if (!snap.exists) return res.status(404).json({ success: false, error: 'Session not found' });
+      const previous = snap.data() || {};
+      if (previous.endedAt) return res.json({ success: true, closed: true });
+      const lastSeen = previous.lastSeenAt?.toDate?.() || now;
+      const elapsed = Math.max(0, Math.min(90, Math.floor((now.getTime() - lastSeen.getTime()) / 1000)));
+      const patch = {
+        lastSeenAt: global.FirestoreFieldValue.serverTimestamp(),
+        activeSeconds: global.FirestoreFieldValue.increment(elapsed)
+      };
+      if (action === 'end') {
+        patch.endedAt = global.FirestoreFieldValue.serverTimestamp();
+        patch.status = 'ended';
+      }
+      await ref.set(patch, { merge: true });
+    }
+    dailyReportCache.data = null;
+    return res.json({ success: true });
+  } catch (error) {
+    console.error('[ACTIVITY] Session tracking failed:', error);
+    return res.status(500).json({ success: false, error: 'Unable to record session activity' });
+  }
+});
+
+app.post('/api/activity/document-progress', async (req, res) => {
+  try {
+    const user = await verifyActivityUser(req, res);
+    if (!user) return;
+    const sessionId = safeActivityId(req.body?.sessionId);
+    const documentId = String(req.body?.documentId || '').slice(0, 500);
+    const title = String(req.body?.title || 'Untitled document').slice(0, 240);
+    const seconds = Math.max(0, Math.min(90, Math.floor(Number(req.body?.seconds) || 0)));
+    if (!sessionId || !documentId || !seconds) return res.status(400).json({ success: false, error: 'Invalid document activity payload' });
+    const sessionRef = activitySessionRef(user.uid, sessionId);
+    const sessionSnap = await sessionRef.get();
+    if (!sessionSnap.exists || sessionSnap.data()?.endedAt) {
+      return res.status(409).json({ success: false, error: 'Activity session is not active' });
+    }
+    const safeDocId = crypto.createHash('sha256').update(documentId).digest('hex');
+    await sessionRef.collection('documents').doc(safeDocId).set({
+      documentId,
+      title,
+      courseName: String(req.body?.courseName || '').slice(0, 160),
+      seconds: global.FirestoreFieldValue.increment(seconds),
+      lastReadAt: global.FirestoreFieldValue.serverTimestamp()
+    }, { merge: true });
+    return res.json({ success: true });
+  } catch (error) {
+    console.error('[ACTIVITY] Document tracking failed:', error);
+    return res.status(500).json({ success: false, error: 'Unable to record document activity' });
+  }
+});
+
+const isValidReportSecret = (provided) => {
+  if (!GOOGLE_APPS_SCRIPT_SECRET || typeof provided !== 'string') return false;
+  const expected = Buffer.from(GOOGLE_APPS_SCRIPT_SECRET);
+  const actual = Buffer.from(provided);
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+};
+
 app.get('/api/daily-report-data', async (req, res) => {
   try {
-    if (!(await authenticateAdminRequest(req, res))) return;
+    const reportSecret = req.headers['x-report-secret'] || req.query.reportSecret;
+    if (!isValidReportSecret(reportSecret)) {
+      if (!(await authenticateAdminRequest(req, res))) return;
+    }
     if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available' });
 
     // This report is an administrative dashboard snapshot, not a live feed.
@@ -2204,6 +2324,51 @@ app.get('/api/daily-report-data', async (req, res) => {
       count(usersRef.where('banned', '==', true)),
       recentPaymentsQuery.get()
     ]);
+    const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Kampala' }).format(now);
+    const activityStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const [sessionSnapshot, documentActivitySnapshot] = await Promise.all([
+      adminDb.collection('userActivitySessions')
+        .where('startedAt', '>=', activityStart)
+        .where('startedAt', '<=', now)
+        .orderBy('startedAt', 'desc')
+        .limit(500)
+        .get(),
+      adminDb.collectionGroup('documents')
+        .where('lastReadAt', '>=', activityStart)
+        .where('lastReadAt', '<=', now)
+        .limit(1500)
+        .get()
+    ]);
+    const sessions = sessionSnapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+    const documentsBySession = new Map();
+    documentActivitySnapshot.docs.forEach((item) => {
+      const sessionId = item.ref.parent.parent?.id;
+      if (!sessionId) return;
+      if (!documentsBySession.has(sessionId)) documentsBySession.set(sessionId, []);
+      const data = item.data() || {};
+      documentsBySession.get(sessionId).push({
+        title: data.title || 'Untitled document',
+        courseName: data.courseName || '',
+        seconds: Number(data.seconds) || 0,
+        lastReadAt: data.lastReadAt?.toDate?.()?.toISOString?.() || null
+      });
+    });
+    const userActivity = sessions.map((session) => {
+      const sessionDocs = documentsBySession.get(session.id) || [];
+      const started = session.startedAt?.toDate?.() || null;
+      const ended = session.endedAt?.toDate?.() || null;
+      return {
+        name: session.name || 'Unknown user',
+        email: session.email || '',
+        loginTime: started?.toISOString?.() || null,
+        logoutTime: ended?.toISOString?.() || null,
+        activeSeconds: Number(session.activeSeconds) || 0,
+        status: session.status || 'active',
+        documentsRead: sessionDocs,
+        documentsReadCount: sessionDocs.length,
+        documentReadingSeconds: sessionDocs.reduce((sum, item) => sum + item.seconds, 0)
+      };
+    });
     const recentPayments = recentPaymentsSnapshot.docs.map((item) => item.data() || {});
     const paymentsReceived = recentPayments.length;
     const approvedPayments = recentPayments.filter((payment) =>
@@ -2215,6 +2380,9 @@ app.get('/api/daily-report-data', async (req, res) => {
     const payload = {
       success: true, date, period: 'Last 24 hours', newUsers, totalUsers,
       activeSubscriptions: totalActiveSubscriptions, expiredSubscriptions, bannedAccounts,
+      userActivity,
+      activeUsers: new Set(userActivity.map((item) => item.email || item.name)).size,
+      totalTrackedActiveSeconds: userActivity.reduce((sum, item) => sum + item.activeSeconds, 0),
       paymentsReceived, approvedPayments, declinedPayments,
       application: {
         uptimeSeconds: Math.round(process.uptime()), nodeVersion: process.version,
