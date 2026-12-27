@@ -10,6 +10,8 @@
 - [x] Add an idempotent Firestore export/copy runner with bounded batches and a dry-run mode.\n- [ ] Add persistent checkpoints, then run and verify the full data copy.
 - [ ] Move client reads/writes/listeners to the MediDocs API.
 - [x] Move new administrator audit-log writes and reads to D1 (historical audit records remain in Firestore until the bulk copy).
+- [x] Move user profile reads, registration writes, and last-login updates to authenticated D1 API endpoints.
+- [x] Move administrator status/profile restoration and ban/subscription profile patches to D1-backed endpoints.
 - [ ] Move server-side transactions, reports, course seeding, and payment workflows.
 - [ ] Verify record counts, representative records, permissions, and critical user flows.
 - [ ] Switch production reads/writes to D1 and monitor.
