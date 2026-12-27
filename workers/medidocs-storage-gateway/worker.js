@@ -277,7 +277,8 @@ export default {
       r2BucketConfigured:!!env.MEDIDOCS_R2,
       d1LedgerConfigured:!!env.MEDIDOCS_STORAGE_DB,
       backblazeConfigured:!!(env.B2_BUCKET_NAME&&env.B2_ENDPOINT&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY),
-      serviceAuthenticationConfigured:!!env.MEDIDOCS_STORAGE_SECRET,\n      credentialVaultConfigured:!!env.MEDIDOCS_STORAGE_VAULT_KEY
+      serviceAuthenticationConfigured:!!env.MEDIDOCS_STORAGE_SECRET,
+      credentialVaultConfigured:!!env.MEDIDOCS_STORAGE_VAULT_KEY
     });
     if(url.pathname==="/v1/admin/registry"&&request.method==="GET") {
       const auth=request.headers.get("authorization")||"";
