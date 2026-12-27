@@ -125,7 +125,7 @@ async function decryptCredentials(env, ciphertext, iv) {
 const makeId = () => crypto.randomUUID();
 async function listRegistry(env) {
   const accounts = await env.MEDIDOCS_STORAGE_DB.prepare(
-    "SELECT id,provider,label,status,priority,created_at,last_verified_at FROM medidocs_storage_accounts ORDER BY priority,created_at"
+    "SELECT id,provider,label,account_email,status,priority,created_at,last_verified_at FROM medidocs_storage_accounts ORDER BY priority,created_at"
   ).all();
   const buckets = await env.MEDIDOCS_STORAGE_DB.prepare(
     "SELECT id,account_id,bucket_name,endpoint,region,capacity_bytes,used_bytes,reserved_bytes,enabled,priority FROM medidocs_storage_buckets ORDER BY priority,created_at"
@@ -136,14 +136,15 @@ async function registerAccount(request,env) {
   const body=await request.json();
   const provider=String(body.provider||"").toLowerCase();
   const label=String(body.label||"").trim().slice(0,100);
+  const accountEmail=String(body.accountEmail||"").trim().toLowerCase();
   const bucketName=String(body.bucketName||"").trim();
   const endpoint=String(body.endpoint||"").trim();
   const region=String(body.region||"").trim();
   const capacity=Math.floor(Number(body.capacityBytes));
   if(!["backblaze-b2","cloudflare-r2"].includes(provider)||!label||!bucketName||!Number.isSafeInteger(capacity)||capacity<=0||capacity>MAX_FREE_BUCKET_CAPACITY_BYTES)
     return json({success:false,error:"Provider, label, bucket name and capacityBytes up to the 9.5 GB free-tier safety cap are required."},400);
-  if(provider==="backblaze-b2"&&(!body.keyId||!body.applicationKey||!/^https:\/\/s3\.[a-z0-9-]+\.backblazeb2\.com$/i.test(endpoint)))
-    return json({success:false,error:"Backblaze Key ID, Application Key and valid regional S3 endpoint are required."},400);
+  if(provider==="backblaze-b2"&&(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(accountEmail)||!body.keyId||!body.applicationKey||!/^https:\/\/s3\.[a-z0-9-]+\.backblazeb2\.com$/i.test(endpoint)))
+    return json({success:false,error:"A valid account owner email, Backblaze Key ID, Application Key and regional S3 endpoint are required."},400);
   if(provider==="cloudflare-r2"&&bucketName!=="medidocs-files")
     return json({success:false,error:"This gateway currently supports its bound R2 bucket medidocs-files; additional R2 buckets require separate bindings."},400);
   const id=makeId(), bucketId=makeId(), now=new Date().toISOString();
@@ -153,8 +154,8 @@ async function registerAccount(request,env) {
     encrypted=await encryptCredentials(env,{keyId:String(body.keyId),applicationKey:String(body.applicationKey)});
   }
   await env.MEDIDOCS_STORAGE_DB.batch([
-    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_accounts(id,provider,label,credential_ciphertext,credential_iv,credential_fingerprint,status,priority,created_at,updated_at,last_verified_at) VALUES(?,?,?,?,?,?, 'paused',?,?,?,NULL)")
-      .bind(id,provider,label,encrypted.ciphertext,encrypted.iv,fingerprint,Number(body.priority)||100,now,now),
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_accounts(id,provider,label,account_email,credential_ciphertext,credential_iv,credential_fingerprint,status,priority,created_at,updated_at,last_verified_at) VALUES(?,?,?,?,?,?,?, 'paused',?,?,?,NULL)")
+      .bind(id,provider,label,provider==="backblaze-b2"?accountEmail:null,encrypted.ciphertext,encrypted.iv,fingerprint,Number(body.priority)||100,now,now),
     env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_buckets(id,account_id,bucket_name,endpoint,region,capacity_bytes,used_bytes,reserved_bytes,enabled,priority,created_at,updated_at) VALUES(?,?,?,?,?,?,0,0,1,?,?,?)")
       .bind(bucketId,id,bucketName,endpoint||null,region||null,capacity,Number(body.priority)||100,now,now)
   ]);
