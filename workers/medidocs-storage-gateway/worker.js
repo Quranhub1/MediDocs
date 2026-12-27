@@ -238,7 +238,8 @@ async function dynamicObject(request,env,url) {
         if(!object) throw new Error("R2 did not confirm the upload.");
         result={etag:object.httpEtag||object.etag||""};
       } else {
-        const credentials=bucket.credential_ciphertext ? await decryptCredentials(env,bucket.credential_ciphertext,bucket.credential_iv) : (bucket.id==="b2-primary-bucket" && env.B2_KEY_ID && env.B2_APPLICATION_KEY ? {keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY} : null);\n        if(!credentials) throw new Error("Storage account credentials are unavailable.");
+        const credentials=bucket.credential_ciphertext ? await decryptCredentials(env,bucket.credential_ciphertext,bucket.credential_iv) : (bucket.id==="b2-primary-bucket" && env.B2_KEY_ID && env.B2_APPLICATION_KEY ? {keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY} : null);
+        if(!credentials) throw new Error("Storage account credentials are unavailable.");
         const upstream=await dynamicB2Fetch("PUT",bucket,key,credentials,bytes);
         if(!upstream.ok) throw new Error("B2 upload returned HTTP "+upstream.status);
         result={etag:upstream.headers.get("etag")||""};
@@ -259,7 +260,8 @@ async function dynamicObject(request,env,url) {
     const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT o.*,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv,a.provider AS account_provider FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready'").bind(key).first();
     if(!row) return json({success:false,error:"Object not found in storage ledger."},404);
     if(row.provider==="cloudflare-r2") return getFromR2(request,env,key);
-    const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) : (row.bucket_id==="b2-primary-bucket" && env.B2_KEY_ID && env.B2_APPLICATION_KEY ? {keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY} : null);\n    if(!credentials) return json({success:false,error:"Storage account credentials are unavailable."},503);
+    const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) : (row.bucket_id==="b2-primary-bucket" && env.B2_KEY_ID && env.B2_APPLICATION_KEY ? {keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY} : null);
+    if(!credentials) return json({success:false,error:"Storage account credentials are unavailable."},503);
     const upstream=await dynamicB2Fetch("GET",row, key,credentials,null,request.headers.get("range"));
     if(!upstream.ok) return json({success:false,error:"Backblaze read returned HTTP "+upstream.status},upstream.status===404?404:502);
     const headers=new Headers({"cache-control":row.visibility==="public"?"public, max-age=3600":"private, no-store","content-type":upstream.headers.get("content-type")||row.content_type});
