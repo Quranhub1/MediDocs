@@ -192,6 +192,23 @@ app.get('/api/admin/storage/registry', async (req, res) => {
   }
 });
 
+app.post('/api/admin/storage/accounts/:accountId/verify', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const accountId = String(req.params.accountId || '').trim();
+    if (!/^[a-f0-9-]{36}$/i.test(accountId)) return res.status(400).json({ success: false, error: 'Invalid storage account ID.' });
+    const response = await storageGatewayRequest('/v1/admin/accounts/' + accountId + '/verify', { method: 'POST' });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.success) return res.status(response.status || 400).json({ success: false, error: data.error || 'Storage account verification failed.' });
+    await writeAdminAuditLog(actor, 'storage.account.verified', 'storage-account', accountId, req, {});
+    return res.json(data);
+  } catch (error) {
+    console.error('[STORAGE_VERIFY] Account verification failed:', error?.message || error);
+    return res.status(502).json({ success: false, error: 'Unable to verify this storage account.' });
+  }
+});
+
 app.post('/api/admin/storage/accounts', async (req, res) => {
   try {
     const actor = await authenticateAdminRequest(req, res);
