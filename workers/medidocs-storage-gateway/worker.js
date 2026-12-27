@@ -162,12 +162,13 @@ async function registerAccount(request,env) {
     .bind(makeId(),"account.bucket.registered",id,bucketId,JSON.stringify({provider,label,bucketName}),now).run();
   return json({success:true,account:{id,provider,label,status:"active"},bucket:{id:bucketId,bucketName,capacityBytes:capacity}},201);
 }
-async function selectBucket(env, bytes, requestedBucketId) {
+async function selectBuckets(env, bytes, requestedBucketId) {
   const query=requestedBucketId
     ? "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND b.enabled=1 AND a.status='active' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes"
-    : "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.enabled=1 AND a.status='active' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes ORDER BY b.priority,a.priority,b.used_bytes*1.0/MAX(b.capacity_bytes,1),b.created_at LIMIT 1";
+    : "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.enabled=1 AND a.status='active' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes ORDER BY b.priority,a.priority,b.used_bytes*1.0/MAX(b.capacity_bytes,1),b.created_at";
   const stmt=env.MEDIDOCS_STORAGE_DB.prepare(query);
-  return requestedBucketId ? stmt.bind(requestedBucketId,bytes).first() : stmt.bind(bytes).first();
+  const result=requestedBucketId ? await stmt.bind(requestedBucketId,bytes).all() : await stmt.bind(bytes).all();
+  return result.results || [];
 }
 async function reserveBucket(env,bucket,bytes) {
   return env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=reserved_bytes+?,updated_at=? WHERE id=? AND enabled=1 AND used_bytes+reserved_bytes+?<=capacity_bytes RETURNING id")
@@ -232,33 +233,37 @@ async function dynamicObject(request,env,url) {
     if(length>MAX_BYTES) return json({success:false,error:"Maximum upload size is 25 MiB."},413);
     const bytes=await request.arrayBuffer();
     if(!bytes.byteLength||bytes.byteLength>MAX_BYTES) return json({success:false,error:"Upload must be non-empty and no larger than 25 MiB."},413);
-    const bucket=await selectBucket(env,bytes.byteLength,url.searchParams.get("bucketId"));
-    if(!bucket) return json({success:false,error:"No enabled registered bucket has sufficient free capacity."},507);
-    if(!await reserveBucket(env,bucket,bytes.byteLength)) return json({success:false,error:"Bucket capacity was reserved by another upload. Retry."},409);
-    try {
-      let result;
-      if(bucket.provider==="cloudflare-r2") {
-        const object=await env.MEDIDOCS_R2.put(key,bytes,{httpMetadata:{contentType:request.headers.get("content-type")||"application/octet-stream"}});
-        if(!object) throw new Error("R2 did not confirm the upload.");
-        result={etag:object.httpEtag||object.etag||""};
-      } else {
-        const credentials=bucket.credential_ciphertext ? await decryptCredentials(env,bucket.credential_ciphertext,bucket.credential_iv) : (bucket.id==="b2-primary-bucket" && env.B2_KEY_ID && env.B2_APPLICATION_KEY ? {keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY} : null);
-        if(!credentials) throw new Error("Storage account credentials are unavailable.");
-        const upstream=await dynamicB2Fetch("PUT",bucket,key,credentials,bytes);
-        if(!upstream.ok) throw new Error("B2 upload returned HTTP "+upstream.status);
-        result={etag:upstream.headers.get("etag")||""};
+    const buckets=await selectBuckets(env,bytes.byteLength,url.searchParams.get("bucketId"));
+    if(!buckets.length) return json({success:false,error:"No enabled registered bucket has sufficient free capacity."},507);
+    const attempts=[];
+    for(const bucket of buckets) {
+      if(!await reserveBucket(env,bucket,bytes.byteLength)) { attempts.push(bucket.bucket_name+": capacity was concurrently reserved."); continue; }
+      try {
+        let result;
+        if(bucket.provider==="cloudflare-r2") {
+          const object=await env.MEDIDOCS_R2.put(key,bytes,{httpMetadata:{contentType:request.headers.get("content-type")||"application/octet-stream"}});
+          if(!object) throw new Error("R2 did not confirm the upload.");
+          result={etag:object.httpEtag||object.etag||""};
+        } else {
+          const credentials=bucket.credential_ciphertext ? await decryptCredentials(env,bucket.credential_ciphertext,bucket.credential_iv) : (bucket.id==="b2-primary-bucket" && env.B2_KEY_ID && env.B2_APPLICATION_KEY ? {keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY} : null);
+          if(!credentials) throw new Error("Storage account credentials are unavailable.");
+          const upstream=await dynamicB2Fetch("PUT",bucket,key,credentials,bytes);
+          if(!upstream.ok) throw new Error("B2 upload returned HTTP "+upstream.status);
+          result={etag:upstream.headers.get("etag")||""};
+        }
+        const now=new Date().toISOString(), objectId=makeId();
+        await env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_objects(id,provider,account_id,bucket_id,object_key,size_bytes,content_type,etag,visibility,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'ready',?,?)")
+          .bind(objectId,bucket.provider,bucket.account_id,bucket.id,key,bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",result.etag,url.searchParams.get("visibility")==="public"?"public":"private",now,now).run();
+        await finishBucket(env,bucket,bytes.byteLength,true);
+        await env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) VALUES(?,?,?,?,?,?,?,?)")
+          .bind(makeId(),"object.uploaded",bucket.account_id,bucket.id,objectId,bytes.byteLength,JSON.stringify({key}),now).run();
+        return json({success:true,provider:bucket.provider,accountId:bucket.account_id,bucketId:bucket.id,key,size:bytes.byteLength,etag:result.etag,objectId},201);
+      } catch(error) {
+        await finishBucket(env,bucket,bytes.byteLength,false);
+        attempts.push(bucket.bucket_name+": "+(error?.message||"upload failed"));
       }
-      const now=new Date().toISOString(), objectId=makeId();
-      await finishBucket(env,bucket,bytes.byteLength,true);
-      await env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_objects(id,provider,account_id,bucket_id,object_key,size_bytes,content_type,etag,visibility,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'ready',?,?)")
-        .bind(objectId,bucket.provider,bucket.account_id,bucket.id,key,bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",result.etag,url.searchParams.get("visibility")==="public"?"public":"private",now,now).run();
-      await env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) VALUES(?,?,?,?,?,?,?,?)")
-        .bind(makeId(),"object.uploaded",bucket.account_id,bucket.id,objectId,bytes.byteLength,JSON.stringify({key}),now).run();
-      return json({success:true,provider:bucket.provider,accountId:bucket.account_id,bucketId:bucket.id,key,size:bytes.byteLength,etag:result.etag,objectId},201);
-    } catch(error) {
-      await finishBucket(env,bucket,bytes.byteLength,false);
-      return json({success:false,error:error?.message||"Upload failed."},502);
     }
+    return json({success:false,error:"Upload failed on all eligible storage buckets.",details:attempts},507);
   }
   if(request.method==="GET") {
     const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT o.*,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv,a.provider AS account_provider FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready'").bind(key).first();
