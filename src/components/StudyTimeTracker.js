@@ -67,16 +67,10 @@ const StudyTimeTracker = () => {
 
     const studyRef = doc(db, 'userStudyData', currentUser.uid);
     const sessionStorageKey = `medidocs_activity_session_${currentUser.uid}`;
-    let sessionId = '';
+    const sessionId = window.crypto?.randomUUID?.() || `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
     try {
-      sessionId = window.sessionStorage.getItem(sessionStorageKey) || '';
-      if (!sessionId) {
-        sessionId = window.crypto?.randomUUID?.() || `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-        window.sessionStorage.setItem(sessionStorageKey, sessionId);
-      }
-    } catch {
-      sessionId = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-    }
+      window.sessionStorage.setItem(sessionStorageKey, sessionId);
+    } catch {}
 
     const sendSessionActivity = async (action) => {
       try {
