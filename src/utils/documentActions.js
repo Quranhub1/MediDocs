@@ -188,6 +188,12 @@ export const downloadDocument = async (doc) => {
       }));
       return;
     }
+    // Pre-open a tab during the click gesture. If Icedrive refuses to mint a
+    // direct file URL, reuse this tab for its own share page instead of leaving
+    // the user with a broken MediDocs 502 response.
+    const icedriveFallbackTab = getDocumentHostName(url) === 'icedrive.net'
+      ? window.open('about:blank', '_blank')
+      : null;
     try {
       const token = await auth.currentUser.getIdToken();
       const response = await fetch(cloudDownloadUrl, {
@@ -206,12 +212,28 @@ export const downloadDocument = async (doc) => {
       anchor.click();
       anchor.remove();
       window.setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
+      if (icedriveFallbackTab && !icedriveFallbackTab.closed) icedriveFallbackTab.close();
       return;
     } catch (error) {
       console.error('[DocumentActions] authenticated cloud download failed:', error);
-      window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
-        detail: { action: 'download', message: error?.message || 'Unable to download this document.' }
-      }));
+      if (icedriveFallbackTab && !icedriveFallbackTab.closed) {
+        icedriveFallbackTab.location.replace(url);
+        window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
+          detail: {
+            action: 'download',
+            message: 'Icedrive did not provide a direct download URL. Its share page has been opened; use the Download button there.'
+          }
+        }));
+      } else {
+        window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
+          detail: {
+            action: 'download',
+            message: getDocumentHostName(url) === 'icedrive.net'
+              ? 'Allow pop-ups to open Icedrive and download this file.'
+              : (error?.message || 'Unable to download this document.')
+          }
+        }));
+      }
       return;
     }
   }
