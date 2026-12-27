@@ -859,19 +859,17 @@ export const getAllUsers = async (forceRefresh = false) => {
   }
 };
 
-// Get all payments
+// Get a bounded administrator payment list from D1.
 export const getAllPayments = async (forceRefresh = false) => {
   try {
-    const paymentsRef = collection(db, 'payments');
-    const snapshot = await getDocs(paymentsRef);
-    const payments = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data(),
-      createdAtDate: convertTimestamp(doc.data().createdAt)
+    const result = await adminD1Request('/api/admin/payments?limit=1000');
+    const payments = (result.data || []).map(payment => ({
+      ...payment,
+      createdAtDate: convertTimestamp(payment.createdAt)
     }));
-    return { success: true, data: payments };
+    return { success: true, data: payments, capped: result.capped === true };
   } catch (error) {
-    console.error('Error fetching payments:', error);
+    console.error('Error fetching payments from D1:', error);
     return { success: false, error: error.message, data: [] };
   }
 };
