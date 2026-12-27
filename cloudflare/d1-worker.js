@@ -76,7 +76,7 @@ async function handle(request, env) {
     if (url.pathname === "/v1/documents/list" || url.pathname === "/v1/documents/query" || url.pathname === "/v1/documents/group") {
       const collectionName = String(body.collectionName || "");
       const isCollectionGroup = url.pathname.endsWith("/group");
-      const parentPath = String(body.parentPath || "").replace(/^\\/+|\\/+$/g, "");
+      const parentPath = String(body.parentPath || "").replace(/^\/+|\/+$/g, "");
       if (!/^[A-Za-z0-9_-]{1,180}$/.test(collectionName) || parentPath.length > 1300) {
         return json({ success: false, error: "Invalid collection selector" }, 400);
       }
