@@ -945,7 +945,10 @@ const [statsLoading, setStatsLoading] = useState(true);
             getAnalyticsDocumentId(selectedDocument),
             seconds,
             progressPercent,
-            { title: selectedDocument?.title || null }
+            {
+              title: selectedDocument?.title || null,
+              courseName: selectedDocument?.courseName || selectedDocument?.course || ''
+            }
           );
         }}
         onClose={() => setShowReader(false)}
