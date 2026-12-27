@@ -581,7 +581,6 @@ const [statsLoading, setStatsLoading] = useState(true);
 
   const handleReadOnline = (doc) => {
     if (!canAccessDocument(doc)) return;
-    const sourceUrl = getDocumentUrl(doc);
     const documentId = getAnalyticsDocumentId(doc);
     setSelectedDocument(doc);
     void recordDocumentView(documentId, {
