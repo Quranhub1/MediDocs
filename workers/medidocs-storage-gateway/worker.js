@@ -291,7 +291,7 @@ export default {
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
       try { return json({success:true,...await listRegistry(env)}); } catch(e) { return json({success:false,error:"Storage registry unavailable."},503); }
     }
-    const verifyMatch=url.pathname.match(/^\/v1\/admin\/accounts\/([a-f0-9-]+)\/verify$/i);
+    const verifyMatch=url.pathname.match(/^\/v1\/admin\/accounts\/([a-zA-Z0-9-]{1,80})\/verify$/i);
     if(verifyMatch&&request.method==="POST") {
       const auth=request.headers.get("authorization")||"";
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
