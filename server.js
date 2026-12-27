@@ -1175,7 +1175,7 @@ const getCloudProvider = (value) => {
 
 const getSafeFilename = (value, fallback = 'document') => {
   const filename = String(value || '').trim()
-    .replace(/[\\/:*?"<>|]+/g, '_')
+    .replace(/[\\\/:*?"<>|]+/g, '_')
     .replace(/[\r\n]+/g, ' ')
     .replace(/\s+/g, ' ')
     .slice(0, 180);
