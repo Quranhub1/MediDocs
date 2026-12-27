@@ -189,7 +189,7 @@ async function dynamicB2Fetch(method,bucket,key,credentials,body,range,queryStri
   const payload=await hash(body||new ArrayBuffer(0));
   const canonicalHeaders="host:"+endpoint.host+"\n"+"x-amz-content-sha256:"+payload+"\n"+"x-amz-date:"+amz+"\n";
   const signed="host;x-amz-content-sha256;x-amz-date";
-  const canonical=[method,path,"",canonicalHeaders,signed,payload].join("\n");
+  const canonical=[method,path,queryString,canonicalHeaders,signed,payload].join("\n");
   const scope=date+"/"+region+"/s3/aws4_request";
   const toSign=["AWS4-HMAC-SHA256",amz,scope,await hash(enc.encode(canonical))].join("\n");
   const kd=await hmac(await importHmac(enc.encode("AWS4"+credentials.applicationKey)),date);
