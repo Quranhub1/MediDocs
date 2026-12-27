@@ -1,0 +1,7 @@
+name = "medidocs-storage-gateway"
+main = "worker.js"
+compatibility_date = "2026-12-27"
+
+[vars]
+B2_BUCKET_NAME = "medidocs-archive"
+B2_ENDPOINT = "https://s3.us-east-005.backblazeb2.com"
