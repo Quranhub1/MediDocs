@@ -9,8 +9,7 @@ import {
   setPersistence,
   browserLocalPersistence
 } from 'firebase/auth';
-import { doc, setDoc, getDoc, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { auth, db } from '../firebase';
+import { auth } from '../firebase';
 
 const AuthContext = createContext();
 
@@ -56,7 +55,7 @@ export const AuthProvider = ({ children }) => {
   const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
-    if (!auth || !db) {
+    if (!auth) {
       console.warn('Firebase not initialized - skipping auth state listener');
       setLoading(false);
       return;
@@ -99,19 +98,14 @@ export const AuthProvider = ({ children }) => {
             if (!active) return;
             setIsAdmin(adminState.isAdmin);
 
-            const userDoc = await getDoc(doc(db, 'users', user.uid));
+            const token = await user.getIdToken();
+            const response = await fetch('/api/profile', { headers: { Authorization: `Bearer ${token}` } });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || !result.success) throw new Error(result.error || 'Profile request failed');
             if (!active) return;
-            if (userDoc.exists()) {
-              const profile = userDoc.data();
-              setUserProfile(profile);
-              setIsBanned(!!profile.banned);
-            } else if (adminState.profile) {
-              setUserProfile(adminState.profile);
-              setIsBanned(!!adminState.profile.banned);
-            } else {
-              setUserProfile(null);
-              setIsBanned(false);
-            }
+            const profile = result.profile || adminState.profile || null;
+            setUserProfile(profile);
+            setIsBanned(!!profile?.banned);
           } catch (error) {
             console.error('Error fetching user profile:', error);
             if (!active) return;
@@ -155,44 +149,24 @@ export const AuthProvider = ({ children }) => {
     };
   }, []);
 
-  // Keep the signed-in user's profile synchronized with Firestore. Admin payment
-  // approvals update this document from a separate session; the listener ensures
-  // subscription access changes reach an already-open user page immediately.
-  useEffect(() => {
-    if (!auth || !db || !currentUser || currentUser.isAnonymous) return undefined;
+  // D1 profiles are read through the authenticated backend API. Refreshes are
+  // explicit after account actions; no client-side database credentials are used.
 
-    const unsubscribe = onSnapshot(
-      doc(db, 'users', currentUser.uid),
-      (snapshot) => {
-        if (!snapshot.exists()) return;
-        const profile = snapshot.data();
-        setUserProfile(profile);
-        setIsBanned(!!profile.banned);
-      },
-      (error) => console.error('Live user profile listener failed:', error)
-    );
-
-    return unsubscribe;
-  }, [currentUser]);
 
   const register = async (email, password, name, phone = '') => {
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       const user = userCredential.user;
       
-      await setDoc(doc(db, 'users', user.uid), {
-        uid: user.uid,
-        email,
-        name,
-        phone,
-        createdAt: serverTimestamp(),
-        lastLoginAt: serverTimestamp(),
-        role: 'user',
-        subscription: 'free',
-        subscriptionApproved: false,
-        subscriptionStatus: 'inactive',
-        banned: false
+      const idToken = await user.getIdToken();
+      const profileResponse = await fetch('/api/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ name, phone })
       });
+      const profileResult = await profileResponse.json().catch(() => ({}));
+      if (!profileResponse.ok || !profileResult.success) throw new Error(profileResult.error || 'Could not create account profile');
+      setUserProfile(profileResult.profile || null);
       
       try {
         const idToken = await user.getIdToken();
@@ -226,14 +200,21 @@ export const AuthProvider = ({ children }) => {
     try {
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
 
-      // Record the successful login using Firestore's server clock.
-      // Keep login successful even if this non-critical analytics write fails.
+      // Update last-login metadata in D1; authentication remains successful
+      // if this non-critical profile update is temporarily unavailable.
       try {
-        await setDoc(doc(db, 'users', userCredential.user.uid), {
-          uid: userCredential.user.uid,
-          email: userCredential.user.email || email,
-          lastLoginAt: serverTimestamp()
-        }, { merge: true });
+        const idToken = await userCredential.user.getIdToken();
+        const response = await fetch('/api/profile', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+          body: JSON.stringify({ lastLoginAt: true })
+        });
+        if (response.ok) {
+          const result = await response.json().catch(() => ({}));
+          if (result.profile) setUserProfile(result.profile);
+        } else {
+          console.warn('Could not record user last login:', response.status);
+        }
       } catch (trackingError) {
         console.error('Could not record user last login:', trackingError);
       }
@@ -319,18 +300,15 @@ export const AuthProvider = ({ children }) => {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       const user = userCredential.user;
       
-      await setDoc(doc(db, 'users', user.uid), {
-        uid: user.uid,
-        email,
-        name,
-        phone,
-        createdAt: serverTimestamp(),
-        role: 'user',
-        subscription: 'free',
-        subscriptionApproved: false,
-        subscriptionStatus: 'inactive',
-        banned: false
+      const idToken = await user.getIdToken();
+      const profileResponse = await fetch('/api/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ name, phone })
       });
+      const profileResult = await profileResponse.json().catch(() => ({}));
+      if (!profileResponse.ok || !profileResult.success) throw new Error(profileResult.error || 'Could not create account profile');
+      setUserProfile(profileResult.profile || null);
       
       return { success: true, user: userCredential.user };
     } catch (error) {
@@ -341,8 +319,15 @@ export const AuthProvider = ({ children }) => {
   const banUser = async (userId, banned) => {
     try {
       const nextBannedState = !banned;
-      const userDocRef = doc(db, 'users', userId);
-      await updateDoc(userDocRef, { banned: nextBannedState });
+      const token = await currentUser?.getIdToken();
+      if (!token) throw new Error('Administrator session is required');
+      const updateResponse = await fetch('/api/admin/user-profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ uid: userId, patch: { banned: nextBannedState } })
+      });
+      const updateResult = await updateResponse.json().catch(() => ({}));
+      if (!updateResponse.ok || !updateResult.success) throw new Error(updateResult.error || 'Could not update user status');
       try {
         const token = await currentUser?.getIdToken();
         if (token) {
@@ -368,8 +353,15 @@ export const AuthProvider = ({ children }) => {
 
   const updateUserSubscription = async (userId, subscriptionData) => {
     try {
-      const userDocRef = doc(db, 'users', userId);
-      await updateDoc(userDocRef, subscriptionData);
+      const token = await currentUser?.getIdToken();
+      if (!token) throw new Error('Administrator session is required');
+      const response = await fetch('/api/admin/user-profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ uid: userId, patch: subscriptionData })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) throw new Error(result.error || 'Could not update subscription');
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
@@ -377,23 +369,19 @@ export const AuthProvider = ({ children }) => {
   };
 
   const refreshUserProfile = async () => {
-    if (!auth || !db || !currentUser) return null;
+    if (!auth || !currentUser) return null;
     try {
       const adminState = await restoreAdminState(currentUser);
       setIsAdmin(adminState.isAdmin);
 
-      const userDoc = await getDoc(doc(db, 'users', currentUser.uid));
-      if (userDoc.exists()) {
-        const profile = userDoc.data();
-        setUserProfile(profile);
-        setIsBanned(!!profile.banned);
-        return profile;
-      }
-      if (adminState.profile) {
-        setUserProfile(adminState.profile);
-        setIsBanned(!!adminState.profile.banned);
-        return adminState.profile;
-      }
+      const token = await currentUser.getIdToken();
+      const response = await fetch('/api/profile', { headers: { Authorization: `Bearer ${token}` } });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) throw new Error(result.error || 'Profile request failed');
+      const profile = result.profile || adminState.profile || null;
+      setUserProfile(profile);
+      setIsBanned(!!profile?.banned);
+      return profile;
     } catch (error) {
       console.error('Error refreshing user profile:', error);
     }
