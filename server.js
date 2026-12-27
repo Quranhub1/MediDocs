@@ -379,6 +379,68 @@ app.patch('/api/admin/user-profile', async (req, res) => {
   }
 });
 
+app.get('/api/admin/users', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const limit = Math.max(1, Math.min(1000, Number(req.query.limit) || 500));
+    const result = await d1Client.listDocuments('users', '', limit);
+    const users = (result.documents || []).map((item) => ({ id: item.id, ...(item.data || {}) }));
+    return res.json({ success: true, data: users, count: users.length, capped: users.length === limit });
+  } catch (error) {
+    console.error('[ADMIN_USERS] D1 list failed:', error?.message || error);
+    return res.status(503).json({ success: false, error: 'Unable to load users from D1', data: [] });
+  }
+});
+
+app.get('/api/admin/subscriptions/expiring', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const now = new Date();
+    const horizon = new Date(now.getTime() + 5 * 24 * 60 * 60 * 1000);
+    const result = await d1Client.queryDocuments('users', '', [
+      { field: 'subscriptionApproved', op: '==', value: true },
+      { field: 'subscriptionExpiry', op: '>', value: now.toISOString() },
+      { field: 'subscriptionExpiry', op: '<=', value: horizon.toISOString() }
+    ], 200);
+    const users = (result.documents || [])
+      .map((item) => ({ id: item.id, ...(item.data || {}) }))
+      .filter((user) => !(user.role === 'admin' && user.accessLevel === 'permanent'));
+    return res.json({ success: true, data: users });
+  } catch (error) {
+    console.error('[ADMIN_SUBSCRIPTIONS] Expiring query failed:', error?.message || error);
+    return res.status(503).json({ success: false, error: 'Unable to load expiring subscriptions', data: [] });
+  }
+});
+
+app.post('/api/admin/subscriptions/lock-expired', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const now = new Date().toISOString();
+    const result = await d1Client.queryDocuments('users', '', [
+      { field: 'subscriptionApproved', op: '==', value: true },
+      { field: 'subscriptionExpiry', op: '<=', value: now }
+    ], 500);
+    const expiredUsers = (result.documents || [])
+      .map((item) => ({ id: item.id, ...(item.data || {}) }))
+      .filter((user) => !(user.role === 'admin' && user.accessLevel === 'permanent') && user.subscriptionStatus !== 'expired');
+    for (const user of expiredUsers) {
+      await d1Client.writeDocument('users/' + user.id, {
+        ...user,
+        subscriptionStatus: 'expired',
+        banned: true,
+        updatedAt: now
+      });
+    }
+    return res.json({ success: true, lockedCount: expiredUsers.length, capped: expiredUsers.length === 500 });
+  } catch (error) {
+    console.error('[ADMIN_SUBSCRIPTIONS] Expired-account lock failed:', error?.message || error);
+    return res.status(503).json({ success: false, error: 'Unable to lock expired subscriptions', lockedCount: 0 });
+  }
+});
+
 
 app.post('/api/admin/seed-placeholder-documents', async (req, res) => {
   try {
