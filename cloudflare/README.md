@@ -16,14 +16,14 @@ The secret is provisioned in Cloudflare and stored in Render's environment as `M
 ## Routes
 
 - `GET /health`: minimal health check; reports whether the D1 binding is present.
-- `POST /v1/documents/get`: retrieve one document by full Firestore path.
+- `POST /v1/health`: authenticated D1 query probe.\n- `POST /v1/documents/get`: retrieve one document by full Firestore path.
 - `POST /v1/documents/list`: list direct children of a collection path.
-- `POST /v1/documents/query`: list direct children with equality/comparison filters.
+- `POST /v1/documents/query`: list direct children with equality/comparison filters.\n- `POST /v1/documents/group`: query all documents in a named collection group.
 - `POST /v1/documents/write`: insert or replace one document; supports shallow JSON merge.
 - `POST /v1/documents/delete`: delete one document by full path.
 - `POST /v1/documents/batch`: atomically batch up to 100 set/update/delete operations.
 
-All POST routes require `Authorization: Bearer <MEDIDOCS_D1_SECRET>`. The gateway uses parameterized SQL and validates document paths and filter fields.
+All POST routes require `Authorization: Bearer <MEDIDOCS_D1_SECRET>`. The gateway uses parameterized SQL and validates document paths and filter fields. The Express-side client is in `server/d1-client.js`; a protected admin probe is available at `/api/admin/d1-status` once the migration branch is deployed.
 
 ## Migration runner
 
