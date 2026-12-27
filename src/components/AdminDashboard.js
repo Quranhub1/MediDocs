@@ -2311,7 +2311,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           const account = storageRegistry.accounts.find((item) => item.id === bucket.account_id);
                           const gb = (value) => (Number(value || 0) / (1024 ** 3)).toFixed(2) + ' GB';
                           return <tr key={bucket.id}>
-                            <td className="p-3">{account?.provider || 'Unknown'}<span className="block text-xs text-gray-500">{account?.label || bucket.account_id}</span></td>
+                            <td className="p-3">{account?.provider || 'Unknown'}<span className="block text-xs text-gray-500">{account?.label || bucket.account_id}</span>{account?.account_email && <span className="block text-xs text-gray-400">{account.account_email}</span>}</td>
                             <td className="p-3">{bucket.bucket_name}</td>
                             <td className="p-3">{gb(bucket.capacity_bytes)}</td>
                             <td className="p-3">{gb(bucket.used_bytes)} <span className="text-gray-400">+ {gb(bucket.reserved_bytes)} reserved</span></td>
