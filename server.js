@@ -168,7 +168,7 @@ const authenticateAdminRequest = async (req, res) => {
 
 
 const storageGatewayRequest = async (path, options = {}) => {
-  const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\\/$/, '');
+  const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\/$/, '');
   const gatewaySecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET || '';
   if (!gatewayUrl || !gatewaySecret) throw new Error('MediDocs storage gateway is not configured.');
   return fetch(gatewayUrl + path, {
@@ -1666,7 +1666,7 @@ app.get('/api/document/content', async (req, res) => {
 });
 
 const sendStoredDocument = async (storageProvider, storageKey, filename, download, rangeHeader, res) => {
-  const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\\/$/, '');
+  const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\/$/, '');
   const gatewaySecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET || '';
   if (!gatewayUrl || !gatewaySecret) throw new Error('MediDocs storage gateway is not configured.');
   const dynamicStorage = storageProvider === 'multi-account';
@@ -1889,7 +1889,7 @@ app.put('/api/admin/documents/storage',
 
       const filename = getSafeFilename(req.query.fileName || existing.fileName || existing.filename || existing.title || 'document', 'document');
       const contentType = String(req.headers['content-type'] || 'application/octet-stream').slice(0, 160);
-      const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\\/$/, '');
+      const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\/$/, '');
       const gatewaySecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET || '';
       if (!gatewayUrl || !gatewaySecret) return res.status(503).json({ success: false, error: 'Backblaze storage gateway is not configured.' });
 
