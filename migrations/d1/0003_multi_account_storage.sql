@@ -77,7 +77,7 @@ INSERT OR IGNORE INTO medidocs_storage_accounts
 (id,provider,label,status,priority,created_at,updated_at,last_verified_at)
 VALUES
 ('r2-primary-account','cloudflare-r2','MediDocs primary Cloudflare R2','active',10,datetime('now'),datetime('now'),NULL),
-('b2-primary-account','backblaze-b2','MediDocs primary Backblaze B2','active',20,datetime('now'),datetime('now'),NULL);
+('b2-primary-account','backblaze-b2','MediDocs primary Backblaze B2','paused',20,datetime('now'),datetime('now'),NULL);
 
 INSERT OR IGNORE INTO medidocs_storage_buckets
 (id,account_id,bucket_name,endpoint,region,capacity_bytes,used_bytes,reserved_bytes,enabled,priority,created_at,updated_at)
