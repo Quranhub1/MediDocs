@@ -2284,7 +2284,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                     </select>
                     <input required value={storageAccountForm.label} onChange={(e) => setStorageAccountForm((v) => ({ ...v, label: e.target.value }))} placeholder="Account label (e.g. Archive account 2)" className="px-3 py-2 border rounded-lg" />
                     <input required value={storageAccountForm.bucketName} onChange={(e) => setStorageAccountForm((v) => ({ ...v, bucketName: e.target.value }))} placeholder="Bucket name" className="px-3 py-2 border rounded-lg" />
-                    <input required type="number" min="0.1" step="0.1" value={storageAccountForm.capacityGb} onChange={(e) => setStorageAccountForm((v) => ({ ...v, capacityGb: e.target.value }))} placeholder="Capacity in GB" className="px-3 py-2 border rounded-lg" />
+                    <input required type="number" min="0.1" max="9.5" step="0.1" value={storageAccountForm.capacityGb} onChange={(e) => setStorageAccountForm((v) => ({ ...v, capacityGb: e.target.value }))} placeholder="Capacity in GB" className="px-3 py-2 border rounded-lg" />
                     {storageAccountForm.provider === 'backblaze-b2' && (
                       <>
                         <input required value={storageAccountForm.endpoint} onChange={(e) => setStorageAccountForm((v) => ({ ...v, endpoint: e.target.value }))} placeholder="S3 endpoint" className="px-3 py-2 border rounded-lg" />
