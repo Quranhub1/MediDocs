@@ -2907,7 +2907,7 @@ const renderPublicGuidePage = (page) => {
     '<section class="lesson"><h2>Learning objectives</h2><p>After studying this guide, you should be able to:</p><ul>' + objectives + '</ul></section>' +
     sections +
     '<section class="lesson"><h2>Knowledge check</h2><p>Attempt each question before opening its answer.</p>' + questions + '</section>' +
-    '<section class="lesson"><h2>Further reading and source notes</h2><p>This guide is an original learning aid. Use your institution's current course outline and lecturer guidance as the primary basis for assessment preparation.</p><ul>' + references + '</ul>' +
+    '<section class="lesson"><h2>Further reading and source notes</h2><p>This guide is an original learning aid. Use your institution\'s current course outline and lecturer guidance as the primary basis for assessment preparation.</p><ul>' + references + '</ul>' +
     '<p class="notice">Curriculum context: UHPAB publishes curriculum-development information and official assessment materials. The presence of a subject in an assessment timetable does not mean this guide is endorsed by UHPAB.</p></section>';
   const html = '<!doctype html><html lang="en-UG"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<title>' + esc(title) + '</title><meta name="description" content="' + esc(description) + '">' +
