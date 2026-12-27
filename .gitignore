@@ -38,3 +38,7 @@ service-account.json
 
 # Copied from node_modules at build time
 public/lib/
+
+# Local Firestore-to-D1 migration progress (never commit)
+.medidocs-firestore-d1-progress.json
+.medidocs-firestore-d1-progress.json.tmp
