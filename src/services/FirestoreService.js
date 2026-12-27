@@ -15,6 +15,23 @@ import {
 import { auth, db } from '../firebase';
 import { escapeHtml } from '../utils/documentActions';
 
+const adminD1Request = async (path, options = {}) => {
+  const user = auth?.currentUser;
+  if (!user) throw new Error('Administrator session is required');
+  const token = await user.getIdToken();
+  const response = await fetch(path, {
+    ...options,
+    headers: {
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      Authorization: `Bearer ${token}`,
+      ...(options.headers || {})
+    }
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.success) throw new Error(result.error || `D1 API returned HTTP ${response.status}`);
+  return result;
+};
+
 export const recordAdminAuditEvent = async (action, targetType, targetId, metadata = {}) => {
   try {
     const currentUser = auth?.currentUser;
@@ -834,15 +851,10 @@ export const fetchDocuments = async (courseId, semesterId, unitId) => {
 // Get all users
 export const getAllUsers = async (forceRefresh = false) => {
   try {
-    const usersRef = collection(db, 'users');
-    const snapshot = await getDocs(usersRef);
-    const users = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }));
-    return { success: true, data: users };
+    const result = await adminD1Request('/api/admin/users?limit=1000');
+    return { success: true, data: result.data || [], capped: result.capped === true };
   } catch (error) {
-    console.error('Error fetching users:', error);
+    console.error('Error fetching users from D1:', error);
     return { success: false, error: error.message, data: [] };
   }
 };
@@ -1156,11 +1168,12 @@ export const declinePayment = async (paymentId) => {
 // Update subscription expiry
 export const updateSubscriptionExpiry = async (userId, expiryDate) => {
   try {
-    const userDocRef = docRef(db, 'users', userId);
-    await updateDoc(userDocRef, {
-      subscriptionExpiry: expiryDate,
-      subscriptionStatus: 'active',
-      updatedAt: serverTimestamp()
+    await adminD1Request('/api/admin/user-profile', {
+      method: 'PATCH',
+      body: JSON.stringify({ uid: userId, patch: {
+        subscriptionExpiry: expiryDate,
+        subscriptionStatus: 'active'
+      } })
     });
     await recordAdminAuditEvent('subscription.expiry_updated', 'user', userId, { expiry: String(expiryDate) });
     return { success: true };
@@ -1173,21 +1186,10 @@ export const updateSubscriptionExpiry = async (userId, expiryDate) => {
 // Get users with expiring subscriptions (within 5 days)
 export const getExpiringSubscriptions = async () => {
   try {
-    const now = new Date();
-    const fiveDaysFromNow = new Date(now.getTime() + (5 * 24 * 60 * 60 * 1000));
-    const snapshot = await getDocs(query(
-      collection(db, 'users'),
-      where('subscriptionApproved', '==', true),
-      where('subscriptionExpiry', '>', now),
-      where('subscriptionExpiry', '<=', fiveDaysFromNow),
-      limit(200)
-    ));
-    const expiringUsers = snapshot.docs
-      .map((item) => ({ id: item.id, ...item.data() }))
-      .filter((user) => !(user.role === 'admin' && user.accessLevel === 'permanent'));
-    return { success: true, data: expiringUsers };
+    const result = await adminD1Request('/api/admin/subscriptions/expiring');
+    return { success: true, data: result.data || [] };
   } catch (error) {
-    console.error('Error fetching expiring subscriptions:', error);
+    console.error('Error fetching expiring subscriptions from D1:', error);
     return { success: false, error: error.message, data: [] };
   }
 };
@@ -1196,31 +1198,10 @@ export const getExpiringSubscriptions = async () => {
 // This reads the expired subset rather than downloading every user account.
 export const lockExpiredSubscriptions = async () => {
   try {
-    const now = new Date();
-    const snapshot = await getDocs(query(
-      collection(db, 'users'),
-      where('subscriptionApproved', '==', true),
-      where('subscriptionExpiry', '<=', now),
-      limit(500)
-    ));
-    const expiredUsers = snapshot.docs
-      .map((item) => ({ id: item.id, ...item.data() }))
-      .filter((user) =>
-        !(user.role === 'admin' && user.accessLevel === 'permanent') &&
-        user.subscriptionStatus !== 'expired'
-      );
-
-    for (const user of expiredUsers) {
-      await updateDoc(docRef(db, 'users', user.id), {
-        subscriptionStatus: 'expired',
-        banned: true,
-        updatedAt: serverTimestamp()
-      });
-    }
-
-    return { success: true, lockedCount: expiredUsers.length };
+    const result = await adminD1Request('/api/admin/subscriptions/lock-expired', { method: 'POST', body: '{}' });
+    return { success: true, lockedCount: result.lockedCount || 0, capped: result.capped === true };
   } catch (error) {
-    console.error('Error locking expired subscriptions:', error);
+    console.error('Error locking expired subscriptions in D1:', error);
     return { success: false, error: error.message, lockedCount: 0 };
   }
 };
