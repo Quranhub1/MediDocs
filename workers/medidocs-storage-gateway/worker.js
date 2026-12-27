@@ -142,14 +142,14 @@ export default {
       if(env.MEDIDOCS_R2) {
         const reservation=await reserveCapacity(env,"r2",bytes.byteLength);
         if(reservation) {
-          try { return json({success:true,...await uploadToR2(request,env,key,bytes),usage:await usage(env)},201); }
+          try { return json({success:true,...await uploadToR2(request,env,key,bytes)},201); }
           catch(e) { await releaseCapacity(env,"r2",bytes.byteLength); attempts.push("R2: "+(e?.message||"upload failed")); }
         } else attempts.push("R2 free allocation is full.");
       }
       if(env.B2_KEY_ID&&env.B2_APPLICATION_KEY&&env.B2_BUCKET_NAME&&env.B2_ENDPOINT) {
         const reservation=await reserveCapacity(env,"backblaze-b2",bytes.byteLength);
         if(reservation) {
-          try { return json({success:true,...await uploadToB2(request,env,key,bytes),usage:await usage(env)},201); }
+          try { return json({success:true,...await uploadToB2(request,env,key,bytes)},201); }
           catch(e) { await releaseCapacity(env,"backblaze-b2",bytes.byteLength); attempts.push("Backblaze: "+(e?.message||"upload failed")); }
         } else attempts.push("Backblaze free allocation is full.");
       }
