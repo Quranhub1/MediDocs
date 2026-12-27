@@ -581,6 +581,44 @@ const [statsLoading, setStatsLoading] = useState(true);
 
   const handleReadOnline = (doc) => {
     if (!canAccessDocument(doc)) return;
+    const sourceUrl = getDocumentUrl(doc);
+    let sourceHost = '';
+    try { sourceHost = new URL(sourceUrl, window.location.origin).hostname.replace(/^www\\./, '').toLowerCase(); }
+    catch {}
+
+    // Use Icedrive's own public-share preview page when the source is a share
+    // link. This remains usable even when its private file-URL API is refusing
+    // direct-file URL generation.
+    if (
+      sourceHost === 'icedrive.net' &&
+      /^https:\\/\\/icedrive\\.net\\/s\\/[A-Za-z0-9_-]+(?:[?#].*)?$/i.test(sourceUrl || '')
+    ) {
+      const previewTab = window.open(sourceUrl, '_blank', 'noopener,noreferrer');
+      if (!previewTab) {
+        addToast('Allow pop-ups to open the Icedrive document preview.', 'warning');
+        return;
+      }
+      const documentId = getAnalyticsDocumentId(doc);
+      void recordDocumentView(documentId, {
+        documentId,
+        id: doc?.id || null,
+        fullPath: doc?.fullPath || null,
+        title: doc?.title || 'Untitled document',
+        courseId: doc?.courseId || selectedCourse?.id || null,
+        semesterId: doc?.semesterId || selectedSemester?.id || null,
+        unitId: doc?.unitId || selectedUnit?.id || null,
+        courseName: doc?.courseName || selectedCourse?.name || null,
+        unitName: doc?.unitName || selectedUnit?.name || null,
+        fileUrl: sourceUrl,
+        filePath: doc?.filePath || null,
+        fileType: doc?.fileType || null,
+        thumbnailUrl: getDocumentThumbnail(doc),
+        status: doc?.status || 'free',
+        description: doc?.description || null
+      });
+      return;
+    }
+
     const documentId = getAnalyticsDocumentId(doc);
     setSelectedDocument(doc);
     void recordDocumentView(documentId, {
