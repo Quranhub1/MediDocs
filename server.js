@@ -339,7 +339,7 @@ app.put('/api/profile', async (req, res) => {
     }
     patch.email = String(user.email || existing.email || '').trim().toLowerCase();
     patch.updatedAt = new Date().toISOString();
-    await d1Client.writeDocument('users/' + user.uid, patch, true);
+    await d1Client.writeDocument('users/' + user.uid, { ...existing, ...patch });
     const saved = await d1Client.getDocument('users/' + user.uid);
     return res.json({ success: true, profile: saved?.document?.data || { ...existing, ...patch } });
   } catch (error) {
@@ -369,7 +369,8 @@ app.patch('/api/admin/user-profile', async (req, res) => {
       patch[key] = value;
     }
     patch.updatedAt = new Date().toISOString();
-    await d1Client.writeDocument('users/' + uid, patch, true);
+    const current = await d1Client.getDocument('users/' + uid);
+    await d1Client.writeDocument('users/' + uid, { ...(current?.document?.data || {}), ...patch });
     adminProfileCache.delete(uid);
     return res.json({ success: true });
   } catch (error) {
