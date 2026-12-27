@@ -1225,6 +1225,36 @@ const streamMegaDocument = async (sourceUrl, res, options = {}) => {
   stream.pipe(res);
 };
 
+const OFFICE_EXTENSIONS = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'];
+const SHARE_LINK_LIFETIME_MS = 10 * 60 * 1000;
+// A new key on each restart is fine: links only need to last a few minutes.
+const SHARE_LINK_KEY = crypto.randomBytes(32);
+
+const signShareValue = (value) =>
+  crypto.createHmac('sha256', SHARE_LINK_KEY).update(value).digest('base64url');
+
+const createShareToken = (documentPath) => {
+  const payload = Buffer.from(JSON.stringify({
+    path: documentPath,
+    expires: Date.now() + SHARE_LINK_LIFETIME_MS
+  })).toString('base64url');
+  return payload + '.' + signShareValue(payload);
+};
+
+const readShareToken = (token) => {
+  const [payload, signature] = String(token || '').split('.');
+  if (!payload || !signature) return '';
+  const expected = Buffer.from(signShareValue(payload));
+  const received = Buffer.from(signature);
+  if (expected.length !== received.length || !crypto.timingSafeEqual(expected, received)) return '';
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    return data.expires > Date.now() ? data.path : '';
+  } catch {
+    return '';
+  }
+};
+
 app.get('/api/document/content', async (req, res) => {
   if (!adminAuth || !adminDb) {
     return res.status(503).json({ success: false, error: 'Document access service is not configured' });
@@ -1328,7 +1358,31 @@ app.get('/api/document/content', async (req, res) => {
       });
     }
 
-    const documentData = accessResult.documentData;
+    if (req.query.link === '1') {
+      const extension = String(req.query.ext || '').toLowerCase();
+      if (!OFFICE_EXTENSIONS.includes(extension)) {
+        return res.status(400).json({ success: false, error: 'Unsupported document type.' });
+      }
+      return res.json({
+        success: true,
+        url: '/api/document/shared/' + createShareToken(documentPath) + '/document.' + extension
+      });
+    }
+
+    return await sendDocument(accessResult.documentData, req, res);
+  } catch (error) {
+    console.error('[DOCUMENT] Authenticated cloud document request failed:', {
+      documentPath,
+      error: error?.message || String(error)
+    });
+    return res.status(502).json({
+      success: false,
+      error: error?.message || 'Unable to retrieve the document from its cloud provider.'
+    });
+  }
+});
+
+const sendDocument = async (documentData, req, res) => {
     const sourceCandidates = [
       documentData.fileUrl, documentData.fileURL, documentData.file_url,
       documentData.downloadUrl, documentData.downloadURL, documentData.download_url,
@@ -1480,15 +1534,25 @@ app.get('/api/document/content', async (req, res) => {
       download,
       fallbackMime: mimeTypeFromFilename(filenameHint)
     });
+};
+
+// Temporary public link for Microsoft's Office viewer, which cannot send the
+// student's sign-in token. It is only issued after the access checks above.
+app.get('/api/document/shared/:token/:name', async (req, res) => {
+  const documentPath = readShareToken(req.params.token);
+  if (!adminDb || !documentPath) {
+    return res.status(403).json({ success: false, error: 'This document link has expired.' });
+  }
+  try {
+    const snapshot = await adminDb.doc(documentPath).get();
+    const documentData = snapshot.exists ? snapshot.data() || {} : null;
+    if (!documentData || String(documentData.status || '').toLowerCase() === 'deleted') {
+      return res.status(404).json({ success: false, error: 'This document is no longer available.' });
+    }
+    return await sendDocument(documentData, req, res);
   } catch (error) {
-    console.error('[DOCUMENT] Authenticated cloud document request failed:', {
-      documentPath,
-      error: error?.message || String(error)
-    });
-    return res.status(502).json({
-      success: false,
-      error: error?.message || 'Unable to retrieve the document from its cloud provider.'
-    });
+    console.error('[DOCUMENT] Shared link request failed:', error?.message || error);
+    return res.status(502).json({ success: false, error: 'Unable to retrieve the document.' });
   }
 });
 app.post('/api/debug/cloudinary', debugLimiter, (req, res) => {

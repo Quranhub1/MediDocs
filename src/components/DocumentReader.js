@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import WebViewer from '@pdftron/webviewer';
 import {
   Bookmark,
   ChevronLeft,
@@ -8,7 +7,6 @@ import {
   FileText,
   Maximize2,
   Minimize2,
-  MoveHorizontal,
   RotateCcw,
   X,
   ZoomIn,
@@ -26,30 +24,15 @@ import {
   isCloudDocumentUrl,
   isValidDocumentUrl
 } from '../utils/documentActions';
-import { getBlob, ref } from 'firebase/storage';
+import { getBlob, getDownloadURL, ref } from 'firebase/storage';
 import { auth, storage } from '../firebase';
 import AdUnit from './AdUnit';
+import PdfViewer from './PdfViewer';
+import { getExtension, getMimeExtension, getViewerKind, sniffExtension } from '../utils/documentType';
 
 const READER_PROGRESS_KEY = 'medidocs_reader_page_v1';
-// Slow mobile connections need time to fetch the viewer engine and the file.
-const VIEWER_LOAD_TIMEOUT_MS = 120000;
-
-const EXTENSION_BY_MIME = {
-  'application/pdf': 'pdf',
-  'application/msword': 'doc',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
-  'application/vnd.ms-powerpoint': 'ppt',
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
-  'application/vnd.ms-excel': 'xls',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
-  'image/jpeg': 'jpg',
-  'image/png': 'png'
-};
-
-// Only match types the viewer renders, so a title such as "Lecture 2.notes"
-// is not mistaken for a file type.
-const getExtension = (name) =>
-  String(name || '').match(/\.(pdf|docx?|pptx?|xlsx?|jpe?g|png)$/i)?.[1]?.toLowerCase() || '';
+// Slow mobile connections need time to fetch the file.
+const LOAD_TIMEOUT_MS = 120000;
 
 const getDispositionFileName = (header) => {
   const encoded = String(header || '').match(/filename\*=UTF-8''([^;]+)/i)?.[1];
@@ -63,33 +46,51 @@ const getDispositionFileName = (header) => {
   return String(header || '').match(/filename="([^"]+)"/i)?.[1] || '';
 };
 
-// Fetch a cloud document through the MediDocs server, so that the server's own
-// error message reaches the reader and the real file type is known.
-const fetchCloudDocument = async (url, signal) => {
+const officeViewerUrl = (fileUrl) =>
+  'https://view.officeapps.live.com/op/embed.aspx?src=' + encodeURIComponent(fileUrl);
+
+// Load a cloud document through the MediDocs server and choose its viewer.
+const openCloudDocument = async (url, hint, signal) => {
   const currentUser = auth?.currentUser;
   if (!currentUser || currentUser.isAnonymous) {
     throw new Error('Sign in with a registered MediDocs account to open this document.');
   }
-  const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${await currentUser.getIdToken()}` },
-    signal
-  });
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.error || `The document could not be downloaded (error ${response.status}).`);
-  }
-  const mime = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-  if (mime === 'text/html') {
+  const headers = { Authorization: `Bearer ${await currentUser.getIdToken()}` };
+  const request = async (target) => {
+    const response = await fetch(target, { headers, signal });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error || `The document could not be downloaded (error ${response.status}).`);
+    }
+    return response;
+  };
+  // Microsoft fetches Office files itself, using a short-lived link.
+  const openOffice = async (extension) => {
+    const { url: link } = await (await request(`${url}&link=1&ext=${extension}`)).json();
+    return { kind: 'office', src: officeViewerUrl(window.location.origin + link) };
+  };
+
+  const response = await request(url);
+  const mime = response.headers.get('content-type');
+  if (String(mime || '').startsWith('text/html')) {
     throw new Error('The file link returned a web page instead of the document. Check that the file is shared publicly.');
   }
+  const named =
+    getExtension(getDispositionFileName(response.headers.get('content-disposition'))) ||
+    getMimeExtension(mime);
+  if (getViewerKind(named) === 'office') {
+    // No need to use the student's data downloading it here as well.
+    response.body?.cancel().catch(() => {});
+    return openOffice(named);
+  }
+
   const blob = await response.blob();
-  const signature = await new Response(blob.slice(0, 4)).text();
-  return {
-    blob,
-    fileName: getDispositionFileName(response.headers.get('content-disposition')),
-    extension: signature === '%PDF' ? 'pdf' : '',
-    mimeExtension: EXTENSION_BY_MIME[mime] || ''
-  };
+  const data = await new Response(blob).arrayBuffer();
+  const extension = sniffExtension(data, named || hint) || 'pdf';
+  const kind = getViewerKind(extension);
+  if (kind === 'office') return openOffice(extension);
+  if (kind === 'image') return { kind, src: URL.createObjectURL(blob) };
+  return { kind: 'pdf', source: { data } };
 };
 
 const readSavedPage = (docKey) => {
@@ -134,10 +135,8 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
   const { theme } = useTheme();
   const { isBookmarked, toggleBookmark } = useBookmarks();
   const containerRef = useRef(null);
-  const viewerElementRef = useRef(null);
-  const viewerInstanceRef = useRef(null);
-  const themeRef = useRef(theme);
-  themeRef.current = theme;
+  const pdfRef = useRef(null);
+  const loadTimeoutRef = useRef(null);
   const docRef = useRef(doc);
   docRef.current = doc;
   const sessionStartedRef = useRef(null);
@@ -146,9 +145,8 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
   const [zoomPercent, setZoomPercent] = useState(100);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageCount, setPageCount] = useState(0);
-  const [isFitWidth, setIsFitWidth] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [viewerReady, setViewerReady] = useState(false);
+  const [view, setView] = useState(null);
   const [documentLoaded, setDocumentLoaded] = useState(false);
   const [contentError, setContentError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -170,40 +168,15 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
   const hasRealAdUnit = Boolean(medianetAdUnitId && medianetAdUnitId !== 'YOUR_MEDIANET_AD_UNIT_ID');
 
   const applyZoom = useCallback((nextPercent) => {
-    const clamped = Math.max(50, Math.min(250, nextPercent));
-    setZoomPercent(clamped);
-    setIsFitWidth(false);
-    try {
-      viewerInstanceRef.current?.UI?.setZoomLevel?.(clamped / 100);
-    } catch (error) {
-      console.info('[DocumentReader] Zoom control unavailable:', error?.message || error);
-    }
+    setZoomPercent(Math.max(50, Math.min(250, nextPercent)));
   }, []);
 
-  const toggleFitWidth = useCallback(() => {
-    const instance = viewerInstanceRef.current;
-    if (!instance?.UI) return;
-    try {
-      const next = !isFitWidth;
-      setIsFitWidth(next);
-      const fitMode = next ? instance.UI.FitMode?.FitWidth : instance.UI.FitMode?.FitPage;
-      if (fitMode) instance.UI.setFitMode(fitMode);
-    } catch (error) {
-      console.info('[DocumentReader] Fit mode unavailable:', error?.message || error);
-    }
-  }, [isFitWidth]);
-
   const goToPage = useCallback((targetPage) => {
-    const instance = viewerInstanceRef.current;
-    if (!instance?.Core?.documentViewer || pageCount <= 0) return;
+    if (pageCount <= 0) return;
     const clamped = Math.max(1, Math.min(pageCount, targetPage));
-    try {
-      instance.Core.documentViewer.setCurrentPage(clamped, false);
-      setCurrentPage(clamped);
-      writeSavedPage(docKey, clamped);
-    } catch (error) {
-      console.info('[DocumentReader] Page navigation unavailable:', error?.message || error);
-    }
+    pdfRef.current?.goToPage(clamped);
+    setCurrentPage(clamped);
+    writeSavedPage(docKey, clamped);
   }, [pageCount, docKey]);
 
   const toggleFullscreen = useCallback(async () => {
@@ -281,214 +254,102 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
     };
   }, [onClose, currentPage, goToPage, zoomPercent, applyZoom, toggleFullscreen]);
 
-  // Apply theme changes smoothly WITHOUT tearing down and reloading WebViewer (prevents white flash).
-  useEffect(() => {
-    const instance = viewerInstanceRef.current;
-    if (!instance) return;
-    try {
-      instance.UI.setTheme(theme === 'dark' ? 'dark' : 'light');
-    } catch (error) {
-      console.info('[DocumentReader] Apryse theme update unavailable:', error?.message || error);
-    }
-  }, [theme]);
+  const markLoaded = useCallback(() => {
+    window.clearTimeout(loadTimeoutRef.current);
+    // A slow load can finish after the timeout message was shown.
+    setContentError('');
+    setDocumentLoaded(true);
+  }, []);
+
+  const markFailed = useCallback((error) => {
+    window.clearTimeout(loadTimeoutRef.current);
+    console.error('[DocumentReader] Document load error:', error);
+    setContentError(error?.message || 'The document could not be opened.');
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    let loadTimeoutId = null;
+    let objectUrl = '';
     const abortController = new AbortController();
 
-    setViewerReady(false);
+    setView(null);
     setDocumentLoaded(false);
     setContentError('');
     setZoomPercent(100);
     setCurrentPage(1);
     setPageCount(0);
-    setIsFitWidth(false);
 
     const currentDoc = docRef.current;
-    if (!viewerElementRef.current || !currentDoc) return undefined;
+    if (!currentDoc) return undefined;
 
-    // Each attempt gets its own mount node, so a new viewer is never created
-    // inside an element that already held a disposed one.
-    const host = document.createElement('div');
-    host.style.width = '100%';
-    host.style.height = '100%';
-    viewerElementRef.current.appendChild(host);
+    loadTimeoutRef.current = window.setTimeout(() => {
+      setContentError('Loading took too long. Check your connection and try again, or download the file directly.');
+    }, LOAD_TIMEOUT_MS);
 
-    loadTimeoutId = window.setTimeout(() => {
-      if (!cancelled) {
-        setContentError('Loading took too long. Check your connection and try again, or download the file directly.');
+    const open = async () => {
+      const declared = String(
+        currentDoc.extension || currentDoc.fileExtension || currentDoc.file_extension || ''
+      ).replace(/^\./, '').toLowerCase();
+      const hint =
+        declared ||
+        getExtension(fileName) ||
+        getMimeExtension(currentDoc.mimeType || currentDoc.contentType);
+
+      if (cloudSource && contentUrl) {
+        return openCloudDocument(contentUrl, hint, abortController.signal);
       }
-    }, VIEWER_LOAD_TIMEOUT_MS);
 
-    const webViewerOptions = {
-      path: '/lib/webviewer',
-      enableFilePicker: false,
-      initialDoc: undefined
+      const kind = getViewerKind(hint || 'pdf') || 'pdf';
+      if (validUrl && !cloudSource) {
+        if (kind === 'office') return { kind, src: officeViewerUrl(new URL(filePath, window.location.origin).href) };
+        return kind === 'image' ? { kind, src: filePath } : { kind, source: { url: filePath } };
+      }
+      if (!validUrl && storage && filePath) {
+        const fileRef = ref(storage, filePath);
+        if (kind === 'office') return { kind, src: officeViewerUrl(await getDownloadURL(fileRef)) };
+        const blob = await getBlob(fileRef);
+        if (kind === 'image') return { kind, src: URL.createObjectURL(blob) };
+        return { kind, source: { data: await new Response(blob).arrayBuffer() } };
+      }
+      throw new Error(
+        filePath
+          ? 'This document does not have a valid file path registered yet.'
+          : 'This document has no file URL.'
+      );
     };
 
-    const licenseKey = process.env.REACT_APP_APRYSE_LICENSE_KEY;
-    if (licenseKey) webViewerOptions.licenseKey = licenseKey;
-
-    const initialize = async () => {
-      try {
-        const instance = await WebViewer(webViewerOptions, host);
-        if (cancelled) {
-          instance.UI.dispose?.();
-          return;
-        }
-
-        viewerInstanceRef.current = instance;
-        try {
-          instance.UI.setTheme(themeRef.current === 'dark' ? 'dark' : 'light');
-          // Hide unused annotation/redaction ribbons for a cleaner, faster reading UI.
-          instance.UI.disableElements?.(['ribbons', 'toolsHeader', 'toggleNotesButton']);
-        } catch (error) {
-          console.info('[DocumentReader] Apryse UI setup unavailable:', error?.message || error);
-        }
-        setViewerReady(true);
-
-        const documentViewer = instance.Core.documentViewer;
-        const handleDocumentLoaded = () => {
-          if (cancelled) return;
-          if (loadTimeoutId) {
-            window.clearTimeout(loadTimeoutId);
-            loadTimeoutId = null;
-          }
-          // A slow load can finish after the timeout message was shown.
-          setContentError('');
-          setDocumentLoaded(true);
-          try {
-            const total = Number(documentViewer.getPageCount?.()) || 0;
-            setPageCount(total);
-            const savedPage = readSavedPage(docKey);
-            if (total > 0 && savedPage > 1 && savedPage <= total) {
-              documentViewer.setCurrentPage(savedPage, false);
-              setCurrentPage(savedPage);
-            } else {
-              setCurrentPage(1);
-            }
-            const level = Number(documentViewer.getZoomLevel?.());
-            if (Number.isFinite(level) && level > 0) {
-              setZoomPercent(Math.round(level * 100));
-            }
-          } catch {}
-        };
-
-        const handlePageChanged = (pageNum) => {
-          if (cancelled) return;
-          const nextPage = Number(pageNum);
-          if (Number.isFinite(nextPage) && nextPage >= 1) {
-            setCurrentPage(nextPage);
-            writeSavedPage(docKey, nextPage);
-          }
-        };
-
-        const handleZoomUpdated = (zoom) => {
-          if (cancelled) return;
-          const level = Number(zoom);
-          if (Number.isFinite(level) && level > 0) {
-            setZoomPercent(Math.round(level * 100));
-          }
-        };
-
-        const handleLoadError = (error) => {
-          if (cancelled) return;
-          if (loadTimeoutId) {
-            window.clearTimeout(loadTimeoutId);
-            loadTimeoutId = null;
-          }
-          const message =
-            error?.message ||
-            error?.detail?.message ||
-            'The complete document could not be loaded.';
-          console.error('[DocumentReader] Apryse document load error:', {
-            id: currentDoc.id || null,
-            title: currentDoc.title || null,
-            provider: provider || 'direct',
-            source: contentUrl || filePath,
-            error: message
-          });
-          setContentError(String(message));
-        };
-
-        documentViewer.addEventListener('documentLoaded', handleDocumentLoaded);
-        documentViewer.addEventListener('pageNumberUpdated', handlePageChanged);
-        documentViewer.addEventListener('zoomUpdated', handleZoomUpdated);
-        instance.UI.addEventListener(instance.UI.Events.LOAD_ERROR, handleLoadError);
-
-        let sourceToLoad = contentUrl;
-        if (!sourceToLoad && !validUrl && storage && filePath) {
-          sourceToLoad = await getBlob(ref(storage, filePath));
-        }
-        if (cancelled) return;
-
-        if (!sourceToLoad) {
-          throw new Error(
-            filePath
-              ? 'This document does not have a valid file path registered yet.'
-              : 'This document has no file URL.'
-          );
-        }
-
-        const cloudFile = cloudSource
-          ? await fetchCloudDocument(sourceToLoad, abortController.signal)
-          : null;
-        if (cancelled) return;
-
-        const declaredExtension = String(
-          currentDoc.extension || currentDoc.fileExtension || currentDoc.file_extension || ''
-        ).replace(/^\./, '').toLowerCase();
-        const mimeType = String(currentDoc.mimeType || currentDoc.contentType || '').toLowerCase();
-        // Titles often have no extension, so PDF is the last resort.
-        const extension =
-          cloudFile?.extension ||
-          getExtension(cloudFile?.fileName) ||
-          declaredExtension ||
-          getExtension(fileName) ||
-          cloudFile?.mimeExtension ||
-          EXTENSION_BY_MIME[mimeType] ||
-          'pdf';
-        const baseName = cloudFile?.fileName || fileName || 'document';
-
-        await instance.UI.loadDocument(cloudFile ? cloudFile.blob : sourceToLoad, {
-          extension,
-          filename: getExtension(baseName) === extension ? baseName : `${baseName}.${extension}`
-        });
-      } catch (error) {
-        if (cancelled) return;
-        if (loadTimeoutId) {
-          window.clearTimeout(loadTimeoutId);
-          loadTimeoutId = null;
-        }
-        console.error('[DocumentReader] Apryse WebViewer initialization failed:', error);
-        setContentError(
-          error?.message ||
-          'The document viewer could not be initialized.'
-        );
+    open().then((result) => {
+      if (result.src?.startsWith('blob:')) objectUrl = result.src;
+      if (cancelled) {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        return;
       }
-    };
-
-    void initialize();
+      setView(result);
+    }).catch((error) => {
+      if (!cancelled) markFailed(error);
+    });
 
     return () => {
       cancelled = true;
       abortController.abort();
-      if (loadTimeoutId) window.clearTimeout(loadTimeoutId);
-      const instance = viewerInstanceRef.current;
-      viewerInstanceRef.current = null;
-      if (instance) {
-        try {
-          instance.UI.dispose?.();
-        } catch (error) {
-          console.info('[DocumentReader] Apryse cleanup warning:', error?.message || error);
-        }
-      }
-      host.remove();
+      window.clearTimeout(loadTimeoutRef.current);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
     // Depend on the file's identity, not the document object: updating metadata
-    // such as a thumbnail must not restart the viewer.
-  }, [docKey, filePath, fileName, provider, cloudSource, contentUrl, validUrl, reloadKey]);
+    // such as a thumbnail must not reload the file.
+  }, [docKey, filePath, fileName, cloudSource, contentUrl, validUrl, reloadKey, markFailed]);
+
+  const handlePdfLoad = (total) => {
+    setPageCount(total);
+    const saved = readSavedPage(docKey);
+    setCurrentPage(saved <= total ? saved : 1);
+    markLoaded();
+  };
+
+  const handlePageChange = (page) => {
+    setCurrentPage(page);
+    writeSavedPage(docKey, page);
+  };
 
   const handleDownload = () => {
     const targetDoc = normalizedDoc || doc;
@@ -503,7 +364,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
 
   if (!doc) return null;
 
-  const isLoadingViewer = (!viewerReady || !documentLoaded) && !contentError;
+  const isLoadingViewer = !documentLoaded && !contentError;
 
   return (
     <div
@@ -568,7 +429,8 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
             )}
 
             {/* Functional Zoom & Fit Width Controls */}
-            <div className="hidden md:flex items-center rounded-lg bg-slate-800 border border-white/10 p-0.5">
+            {view?.kind === 'pdf' && (
+            <div className="flex items-center rounded-lg bg-slate-800 border border-white/10 p-0.5">
               <button
                 type="button"
                 onClick={() => applyZoom(zoomPercent - 15)}
@@ -595,16 +457,8 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
               >
                 <ZoomIn className="w-4 h-4" />
               </button>
-              <button
-                type="button"
-                onClick={toggleFitWidth}
-                className={`p-1.5 rounded-md transition-colors ${isFitWidth ? 'bg-emerald-600/30 text-emerald-300' : 'text-slate-300 hover:text-white hover:bg-slate-700'}`}
-                aria-label="Fit to width"
-                title="Fit to width"
-              >
-                <MoveHorizontal className="w-4 h-4" />
-              </button>
             </div>
+            )}
 
             {typeof toggleBookmark === 'function' && (
               <button
@@ -651,7 +505,37 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
 
         {/* Viewer Surface (dark base prevents white flashes while initializing) */}
         <div className="relative flex-1 min-h-0 bg-slate-950">
-          <div ref={viewerElementRef} className="w-full h-full" />
+          {view?.kind === 'pdf' && (
+            <PdfViewer
+              ref={pdfRef}
+              source={view.source}
+              zoom={zoomPercent}
+              initialPage={readSavedPage(docKey)}
+              onLoad={handlePdfLoad}
+              onPageChange={handlePageChange}
+              onError={markFailed}
+            />
+          )}
+          {view?.kind === 'office' && (
+            <iframe
+              src={view.src}
+              title={doc.title || fileName || 'Document'}
+              className="w-full h-full border-0 bg-white"
+              onLoad={markLoaded}
+              allowFullScreen
+            />
+          )}
+          {view?.kind === 'image' && (
+            <div className="w-full h-full overflow-auto">
+              <img
+                src={view.src}
+                alt={doc.title || fileName || 'Document'}
+                className="mx-auto max-w-full"
+                onLoad={markLoaded}
+                onError={() => markFailed(new Error('The image could not be displayed.'))}
+              />
+            </div>
+          )}
 
           {isLoadingViewer && (
             <div className="absolute inset-0 flex items-center justify-center bg-slate-950/95 backdrop-blur-sm z-10">
@@ -660,13 +544,9 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
                   <div className="w-12 h-12 rounded-full border-2 border-emerald-500/25" />
                   <div className="absolute inset-0 w-12 h-12 rounded-full border-2 border-t-emerald-400 border-r-transparent border-b-transparent border-l-transparent animate-spin" />
                 </div>
-                <p className="text-white font-semibold text-base">
-                  {!viewerReady ? 'Preparing MediDocs Reader…' : 'Opening document…'}
-                </p>
+                <p className="text-white font-semibold text-base">Opening document…</p>
                 <p className="text-slate-400 text-sm mt-1.5 leading-relaxed">
-                  {!viewerReady
-                    ? 'Loading the full interactive document viewer.'
-                    : 'Fetching the complete study material for reading.'}
+                  Fetching the study material for reading.
                 </p>
               </div>
             </div>

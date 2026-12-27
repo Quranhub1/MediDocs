@@ -35,3 +35,6 @@ Thumbs.db
 *.pem
 *.key
 service-account.json
+
+# Copied from node_modules at build time
+public/lib/
