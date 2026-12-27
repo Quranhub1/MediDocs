@@ -876,14 +876,12 @@ const AdminDashboard = ({ user, onViewChange }) => {
       let fileUrl = (newDoc.fileUrl || newDoc.filePath || '').trim();
 
       if (newDoc.documentFile) {
-        const uploadResult = await uploadDocument(
-          newDoc.documentFile,
-          `documents/${newDoc.courseId}/${newDoc.semesterId}/${newDoc.unitId}`
-        );
-        if (!uploadResult.success || !uploadResult.url) {
-          throw new Error(uploadResult.error || 'Document upload failed');
+        if (newDoc.documentFile.size > 25 * 1024 * 1024) {
+          throw new Error('The current storage gateway upload limit is 25 MiB per file.');
         }
-        fileUrl = uploadResult.url;
+        // The document record is created first, then its binary is sent through
+        // the administrator-only multi-bucket storage allocator below.
+        fileUrl = '';
       }
 
       if (!fileUrl) {
@@ -945,7 +943,26 @@ const AdminDashboard = ({ user, onViewChange }) => {
       });
 
       const createdDocument = await addDoc(documentsRef, documentData);
-      await recordAdminAuditEvent('document.created', 'document', createdDocument.id, { courseId: newDoc.courseId, semesterId: newDoc.semesterId, unitId: newDoc.unitId, title: documentData.title, status: documentData.status });
+      if (newDoc.documentFile) {
+        try {
+          const token = await currentUser.getIdToken();
+          const params = new URLSearchParams({
+            documentPath: createdDocument.path,
+            fileName: newDoc.documentFile.name
+          });
+          const response = await fetch('/api/admin/documents/storage?' + params.toString(), {
+            method: 'PUT',
+            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/octet-stream' },
+            body: newDoc.documentFile
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || !result.success) throw new Error(result.error || 'Multi-bucket document upload failed.');
+        } catch (uploadError) {
+          await deleteDoc(createdDocument);
+          throw uploadError;
+        }
+      }
+      await recordAdminAuditEvent('document.created', 'document', createdDocument.id, { courseId: newDoc.courseId, semesterId: newDoc.semesterId, unitId: newDoc.unitId, title: documentData.title, status: documentData.status, storage: newDoc.documentFile ? 'multi-account' : 'external-url' });
 
       alert('Document added successfully!');
       setNewDoc({
