@@ -416,7 +416,16 @@ const AdminDashboard = ({ user, onViewChange }) => {
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.success) throw new Error(result.error || 'Account registration failed.');
       setStorageAccountForm((value) => ({ ...value, label: '', bucketName: '', keyId: '', applicationKey: '' }));
-      setStorageMessage('Storage account and bucket registered.');
+      const verifyResponse = await fetch('/api/admin/storage/accounts/' + encodeURIComponent(result.account.id) + '/verify', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token }
+      });
+      const verifyResult = await verifyResponse.json().catch(() => ({}));
+      if (!verifyResponse.ok || !verifyResult.success) {
+        setStorageMessage('Account saved but not activated: ' + (verifyResult.error || 'verification failed.'));
+      } else {
+        setStorageMessage('Account credentials verified. Bucket is active and available to the allocator.');
+      }
       await loadStorageRegistry();
     } catch (error) {
       setStorageMessage(error?.message || 'Storage account registration failed.');
