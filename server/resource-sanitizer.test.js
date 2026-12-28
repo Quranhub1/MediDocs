@@ -14,7 +14,8 @@ test('public resource projection removes provider URLs but preserves display met
       fileUrl: 'https://drive.google.com/file/d/private-id/view',
       download_url: 'https://cdn.example.test/private-download',
       thumbnailUrl: 'https://cdn.example.test/thumbnail.jpg',
-      status: 'free'
+      status: 'free',
+      requiresAuthenticatedContent: false
     }
   });
 
