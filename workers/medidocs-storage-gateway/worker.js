@@ -454,6 +454,100 @@ async function dynamicObject(request,env,url) {
 }
 
 
+
+function decodeXml(value) {
+  return String(value||"").replace(/&#x([0-9a-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16)))
+    .replace(/&#([0-9]+);/g,(_,n)=>String.fromCodePoint(Number(n)))
+    .replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,"&");
+}
+function xmlValue(xml,name) {
+  const match=String(xml||"").match(new RegExp("<"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)</"+name+">","i"));
+  return match?decodeXml(match[1].trim()):"";
+}
+async function providerInventoryPage(env,bucket,credentials,cursor) {
+  if(bucket.provider==="cloudflare-r2") {
+    if(!env.MEDIDOCS_R2) throw new Error("R2 binding is unavailable.");
+    const page=await env.MEDIDOCS_R2.list({limit:1000,...(cursor?{cursor}: {})});
+    const objects=page.objects||[];
+    return {count:objects.length,bytes:objects.reduce((sum,item)=>sum+Number(item.size||0),0),truncated:Boolean(page.truncated),cursor:page.truncated?page.cursor:null};
+  }
+  const marker=cursor?JSON.parse(cursor):{};
+  const parts=["max-keys=1000","versions="];
+  if(marker.keyMarker) parts.push("key-marker="+encodeURIComponent(marker.keyMarker));
+  if(marker.versionIdMarker) parts.push("version-id-marker="+encodeURIComponent(marker.versionIdMarker));
+  parts.sort((a,b)=>a.split("=")[0].localeCompare(b.split("=")[0]));
+  const response=await dynamicB2Fetch("GET",bucket,"",credentials,null,null,parts.join("&"));
+  if(!response.ok) throw new Error("Backblaze version inventory returned HTTP "+response.status+".");
+  const xml=await response.text();
+  const versions=[...xml.matchAll(/<Version(?:\\s[^>]*)?>([\\s\\S]*?)<\\/Version>/gi)];
+  const count=versions.length;
+  const bytes=versions.reduce((sum,match)=>sum+Number(xmlValue(match[1],"Size")||0),0);
+  const truncated=xmlValue(xml,"IsTruncated").toLowerCase()==="true";
+  const nextKey=xmlValue(xml,"NextKeyMarker");
+  const nextVersion=xmlValue(xml,"NextVersionIdMarker");
+  if(truncated&&(!nextKey||!nextVersion)) throw new Error("Backblaze returned an incomplete version pagination cursor.");
+  return {count,bytes,truncated,cursor:truncated?JSON.stringify({keyMarker:nextKey,versionIdMarker:nextVersion}):null};
+}
+async function inventoryBucket(request,env) {
+  if(request.method!=="POST") return json({success:false,error:"Method not allowed."},405);
+  const body=await request.json();
+  const bucketId=String(body.bucketId||"");
+  const action=String(body.action||"");
+  if(!bucketId||!["start","continue"].includes(action)) return json({success:false,error:"bucketId and action (start or continue) are required."},400);
+  let row=await env.MEDIDOCS_STORAGE_DB.prepare(
+    "SELECT b.*,a.provider,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=?"
+  ).bind(bucketId).first();
+  if(!row) return json({success:false,error:"Storage bucket not found."},404);
+  if(row.account_status!=="active"||!row.enabled) return json({success:false,error:"Only enabled buckets on active accounts can be inventoried."},409);
+  if(action==="start") {
+    const pending=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT COUNT(*) AS count FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending'").bind(bucketId).first();
+    if(Number(pending?.count||0)>0||Number(row.reserved_bytes||0)>0) return json({success:false,error:"Resolve pending uploads and reservations before starting provider inventory."},409);
+    const scanId=makeId(), now=new Date().toISOString();
+    const started=await env.MEDIDOCS_STORAGE_DB.prepare(
+      "UPDATE medidocs_storage_buckets SET inventory_status='pending',inventory_object_count=0,inventory_bytes=0,inventory_checked_at=NULL,inventory_reason='Provider inventory scan in progress',inventory_scan_id=?,inventory_scan_cursor=NULL,inventory_scan_object_count=0,inventory_scan_bytes=0,inventory_scan_started_at=?,updated_at=? WHERE id=? AND enabled=1 AND reserved_bytes=0"
+    ).bind(scanId,now,now,bucketId).run();
+    if(Number(started?.meta?.changes||0)!==1) return json({success:false,error:"Bucket changed before inventory scan could start. Refresh registry state."},409);
+    row={...row,inventory_scan_id:scanId,inventory_scan_cursor:null,inventory_scan_object_count:0,inventory_scan_bytes:0};
+  } else if(!body.scanId||body.scanId!==row.inventory_scan_id) {
+    return json({success:false,error:"Inventory scan ID is stale or no scan is active. Refresh the bucket and start a new scan."},409);
+  }
+  let credentials=null;
+  if(row.provider==="backblaze-b2") {
+    credentials=row.credential_ciphertext?await decryptCredentials(env,row.credential_ciphertext,row.credential_iv):
+      (row.id==="b2-primary-account"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+    if(!credentials) return json({success:false,error:"Backblaze credentials are unavailable for inventory."},503);
+  }
+  let page;
+  try { page=await providerInventoryPage(env,row,credentials,row.inventory_scan_cursor); }
+  catch(error) { return json({success:false,error:error?.message||"Provider inventory page failed.",scanId:row.inventory_scan_id,retryable:true},502); }
+  const totalCount=Number(row.inventory_scan_object_count||0)+page.count;
+  const totalBytes=Number(row.inventory_scan_bytes||0)+page.bytes;
+  const now=new Date().toISOString();
+  if(page.truncated) {
+    const next=await env.MEDIDOCS_STORAGE_DB.prepare(
+      "UPDATE medidocs_storage_buckets SET inventory_scan_cursor=?,inventory_scan_object_count=?,inventory_scan_bytes=?,inventory_reason='Provider inventory scan in progress',updated_at=? WHERE id=? AND inventory_scan_id=? AND inventory_scan_cursor IS ?"
+    ).bind(page.cursor,totalCount,totalBytes,now,bucketId,row.inventory_scan_id,row.inventory_scan_cursor??null).run();
+    if(Number(next?.meta?.changes||0)!==1) return json({success:false,error:"Inventory page was superseded by another scan request. Refresh state."},409);
+    return json({success:true,complete:false,scanId:row.inventory_scan_id,pageObjects:page.count,totalObjects:totalCount,totalBytes,nextAction:"continue"});
+  }
+  const ledger=await env.MEDIDOCS_STORAGE_DB.prepare(
+    "SELECT COUNT(*) AS object_count,COALESCE(SUM(size_bytes),0) AS bytes,SUM(CASE WHEN state='pending' THEN 1 ELSE 0 END) AS pending_count FROM medidocs_storage_objects WHERE bucket_id=? AND state IN ('ready','pending')"
+  ).bind(bucketId).first();
+  const ledgerCount=Number(ledger?.object_count||0),ledgerBytes=Number(ledger?.bytes||0),pendingCount=Number(ledger?.pending_count||0);
+  const matched=pendingCount===0&&totalCount===ledgerCount&&totalBytes===ledgerBytes;
+  const reason=matched?"Provider inventory matches ready D1 object registry.":`Inventory mismatch: provider objects=${totalCount}, bytes=${totalBytes}; D1 objects=${ledgerCount}, bytes=${ledgerBytes}, pending=${pendingCount}.`;
+  const results=await env.MEDIDOCS_STORAGE_DB.batch([
+    env.MEDIDOCS_STORAGE_DB.prepare(
+      "UPDATE medidocs_storage_buckets SET inventory_status=?,inventory_object_count=?,inventory_bytes=?,inventory_checked_at=?,inventory_reason=?,inventory_scan_id=NULL,inventory_scan_cursor=NULL,inventory_scan_object_count=?,inventory_scan_bytes=?,inventory_scan_started_at=NULL,updated_at=? WHERE id=? AND inventory_scan_id=? AND inventory_scan_cursor IS ?"
+    ).bind(matched?"verified":"stale",totalCount,totalBytes,now,reason,totalCount,totalBytes,now,bucketId,row.inventory_scan_id,row.inventory_scan_cursor??null),
+    env.MEDIDOCS_STORAGE_DB.prepare(
+      "INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,? WHERE changes()=1"
+    ).bind(makeId(),matched?"bucket.inventory.verified":"bucket.inventory.mismatch",row.account_id,bucketId,0,JSON.stringify({provider:row.provider,objectCount:totalCount,bytes:totalBytes,ledgerObjectCount:ledgerCount,ledgerBytes,pendingCount}),now)
+  ]);
+  if(Number(results?.[0]?.meta?.changes||0)!==1) return json({success:false,error:"Inventory scan was superseded before finalization. Refresh bucket state."},409);
+  return json({success:true,complete:true,verified:matched,scanId:row.inventory_scan_id,provider:{objectCount:totalCount,bytes:totalBytes},ledger:{objectCount:ledgerCount,bytes:ledgerBytes,pendingCount},reason});
+}
+
 async function reconcilePending(request,env) {
   if(request.method==="GET") {
     const rows=await env.MEDIDOCS_STORAGE_DB.prepare(
@@ -552,6 +646,11 @@ export default {
       serviceAuthenticationConfigured:!!env.MEDIDOCS_STORAGE_SECRET,
       credentialVaultConfigured:!!env.MEDIDOCS_STORAGE_VAULT_KEY
     });
+    if(url.pathname==="/v1/admin/inventory") {
+      const auth=request.headers.get("authorization")||"";
+      if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
+      try { return await inventoryBucket(request,env); } catch(e) { return json({success:false,error:e?.message||"Provider inventory failed."},502); }
+    }
     if(url.pathname==="/v1/admin/reconciliation") {
       const auth=request.headers.get("authorization")||"";
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
