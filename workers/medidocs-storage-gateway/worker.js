@@ -354,14 +354,14 @@ async function finalizePendingDelete(env,row,reason) {
   ]);
   return Number(results?.[0]?.meta?.changes||0)===1 && Number(results?.[1]?.meta?.changes||0)===1;
 }
-async function deleteDynamicObject(env,key) {
+async function deleteDynamicObject(env,key,providerVersionId=null) {
   const row=await env.MEDIDOCS_STORAGE_DB.prepare(
     "SELECT o.*,b.bucket_name,b.endpoint,b.region,b.inventory_scan_id,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready'"
   ).bind(key).first();
   if(!row) return json({success:false,error:"Ready object not found in storage ledger."},404);
   if(row.account_status!=="active") return json({success:false,error:"Storage account is not active; deletion was not started."},409);
   if(row.inventory_scan_id) return json({success:false,error:"Provider inventory is in progress; deletion is paused until the scan completes."},409);
-  if(row.provider==="backblaze-b2") return json({success:false,error:"Backblaze buckets are versioned. Deletion is disabled until every stored version can be safely removed and reconciled."},409);
+  if(row.provider==="backblaze-b2") return providerVersionId?deleteB2Version(env,row,key,providerVersionId):json({success:false,error:"Backblaze buckets are versioned. Supply an exact noncurrent provider versionId; name-only deletion is disabled."},409);
   const previousVersion=row.updated_at;
   const locked=await env.MEDIDOCS_STORAGE_DB.prepare(
     "UPDATE medidocs_storage_objects SET state='pending',pending_operation='delete',pending_previous_updated_at=updated_at,updated_at=? WHERE id=? AND state='ready' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=medidocs_storage_objects.bucket_id AND inventory_scan_id IS NULL)"
@@ -394,6 +394,73 @@ async function deleteDynamicObject(env,key) {
   const finalized=await finalizePendingDelete(env,row,"provider_delete_confirmed");
   if(!finalized) return json({success:false,error:"Provider deletion was confirmed, but D1 finalization could not be confirmed. Reconcile this pending object.",objectId:row.id,reconciliationRequired:true},503);
   return json({success:true,deleted:true,objectId:row.id,key,sizeBytes:Number(row.size_bytes||0)});
+}
+
+
+async function finalizeB2VersionDelete(env,row,reason) {
+  const now=new Date().toISOString();
+  const results=await env.MEDIDOCS_STORAGE_DB.batch([
+    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_object_versions SET state='deleted',updated_at=? WHERE id=? AND state='pending_delete' AND is_latest=0").bind(now,row.id),
+    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET used_bytes=MAX(0,used_bytes-?),updated_at=? WHERE id=? AND changes()=1").bind(Number(row.size_bytes||0),now,row.bucket_id),
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1").bind(makeId(),"object.version.deleted",row.account_id,row.bucket_id,row.object_id||null,-Number(row.size_bytes||0),JSON.stringify({key:row.object_key,providerVersionId:row.provider_version_id,reason}),now)
+  ]);
+  return Number(results?.[0]?.meta?.changes||0)===1&&Number(results?.[1]?.meta?.changes||0)===1&&Number(results?.[2]?.meta?.changes||0)===1;
+}
+async function rollbackB2VersionDelete(env,row,reason) {
+  const now=new Date().toISOString();
+  const results=await env.MEDIDOCS_STORAGE_DB.batch([
+    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_object_versions SET state='ready',updated_at=? WHERE id=? AND state='pending_delete' AND is_latest=0").bind(now,row.id),
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1").bind(makeId(),"object.version.delete_rejected",row.account_id,row.bucket_id,row.object_id||null,0,JSON.stringify({key:row.object_key,providerVersionId:row.provider_version_id,reason}),now)
+  ]);
+  return Number(results?.[0]?.meta?.changes||0)===1;
+}
+async function deleteB2Version(env,logicalRow,key,providerVersionId) {
+  if(!providerVersionId||providerVersionId.length>1024) return json({success:false,error:"A valid exact provider versionId is required."},400);
+  const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT v.*,b.bucket_name,b.endpoint,b.region,b.inventory_scan_id,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_object_versions v JOIN medidocs_storage_buckets b ON b.id=v.bucket_id JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE v.bucket_id=? AND v.object_key=? AND v.provider_version_id=? AND v.state='ready'").bind(logicalRow.bucket_id,key,providerVersionId).first();
+  if(!row) return json({success:false,error:"Ready provider version not found in the version ledger."},404);
+  if(row.account_status!=="active") return json({success:false,error:"Storage account is not active."},409);
+  if(row.inventory_scan_id) return json({success:false,error:"Provider inventory is in progress; version deletion is paused."},409);
+  if(Number(row.is_latest)===1) return json({success:false,error:"The latest B2 version cannot be deleted through historical-version cleanup."},409);
+  const locked=await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_object_versions SET state='pending_delete',updated_at=? WHERE id=? AND state='ready' AND is_latest=0 AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=? AND inventory_scan_id IS NULL)").bind(new Date().toISOString(),row.id,row.bucket_id).run();
+  if(Number(locked?.meta?.changes||0)!==1) return json({success:false,error:"Provider version changed before deletion could start. Refresh its state."},409);
+  const credentials=row.credential_ciphertext?await decryptCredentials(env,row.credential_ciphertext,row.credential_iv):(row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+  if(!credentials) { await rollbackB2VersionDelete(env,row,"credentials_unavailable"); return json({success:false,error:"Backblaze credentials are unavailable; deletion was not sent."},503); }
+  let response;
+  try { response=await dynamicB2Fetch("DELETE",row,key,credentials,null,null,"versionId="+encodeURIComponent(providerVersionId)); }
+  catch { return json({success:false,error:"The exact-version delete outcome is ambiguous; version bytes remain charged and require reconciliation.",versionRecordId:row.id,reconciliationRequired:true},503); }
+  if(response.status!==404&&!response.ok) {
+    if(response.status>=500) return json({success:false,error:"The exact-version delete outcome is ambiguous; version bytes remain charged and require reconciliation.",versionRecordId:row.id,reconciliationRequired:true},503);
+    const restored=await rollbackB2VersionDelete(env,row,"provider_rejected_http_"+response.status);
+    return json({success:false,error:"Backblaze rejected exact-version deletion with HTTP "+response.status+".",reconciled:restored},502);
+  }
+  const finalized=await finalizeB2VersionDelete(env,row,"provider_delete_confirmed");
+  if(!finalized) return json({success:false,error:"Provider version deletion was confirmed, but D1 accounting could not be finalized. Reconcile this version.",versionRecordId:row.id,reconciliationRequired:true},503);
+  return json({success:true,deleted:true,versionRecordId:row.id,providerVersionId,sizeBytes:Number(row.size_bytes||0)});
+}
+async function reconcileB2VersionDelete(request,env) {
+  if(request.method==="GET") {
+    const rows=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT id,bucket_id,object_id,object_key,provider_version_id,size_bytes,updated_at FROM medidocs_storage_object_versions WHERE state='pending_delete' ORDER BY updated_at LIMIT 200").all();
+    return json({success:true,pendingVersions:rows.results||[]});
+  }
+  if(request.method!=="POST") return json({success:false,error:"Method not allowed."},405);
+  const body=await request.json(),id=String(body.versionRecordId||"");
+  if(!id) return json({success:false,error:"versionRecordId is required."},400);
+  const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT v.*,b.bucket_name,b.endpoint,b.region,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_object_versions v JOIN medidocs_storage_buckets b ON b.id=v.bucket_id JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE v.id=? AND v.state='pending_delete' AND v.is_latest=0").bind(id).first();
+  if(!row) return json({success:false,error:"Pending historical version deletion not found."},404);
+  const credentials=row.credential_ciphertext?await decryptCredentials(env,row.credential_ciphertext,row.credential_iv):(row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+  if(!credentials) return json({success:false,error:"Backblaze credentials are unavailable; pending state and bytes are unchanged."},503);
+  let head;
+  try { head=await dynamicB2Fetch("HEAD",row,row.object_key,credentials,null,null,"versionId="+encodeURIComponent(row.provider_version_id)); }
+  catch { return json({success:false,error:"Provider version state is ambiguous; pending state and bytes are unchanged."},503); }
+  if(head.status===404) {
+    const finalized=await finalizeB2VersionDelete(env,row,"reconciliation_head_absent");
+    return finalized?json({success:true,action:"delete_finalized",versionRecordId:id}):json({success:false,error:"Concurrent version state change; refresh pending version list."},409);
+  }
+  if(head.ok) {
+    const restored=await rollbackB2VersionDelete(env,row,"reconciliation_head_present");
+    return restored?json({success:true,action:"delete_rolled_back",versionRecordId:id}):json({success:false,error:"Concurrent version state change; refresh pending version list."},409);
+  }
+  return json({success:false,error:"Provider HEAD did not establish whether the exact version exists; pending state and bytes are unchanged.",providerStatus:head.status},503);
 }
 
 async function dynamicObject(request,env,url) {
@@ -512,7 +579,7 @@ async function dynamicObject(request,env,url) {
     if(locked) return json({success:false,error:"The object remains pending and requires storage reconciliation.",objectId},503);
     return json({success:false,error:"Upload failed on all eligible storage buckets.",details:attempts},507);
   }
-  if(request.method==="DELETE") return deleteDynamicObject(env,key);
+  if(request.method==="DELETE") return deleteDynamicObject(env,key,url.searchParams.get("versionId"));
   if(request.method==="GET") {
     const row=await env.MEDIDOCS_STORAGE_DB.prepare(
       "SELECT o.*,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv,a.provider AS account_provider FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready'"
@@ -803,6 +870,11 @@ export default {
       const auth=request.headers.get("authorization")||"";
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
       try { return await inventoryBucket(request,env); } catch(e) { return json({success:false,error:e?.message||"Provider inventory failed."},502); }
+    }
+    if(url.pathname==="/v1/admin/version-deletion") {
+      const auth=request.headers.get("authorization")||"";
+      if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
+      try { return await reconcileB2VersionDelete(request,env); } catch(e) { return json({success:false,error:e?.message||"B2 version deletion reconciliation failed."},502); }
     }
     if(url.pathname==="/v1/admin/reconciliation") {
       const auth=request.headers.get("authorization")||"";
