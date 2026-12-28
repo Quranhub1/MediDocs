@@ -23,7 +23,10 @@ async function request(route, payload = {}) {
   catch { throw new Error('MediDocs D1 gateway returned an invalid response'); }
 
   if (!response.ok || !result?.success) {
-    throw new Error(result?.error || 'MediDocs D1 gateway request failed with HTTP ' + response.status);
+    const error = new Error(result?.error || 'MediDocs D1 gateway request failed with HTTP ' + response.status);
+    error.status = response.status;
+    error.payload = result;
+    throw error;
   }
   return result;
 }
@@ -31,6 +34,7 @@ async function request(route, payload = {}) {
 module.exports = {
   health: () => request('/v1/health'),
   getDocument: (path) => request('/v1/documents/get', { path }),
+  authorizeDocumentAccess: (payload) => request('/v1/documents/access', payload),
   listDocuments: (collectionName, parentPath = '', limit = 100, offset = 0) =>
     request('/v1/documents/list', { collectionName, parentPath, limit, offset }),
   queryDocuments: (collectionName, parentPath = '', filters = [], limit = 100, offset = 0) =>
