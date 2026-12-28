@@ -3,22 +3,6 @@ const SOURCE_LINK_FIELDS = new Set([
   'sourceurl', 'storageurl', 'icedriveurl', 'cloudinaryurl', 'url', 'link'
 ]);
 
-const parseFirebaseStorageUrl = (value) => {
-  if (typeof value !== 'string' || !value.trim()) return null;
-  try {
-    const parsed = new URL(value.trim());
-    if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'firebasestorage.googleapis.com') return null;
-    const match = parsed.pathname.match(/^\/v0\/b\/([^/]+)\/o\/(.+)$/);
-    if (!match) return null;
-    const bucket = decodeURIComponent(match[1]);
-    const objectPath = decodeURIComponent(match[2]);
-    if (!bucket || !objectPath || objectPath.split('/').some((part) => !part || part === '.' || part === '..')) return null;
-    return { bucket, objectPath };
-  } catch {
-    return null;
-  }
-};
-
 const isAbsoluteHttpUrl = (value) => {
   if (typeof value !== 'string' || !value.trim()) return false;
   try {
@@ -48,7 +32,6 @@ const collectSourceValues = (data) => {
 const sanitizeResourceDocument = (item) => {
   const data = item?.data && typeof item.data === 'object' ? item.data : {};
   const sourceValues = collectSourceValues(data);
-  const firebaseStorageReference = sourceValues.map(parseFirebaseStorageUrl).find(Boolean) || null;
   const requiresAuthenticatedContent = sourceValues.some((value) => isAbsoluteHttpUrl(value));
   const safeData = Object.create(null);
 
@@ -64,8 +47,7 @@ const sanitizeResourceDocument = (item) => {
     id: item.id,
     ...safeData,
     fullPath: item.path,
-    ...(requiresAuthenticatedContent ? { requiresAuthenticatedContent: true } : {}),
-    
+    ...(requiresAuthenticatedContent ? { requiresAuthenticatedContent: true } : {})
   };
 };
 
