@@ -1,0 +1,71 @@
+# Storage upload reconciliation runbook
+
+This runbook applies to the multi-account storage Worker after the D1 migrations in `migrations/d1` have been applied and the Worker version containing `/v1/admin/reconciliation` is deployed.
+
+## Purpose
+
+A provider PUT can time out after the provider has accepted the object. MediDocs then keeps the D1 object in `pending` and retains its capacity reservation. This is intentional: do not retry the same key with a different object or manually release the reservation until the provider state has been checked.
+
+## Inspect pending objects
+
+Send an authenticated GET request:
+
+```http
+GET /v1/admin/reconciliation
+Authorization: Bearer <MEDIDOCS_STORAGE_SECRET>
+```
+
+The response lists pending object IDs, keys, provider/bucket, prior size, intended size, intended visibility, reserved bytes, and prior version timestamp. It does not expose provider credentials.
+
+## Finalize an accepted upload
+
+The endpoint performs a provider HEAD request and requires the provider object's content length to match `pending_size_bytes`.
+
+```json
+{
+  "objectId": "<pending-object-id>",
+  "action": "finalize"
+}
+```
+
+If the old and intended sizes are equal, HEAD metadata cannot distinguish the replacement from the previous object. An operator must inspect/verify the provider object and provide an explicit attestation:
+
+```json
+{
+  "objectId": "<pending-object-id>",
+  "action": "finalize",
+  "confirmSameSizeOverwrite": true,
+  "reason": "Verified the replacement object in the provider console"
+}
+```
+
+The reason must contain at least 12 characters. Finalization atomically marks the object ready, updates the bucket's used/reserved counters, clears pending metadata, and writes an audit event.
+
+## Roll back a rejected upload
+
+Rollback is allowed automatically only when provider state supports it:
+- For a new object, the provider object must be absent.
+- For an overwrite, the provider must still contain the prior object (its prior size must match, and differ from the intended size).
+
+For a same-size overwrite, size metadata is inconclusive. Only after independently verifying that the provider rejected the replacement, an operator may attest:
+
+```json
+{
+  "objectId": "<pending-object-id>",
+  "action": "rollback",
+  "confirmProviderRejected": true,
+  "reason": "Verified the original object is still intact"
+}
+```
+
+Rollback releases the reservation and either restores the prior D1 version timestamp or removes the new pending row. If provider state is missing or ambiguous, the endpoint refuses rollback and leaves the object pending.
+
+## Safety constraints
+
+- Never clear pending rows or reserved capacity manually as a first response.
+- Never finalize based only on the API's 503 response; verify the provider object.
+- Never roll back an overwrite if the provider may already contain replacement bytes.
+- The endpoint is protected by the storage service Bearer secret. Keep it out of source control, logs, screenshots, and chat.
+- The reconciliation endpoint does not delete provider objects.
+- Apply `0004_storage_pending_reconciliation.sql` only after `0003_multi_account_storage.sql` is present. The Worker must not be deployed before the schema migration is applied.
+- Production migration and Worker deployment require explicit approval. The feature branch has not applied these changes to production.
