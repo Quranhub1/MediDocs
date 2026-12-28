@@ -43,6 +43,62 @@ module.exports = function registerD1UserDataRoutes(app, { adminAuth, d1Client })
     }
   };
 
+  // Profile reads/writes are scoped to the verified Firebase UID, but the
+  // profile record itself is stored in Cloudflare D1 (not client Firestore).
+  app.get('/api/user-data/profile', async (req, res) => {
+    const actor = await authenticateUser(req, res);
+    if (!actor) return;
+    try {
+      const result = await d1Client.getDocument('users/' + actor.uid);
+      const profile = result.document?.data || null;
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.json({ success: true, source: 'cloudflare-d1', data: profile });
+    } catch (error) {
+      console.error('[D1_USER_DATA] Profile read failed:', error?.message || error);
+      return res.status(502).json({ success: false, source: 'cloudflare-d1', error: 'User profile is temporarily unavailable' });
+    }
+  });
+
+  app.post('/api/user-data/profile', async (req, res) => {
+    const actor = await authenticateUser(req, res);
+    if (!actor) return;
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    const data = {};
+    if (Object.prototype.hasOwnProperty.call(body, 'name')) {
+      if (typeof body.name !== 'string' || body.name.trim().length > 160) return res.status(400).json({ success: false, error: 'Invalid profile name' });
+      data.name = body.name.trim();
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'phone')) {
+      if (typeof body.phone !== 'string' || body.phone.trim().length > 40) return res.status(400).json({ success: false, error: 'Invalid profile phone' });
+      data.phone = body.phone.trim();
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'lastLoginAt')) data.lastLoginAt = new Date().toISOString();
+    if (!Object.keys(data).length) return res.status(400).json({ success: false, error: 'No supported profile fields supplied' });
+    try {
+      const path = 'users/' + actor.uid;
+      const existing = await d1Client.getDocument(path);
+      if (existing.document?.data) {
+        await d1Client.writeDocument(path, data, true);
+      } else {
+        await d1Client.writeDocument(path, {
+          uid: actor.uid,
+          email: String(actor.email || '').trim().toLowerCase(),
+          ...data,
+          createdAt: new Date().toISOString(),
+          role: 'user',
+          subscription: 'free',
+          subscriptionApproved: false,
+          subscriptionStatus: 'inactive',
+          banned: false
+        });
+      }
+      return res.status(200).json({ success: true, source: 'cloudflare-d1', data: { ...(existing.document?.data || {}), ...data, uid: actor.uid } });
+    } catch (error) {
+      console.error('[D1_USER_DATA] Profile write failed:', error?.message || error);
+      return res.status(502).json({ success: false, source: 'cloudflare-d1', error: 'User profile could not be saved' });
+    }
+  });
+
   app.get('/api/user-data/:collection', async (req, res) => {
     const actor = await authenticateUser(req, res);
     if (!actor) return;
