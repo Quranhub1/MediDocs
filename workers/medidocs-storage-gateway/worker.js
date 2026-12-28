@@ -304,7 +304,7 @@ async function dynamicObject(request,env,url) {
     if(!bytes.byteLength||bytes.byteLength>MAX_BYTES) return json({success:false,error:"Upload must be non-empty and no larger than 25 MiB."},413);
 
     const existing=await env.MEDIDOCS_STORAGE_DB.prepare(
-      "SELECT id,provider,account_id,bucket_id,size_bytes,state FROM medidocs_storage_objects WHERE object_key=? LIMIT 1"
+      "SELECT id,provider,account_id,bucket_id,size_bytes,state,updated_at FROM medidocs_storage_objects WHERE object_key=? LIMIT 1"
     ).bind(key).first();
     if(existing?.state==="pending") return json({success:false,error:"This object is already being updated. Retry shortly."},409);
     const oldSize=Number(existing?.size_bytes||0);
@@ -335,7 +335,7 @@ async function dynamicObject(request,env,url) {
       }
 
       if(!await reserveBucket(env,bucket,reserveBytes)) {
-        if(existing) await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready' WHERE object_key=? AND state='pending'").bind(key).run();
+        if(existing) await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=? WHERE object_key=? AND state='pending'").bind(existing.updated_at,key).run();
         else await env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE object_key=? AND state='pending'").bind(key).run();
         locked=false;
         attempts.push(bucket.bucket_name+": capacity was concurrently reserved.");
@@ -382,7 +382,7 @@ async function dynamicObject(request,env,url) {
         // about capacity or making the object appear readable prematurely.
         if(uploaded) return json({success:false,error:"The object was uploaded but its storage record needs reconciliation. Do not retry with a different key.",objectId},503);
         await finishBucket(env,bucket,reserveBytes,0);
-        if(existing) await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=? WHERE object_key=? AND state='pending'").bind(new Date().toISOString(),key).run();
+        if(existing) await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=? WHERE object_key=? AND state='pending'").bind(existing.updated_at,key).run();
         else await env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE object_key=? AND state='pending'").bind(key).run();
         locked=false;
         attempts.push(bucket.bucket_name+": "+(error?.message||"upload failed"));
