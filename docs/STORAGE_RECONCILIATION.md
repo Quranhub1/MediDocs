@@ -125,3 +125,10 @@ Accounting rules for the version ledger:
 Migration 0007 creates the schema only; it does not import provider versions, change existing usage counters, enable B2 overwrites, or enable B2 deletion. Existing B2 buckets remain fail-closed until a complete version inventory is reconciled by exact key/version ID, version count, delete-marker metadata, and byte totals. Aggregate count/byte equality alone is insufficient because different version sets can have identical totals.
 
 The next implementation stage must add paginated per-version inventory staging and exact-set comparison, safe version-specific deletion and reconciliation, and atomic B2 upload finalization that records the returned provider version ID. Until those operations and their regression tests are complete, B2 overwrites and deletes must continue returning HTTP 409. Do not apply migration 0007 to production without separate approval.
+
+
+### B2 inventory parsing and staging foundation — 2026-12-28
+
+Migration `0008_storage_version_inventory.sql` adds a scan-scoped staging table for exact provider version records. The inventory parser now recognizes both S3 `Version` and `DeleteMarker` entries, requires a key and version ID for each entry, records latest status/ETag/last-modified metadata, and counts delete markers as zero-byte version records. The regression fixture now includes a delete marker and asserts that the legacy logical-object ledger does not incorrectly verify that provider inventory.
+
+This is deliberately fail-closed, not a completed version-aware inventory implementation: page entries are not yet written into the staging table, and the final scan still compares aggregate provider totals with the legacy one-row-per-key object ledger. Migration 0008 is therefore preparatory only. Do not apply it to production or interpret a passing parser test as proof that B2 inventory is fully reconciled. The next step is to stage every page under its scan ID, compare the exact provider version-ID set against the durable version ledger, and only then allow verification.
