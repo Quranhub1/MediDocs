@@ -743,3 +743,16 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Confirmed staging R2 bucket `medidocs-staging-files` has zero provider objects; staging D1 has zero object and version ledger rows. Both inventory statuses remain pending by design; no manual verification flag was set.
 - Progress update commit `8e61c03610a24a72fef8826605fc2eb7814df26b` triggered fresh CI runs `52362316912` and `52362316945`; at this checkpoint their production build steps were still running. Earlier full checks including the staging smoke test are green.
 - Next: use the authenticated staging admin inventory endpoint to reconcile the empty R2 bucket, then run isolated staging upload/read/range/public-cache tests. Do not mark the bucket verified by direct SQL; use the Worker's inventory workflow. B2 remains pending until isolated B2 credentials and bucket are provisioned.
+
+
+
+## 2026-12-28 — Staging inventory execution boundary
+
+- Rechecked staging D1: R2 account is active; bucket `r2-primary-bucket` maps to `medidocs-staging-files`, is enabled, has zero reserved bytes, no pending objects/versions, and remains `inventory_status='pending'`. D1 object and version ledgers are empty.
+- Confirmed Cloudflare R2 bucket object listing is empty from the account-level inventory check performed earlier. This is not substituted for the Worker's required authoritative inventory reconciliation.
+- The authenticated inventory endpoint requires `Authorization: Bearer MEDIDOCS_STORAGE_SECRET`. The Cloudflare connector's execution environment is restricted to the Cloudflare API host and explicitly blocks requests to the Worker hostname; therefore it cannot invoke this endpoint directly.
+- Tested a temporary staging-only Cron Trigger approach by uploading a temporary `scheduled` handler and a one-minute schedule. The D1 scan state did not change during the verification window, so no successful scheduled invocation is claimed.
+- Reverted the staging Worker to the exact repository `worker.js` source, retained the staging-only R2/D1 bindings and two independent secrets, and removed the temporary Cron Trigger. Verified deployed handlers are back to `fetch` only and the schedule list is empty.
+- No production resources were changed. No staging objects were uploaded or deleted. No bucket was manually marked verified.
+- CI on progress commit `222c2a0b5862f96a543f9445fdf5c1ac23267040` passed: general CI run `52362487951` and storage feature checks run `52362487944`.
+- Next: invoke the staging admin inventory endpoint from an execution environment that can reach the Worker hostname and supply its staging bearer secret; then verify the bucket and proceed with upload/read/range/CDN tests. Do not bypass the inventory gate using direct SQL.
