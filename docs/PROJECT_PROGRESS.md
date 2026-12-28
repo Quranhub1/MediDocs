@@ -642,3 +642,14 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Commits: worker fix `c0cbc35fc870e60b2c17e2d05c9aa5ac2fe6f5b5`; reconciliation tests `d7087d8ffa3709fd47422568aaca27855a14a1f7`; runbook `001844b5b2d0a649a70dcc665013f89a6cd4d9f8`.
 - Current branch: `feature/storage-hardening`; PR #87 remains draft/open/unmerged. No production migration, Worker deployment, D1 mutation, provider inventory scan, provider object mutation, Render deployment, DNS change, or secret change was performed.
 - Next: verify CI for the new head; review the full stacked PR chain (#85 → #86 → #87), including migrations 0003–0008 and their compatibility; keep production unchanged pending explicit approval.
+
+
+## 2026-12-28 — Corrected reconciliation test syntax; CI rerun
+
+- The first CI attempt on commit `baa7dbf79b92383198fa23117925e82081ed481e` exposed a syntax error in the newly added test fixture (the Worker syntax check passed; the test module parser failed before executing tests). Corrected the fixture's object/method braces in `workers/medidocs-storage-gateway/worker.test.mjs`.
+- Correction commit: `c31512fd98d4983c2faa50559be2590601869e43`.
+- Fresh storage workflow run 320 (`52359572075`) is in progress; general CI run 871 (`52359572010`) is queued/in progress. Do not claim test or build success until completed.
+- Migration review: 0003 defines account/bucket/object/event tables; 0004 adds pending upload metadata; 0005 adds fail-closed inventory state and resumable cursors; 0006 adds upload/delete operation discriminator; 0007 adds retained B2 version ledger; 0008 adds scan-scoped B2 version staging. 0007/0008 reference tables introduced by 0003 and should be applied strictly after 0003. The storage branch depends on parent PR #86 (which depends on #85); required order remains #85 → #86 → #87.
+- PR #85 and #86 remain draft/open/unmerged and currently report mergeable. PR #87 remains draft/open/unmerged and currently reports mergeable. Its description still contains earlier B2 wording that predates the version-ledger implementation and should be reconciled before review/merge.
+- No production migration, Worker deployment, D1 mutation, provider inventory scan, provider object mutation, Render deployment, DNS change, or secret change was performed.
+- Next: verify storage run 320 and general CI 871; update PR #87 description so it accurately describes current B2 version ledger constraints; continue migration and endpoint review before seeking production approval.
