@@ -478,3 +478,15 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Fresh storage feature run 193 (52351588881) and general CI run 813 (52351588625) are running against this head. At the last check, both were still in dependency installation; no result is claimed.
 - PR #87 reports mergeable=true; PRs #85 and #86 also report mergeable=true. All three remain open and draft.
 - Next implementation review remains provider inventory enumeration and a deletion state machine that retains capacity accounting until provider deletion is confirmed. No provider-side delete operation is currently exposed by the multi-account object API.
+
+
+## 2026-12-28 — Paginated provider inventory scanner
+
+- Implemented authenticated POST /v1/admin/inventory with start/continue actions. Each request scans one provider page and persists scan ID, cursor, object count, and bytes, avoiding a single long-running full-bucket request.
+- R2 inventory uses the bound bucket list cursor. B2 inventory uses S3 ListObjectVersions pagination so stored noncurrent versions are included in the comparison rather than silently counting only current keys.
+- Starting a scan moves the bucket to inventory_status=pending and refuses to start while pending uploads or reserved capacity exist. Allocation remains blocked during the scan.
+- Finalization compares provider object count/bytes with ready D1 object count/bytes and pending count. Only an exact match sets inventory_status=verified; mismatches set stale and create an audit event. Stale scan IDs and competing page updates return HTTP 409.
+- Added regression tests for exact-match verification, provider/D1 mismatch, auth enforcement, and resumed R2 pagination.
+- Commits: 9f01971240245df323161e7111237664853334fb (scanner endpoint); a81b0a042938c5395647f7cee32bbf5c8544ad37 (scan state migration); 955cd07abd7fe54d98ca6ca7bc6c7cb54f3dcda3 (legacy B2 credentials compatibility); aaf1d5154b6c8e2bb8c7ec3d95aff4d394dd8a7b and bfe79b5a17faf59fb8bc83261ab38a8934f8f6fe (inventory tests); 2a5a64bdd371b1e0ec9dbdcf5c29e6527c8be0d4 (pagination test); 9ff939964cef228d16224856980c6db187d73c9d (pagination and totals validation).
+- This code is not deployed. Migration 0005 remains unapplied in production. Provider inventory requests have not been run against live buckets.
+- Next: verify current PR CI, add B2 ListObjectVersions pagination regression coverage, then design the deletion state machine. B2 inventory requires a key with list-version permission; if the provider denies it, the bucket remains pending and cannot allocate uploads.
