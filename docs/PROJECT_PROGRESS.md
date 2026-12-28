@@ -520,3 +520,13 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Storage runs 224 (52352540803), 226 (52352576647), and 229 (52352613608) were started for these successive code changes; the latest run was queued at the last inspection. No passing result is claimed until run 229 completes.
 - Deletion of historical B2 versions is explicitly out of scope; the current delete route removes the current key and the inventory scanner will continue to detect any remaining stored versions as a D1/provider mismatch.
 - No production migration, deployment, inventory scan, or provider object mutation was performed.
+
+
+## 2026-12-28 — Backblaze version accounting safety correction
+
+- Verified Backblaze's documented S3 semantics: name-only DELETE inserts a delete marker; older versions remain stored. A successful name-only DELETE therefore cannot justify decrementing D1 used_bytes. B2 is versioned by default, and overwrites create additional stored versions.
+- Corrected the deletion design: the authenticated delete lifecycle is currently R2-only. B2 name-only deletes now return HTTP 409 before changing D1. B2 overwrites of an existing D1 object also return HTTP 409 until a version-aware retention/accounting workflow is implemented. New B2 keys remain supported once inventory is verified.
+- Added regression tests for B2 overwrite/delete rejection. Updated docs/STORAGE_RECONCILIATION.md and PR #87 description to explain this restriction and its capacity-accounting rationale.
+- Official Backblaze references consulted: S3 Delete Object semantics (versionId required for permanent version deletion) and S3-compatible app-key capabilities for ListObjectVersions. The inventory scanner requires the B2 key's listAllBucketNames capability for version listing.
+- Storage run 229 (52352613608) passed syntax but had 2 test assertion/mock failures in R2 delete audit verification and delete reconciliation. Corrected the assertions/mock in commit 93e0829485e279874eda929cf39e3534f0f274ee. Latest storage run 242 (52352890058) is validating the corrected tests and B2 guards; no pass is claimed yet.
+- No production migration, deployment, provider inventory scan, or provider object operation was performed.
