@@ -644,8 +644,9 @@ test("provider inventory resumes paginated R2 scans without double-counting page
 });
 
 
-test("Backblaze inventory paginates all stored object versions before verification", async () => {
+test("Backblaze inventory stages every version page and fails closed on an exact-set mismatch", async () => {
   const bucket={id:"b2-primary-bucket",account_id:"account-b2",provider:"backblaze-b2",bucket_name:"medidocs-archive",endpoint:"https://s3.us-east-005.backblazeb2.com",region:"us-east-005",enabled:1,capacity_bytes:9500000000,used_bytes:12,reserved_bytes:0,inventory_scan_id:null,inventory_scan_cursor:null,inventory_scan_object_count:0,inventory_scan_bytes:0,account_status:"active"};
+  const batches=[];
   const db={
     prepare(sql) {
       return {bind(...args) {return {
@@ -653,17 +654,21 @@ test("Backblaze inventory paginates all stored object versions before verificati
         async first() {
           if(sql.includes("SELECT b.*")) return {...bucket};
           if(sql.includes("SELECT COUNT(*) AS count FROM medidocs_storage_objects")) return {count:0};
-          if(sql.includes("SELECT COUNT(*) AS object_count")) return {object_count:2,bytes:12,pending_count:0};
+          if(sql.includes("AS provider_count")) return {provider_count:3,provider_bytes:12,ledger_count:2,ledger_bytes:12,provider_only_or_different:1,ledger_only:0};
           return null;
         },
         async run() {
           if(sql.includes("UPDATE medidocs_storage_buckets SET inventory_status='pending'")) {bucket.inventory_scan_id=args[0];bucket.inventory_scan_cursor=null;bucket.inventory_scan_object_count=0;bucket.inventory_scan_bytes=0;}
-          else if(sql.includes("UPDATE medidocs_storage_buckets SET inventory_scan_cursor=?")) {bucket.inventory_scan_cursor=args[0];bucket.inventory_scan_object_count=args[1];bucket.inventory_scan_bytes=args[2];}
           return {meta:{changes:1}};
         }
       };}};
     },
-    async batch() {return [{meta:{changes:1}},{meta:{changes:1}}];}
+    async batch(items) {
+      batches.push(items);
+      const cursor=items.find(item=>item.sql.includes("UPDATE medidocs_storage_buckets SET inventory_scan_cursor=?"));
+      if(cursor){bucket.inventory_scan_cursor=cursor.args[0];bucket.inventory_scan_object_count=cursor.args[1];bucket.inventory_scan_bytes=cursor.args[2];}
+      return items.map(()=>({meta:{changes:1}}));
+    }
   };
   const env={MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",B2_KEY_ID:"test-key-id",B2_APPLICATION_KEY:"test-application-key"};
   const originalFetch=globalThis.fetch;
@@ -674,15 +679,18 @@ test("Backblaze inventory paginates all stored object versions before verificati
   ];
   globalThis.fetch=async target=>{queries.push(new URL(target).search);return new Response(xmlPages.shift(),{status:200});};
   try {
-    const start=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({bucketId:"b2-primary-bucket",action:"start"})}),env);
-    const startData=await start.json();
+    const startResponse=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({bucketId:"b2-primary-bucket",action:"start"})}),env);
+    const startData=await startResponse.json();
     assert.equal(startData.complete,false,JSON.stringify(startData));
-    const finish=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({bucketId:"b2-primary-bucket",action:"continue",scanId:startData.scanId})}),env);
-    const finishData=await finish.json();
+    assert.ok(batches[0].some(statement=>statement.sql.includes("medidocs_storage_version_inventory")));
+    const finishResponse=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({bucketId:"b2-primary-bucket",action:"continue",scanId:startData.scanId})}),env);
+    const finishData=await finishResponse.json();
     assert.equal(finishData.complete,true);
-    assert.equal(finishData.verified,false,"delete markers and historical versions cannot be reconciled against the legacy one-row-per-key ledger");
+    assert.equal(finishData.verified,false,"provider and durable version ledger differ by exact key/version ID");
     assert.deepEqual(finishData.provider,{objectCount:3,bytes:12});
-    assert.match(finishData.reason,/provider objects=3, bytes=12/);
+    assert.match(finishData.reason,/provider-only\/different=1/);
+    assert.ok(batches[1].some(statement=>statement.sql.includes("medidocs_storage_version_inventory")));
+    assert.ok(batches[1].some(statement=>statement.sql.includes("__finalizing__")));
     assert.match(queries[0],/versions=/);
     assert.match(queries[1],/key-marker=/);
     assert.match(queries[1],/version-id-marker=/);
@@ -690,7 +698,6 @@ test("Backblaze inventory paginates all stored object versions before verificati
     globalThis.fetch=originalFetch;
   }
 });
-
 
 test("confirmed R2 deletion removes the D1 object and decrements bucket usage atomically", async () => {
   const row={id:"object-delete-1",object_key:"documents/private/remove.pdf",provider:"cloudflare-r2",account_id:"account-1",bucket_id:"r2-main",size_bytes:7,state:"ready",updated_at:"2026-12-28T12:00:00.000Z",account_status:"active"};
