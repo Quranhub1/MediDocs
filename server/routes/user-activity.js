@@ -1,5 +1,3 @@
-'use strict';
-
 const parseTime = (value) => {
   if (!value) return 0;
   if (typeof value === 'number') return value < 1e12 ? value * 1000 : value;
