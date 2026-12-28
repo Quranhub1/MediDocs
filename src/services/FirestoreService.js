@@ -76,32 +76,41 @@ const convertTimestamp = (timestamp) => {
   return null;
 };
 
-// Resource discovery is served through the backend index so browsers do not need
-// a collection-group listener over the entire resource hierarchy.
-export const subscribeToCourses = (onData, onError) => {
-  if (!db) return () => {};
-  return onSnapshot(
-    collection(db, 'RESOURCES_STUDYPEDIA'),
-    (snapshot) => {
-      const courses = snapshot.docs.map((item) => {
-        const data = item.data();
-        return {
-          id: item.id,
-          ...data,
-          // Preserve the course's Firestore description explicitly for CourseGrid.
-          description: typeof data.description === 'string' ? data.description.trim() : '',
-          name: data.name || item.id,
-          createdAtDate: convertTimestamp(data.createdAt)
-        };
-      });
-      onData(courses);
-    },
-    (error) => {
-      console.error('[REALTIME] Courses listener failed:', error);
-      if (onError) onError(error);
+// Resource hierarchy reads are served by the authenticated application backend
+// and Cloudflare D1. Polling replaces Firestore snapshot listeners during migration.
+const subscribeToResourceCollection = (path, onData, onError, normalize = (items) => items) => {
+  let disposed = false;
+  let timer = null;
+  const load = async () => {
+    try {
+      const result = await fetchResourceCollection(path, false);
+      if (!disposed && result.success) onData(normalize(result.data || []));
+      else if (!disposed) throw new Error(result.error || 'Resource collection unavailable');
+    } catch (error) {
+      if (!disposed && onError) onError(error);
     }
-  );
+  };
+  void load();
+  timer = window.setInterval(() => {
+    if (!disposed && document.visibilityState === 'visible') void load();
+  }, 5 * 60 * 1000);
+  return () => {
+    disposed = true;
+    if (timer) window.clearInterval(timer);
+  };
 };
+
+export const subscribeToCourses = (onData, onError) => subscribeToResourceCollection(
+  'RESOURCES_STUDYPEDIA',
+  onData,
+  onError,
+  (items) => items.map((item) => ({
+    ...item,
+    description: typeof item.description === 'string' ? item.description.trim() : '',
+    name: item.name || item.id,
+    createdAtDate: convertTimestamp(item.createdAt)
+  }))
+);
 
 export const subscribeToAllResources = (onData, onError) => {
   let disposed = false;
@@ -167,137 +176,66 @@ const writeCachedSemesters = (courseId, semesters) => {
 };
 
 export const subscribeToSemesters = (courseId, onData, onError) => {
-  if (!db || !courseId) {
-    const error = new Error(!db ? 'Firestore is not configured' : 'A course ID is required to load semesters');
-    console.error('[REALTIME] Cannot subscribe to semesters:', error.message);
+  if (!courseId) {
+    const error = new Error('A course ID is required to load semesters');
     if (onError) onError(error);
     return () => {};
   }
-
-  // Render the last-known semesters synchronously so returning users do not
-  // wait for a network round trip. The live listener refreshes this cache.
   const cachedSemesters = readCachedSemesters(courseId);
   if (cachedSemesters.length) onData(cachedSemesters);
-
-  return onSnapshot(
-    collection(db, `RESOURCES_STUDYPEDIA/${courseId}/semesters`),
-    (snapshot) => {
-      const semesters = normalizeSemesters(snapshot.docs);
+  return subscribeToResourceCollection(
+    `RESOURCES_STUDYPEDIA/${courseId}/semesters`,
+    (items) => {
+      const semesters = normalizeSemesters(items);
       writeCachedSemesters(courseId, semesters);
       onData(semesters);
     },
-    (error) => {
-      console.error('[REALTIME] Semesters listener failed:', error);
-      if (onError) onError(error);
-    }
+    onError
   );
 };
 
 export const subscribeToCourseUnits = (courseId, semesterId, onData, onError) => {
-  if (!db || !courseId || !semesterId) return () => {};
-  return onSnapshot(
-    collection(db, `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits`),
-    (snapshot) => onData(snapshot.docs.map((item) => ({
-      id: item.id,
-      ...item.data(),
-      name: item.data().name || item.id,
-      createdAtDate: convertTimestamp(item.data().createdAt)
-    }))),
-    (error) => {
-      console.error('[REALTIME] Course units listener failed:', error);
-      if (onError) onError(error);
-    }
+  if (!courseId || !semesterId) return () => {};
+  return subscribeToResourceCollection(
+    `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits`,
+    onData,
+    onError,
+    (items) => items.map((item) => ({
+      ...item,
+      name: item.name || item.id,
+      createdAtDate: convertTimestamp(item.createdAt)
+    }))
   );
 };
 
 export const subscribeToDocuments = (courseId, semesterId, unitId, onData, onError) => {
-  if (!db || !courseId || !semesterId || !unitId) return () => {};
-
+  if (!courseId || !semesterId || !unitId) return () => {};
   const path = `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits/${unitId}/documents`;
-  return onSnapshot(
-    collection(db, path),
-    (snapshot) => {
-      const documents = snapshot.docs.map((item) => {
-        const data = item.data();
-        return {
-          id: item.id,
-          ...data,
-          fileUrl: data.fileUrl || data.filePath || data.url || '',
-          // Normalize legacy thumbnail aliases into the canonical card field.
-          thumbnailUrl: [
-            data.thumbnailUrl,
-            data.thumbnail,
-            data.thumbnailURL,
-            data.thumbnail_url,
-            data.previewUrl,
-            data.coverImageUrl
-          ].find((value) => typeof value === 'string' && value.trim())?.trim() || '',
-          fullPath: data.fullPath || `${path}/${item.id}`,
-          status: data.status || 'free',
-          courseId,
-          semesterId,
-          unitId,
-          courseName: data.courseName || data.course || courseId,
-          semesterName: data.semesterName || semesterId,
-          unitName: data.unitName || data.unit || unitId,
-          createdAtDate: convertTimestamp(data.createdAt)
-        };
-      }).filter((item) => item.status !== 'deleted');
-      onData(documents);
-    },
-    (error) => {
-      console.error('[REALTIME] Documents listener failed:', error);
-      if (onError) onError(error);
-    }
-  );
+  return subscribeToResourceCollection(path, (items) => {
+    const documents = items.map((data) => ({
+      ...data,
+      fileUrl: data.fileUrl || data.filePath || data.url || '',
+      thumbnailUrl: [
+        data.thumbnailUrl, data.thumbnail, data.thumbnailURL,
+        data.thumbnail_url, data.previewUrl, data.coverImageUrl
+      ].find((value) => typeof value === 'string' && value.trim())?.trim() || '',
+      fullPath: data.fullPath || `${path}/${data.id}`,
+      status: data.status || 'free',
+      courseId,
+      semesterId,
+      unitId,
+      courseName: data.courseName || data.course || courseId,
+      semesterName: data.semesterName || semesterId,
+      unitName: data.unitName || data.unit || unitId,
+      createdAtDate: convertTimestamp(data.createdAt)
+    })).filter((item) => item.status !== 'deleted');
+    onData(documents);
+  }, onError);
 };
 
 // Latest resources follow Studypedia's collec// Latest resources are served from the backend resource index. This keeps the
 // homepage independent of collection-group Firestore permissions and avoids a
 // collection-group read against the entire documents hierarchy.
-const fetchLatestDocumentsFromFirestore = async (maxItems = 10) => {
-  if (!db) throw new Error('Firestore is not configured');
-
-  const documentsQuery = collectionGroup(db, 'documents');
-  let snapshot = null;
-
-  // During backend/API outages, use local cache only. A network collection-group
-  // query here would repeat the expensive read that may have caused Firestore
-  // RESOURCE_EXHAUSTED and amplify the outage on every homepage load.
-  try {
-    const cached = await getDocsFromCache(documentsQuery);
-    if (!cached.empty) snapshot = cached;
-  } catch {
-    // No local cache is available; return an empty result without network reads.
-  }
-
-  if (!snapshot) return [];
-
-  const data = snapshot.docs.map((item) => {
-    const parts = item.ref.path.split('/');
-    const raw = item.data() || {};
-    const createdAtDate = convertTimestamp(raw.createdAt);
-    return {
-      id: item.id,
-      ...raw,
-      courseId: raw.courseId || parts[1] || '',
-      semesterId: raw.semesterId || parts[3] || '',
-      unitId: raw.unitId || (parts[5] === 'courseunits' ? parts[6] : ''),
-      fullPath: item.ref.path,
-      status: raw.status || 'free',
-      createdAtDate
-    };
-  }).filter((item) => item.status !== 'deleted');
-
-  data.sort((a, b) => {
-    if (String(a.time || '').toLowerCase() === 'latest' && String(b.time || '').toLowerCase() !== 'latest') return -1;
-    if (String(a.time || '').toLowerCase() !== 'latest' && String(b.time || '').toLowerCase() === 'latest') return 1;
-    return (b.createdAtDate?.getTime?.() || 0) - (a.createdAtDate?.getTime?.() || 0);
-  });
-
-  return data.slice(0, Math.max(1, Math.min(50, Number(maxItems) || 10)));
-};
-
 const LATEST_DOCUMENTS_CACHE_KEY = 'medidocs_latest_documents_v1';
 
 const normalizeLatestDocuments = (items, maxItems) => (Array.isArray(items) ? items : [])
@@ -362,11 +300,6 @@ export const fetchLatestDocuments = async (maxItems = 10, forceRefresh = false) 
     const cachedData = readCachedLatestDocuments(maxItems);
     if (cachedData.length > 0) return { success: true, data: cachedData, stale: true, fallback: 'local-cache' };
 
-    // Firestore's local SDK cache is the final fallback; never issue an extra
-    // network collection-group scan just because the backend index failed.
-    const fallbackData = await fetchLatestDocumentsFromFirestore(maxItems);
-    if (fallbackData.length > 0) return { success: true, data: fallbackData, fallback: true };
-
     if (result?.success) return { success: true, data: [] };
     return {
       success: false,
@@ -377,12 +310,6 @@ export const fetchLatestDocuments = async (maxItems = 10, forceRefresh = false) 
     console.error('[REALTIME] Latest-document index failed; using cached documents:', error);
     const cachedData = readCachedLatestDocuments(maxItems);
     if (cachedData.length > 0) return { success: true, data: cachedData, stale: true, fallback: 'local-cache' };
-    try {
-      const fallbackData = await fetchLatestDocumentsFromFirestore(maxItems);
-      if (fallbackData.length > 0) return { success: true, data: fallbackData, fallback: true };
-    } catch (fallbackError) {
-      console.error('[REALTIME] Latest-document Firestore cache fallback failed:', fallbackError);
-    }
     return { success: false, error: error?.message || 'Resource index unavailable', data: [] };
   }
 };
@@ -397,41 +324,32 @@ let resourceIndexFailureError = null;
 
 const collectionCache = new Map();
 const COLLECTION_CACHE_MS = 5 * 60 * 1000;
-const getCachedCollection = async (path, forceRefresh = false) => {
-  if (!db) return { success: false, error: 'Firestore is not configured', data: [] };
-  const ref = collection(db, path);
-  const memory = collectionCache.get(path);
+const fetchResourceCollection = async (path, forceRefresh = false) => {
+  const params = new URLSearchParams({ path, limit: '1000' });
+  if (forceRefresh) params.set('refresh', '1');
+  const response = await fetch(`/api/resources/collection?${params.toString()}`, {
+    headers: { Accept: 'application/json' },
+    cache: forceRefresh ? 'no-store' : 'default'
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.success) {
+    throw new Error(result.error || `D1 resource collection request failed (HTTP ${response.status})`);
+  }
+  return result;
+};
 
-  // Reuse a fresh in-memory result first, but do not let an old tab-local
-  // snapshot mask server changes indefinitely.
+const getCachedCollection = async (path, forceRefresh = false) => {
+  const memory = collectionCache.get(path);
   if (!forceRefresh && memory && Date.now() - memory.cachedAt < COLLECTION_CACHE_MS) {
     return { success: true, data: memory.data, fromCache: true };
   }
-
   try {
-    // getDocs prefers the server and falls back according to the Firestore SDK's
-    // network/cache behavior, unlike getDocsFromCache which always returns stale
-    // local data whenever any cached snapshot exists.
-    const snapshot = await getDocs(ref);
-    const data = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+    const result = await fetchResourceCollection(path, forceRefresh);
+    const data = result.data || [];
     collectionCache.set(path, { data, cachedAt: Date.now() });
     return { success: true, data };
   } catch (error) {
-    // Preserve offline access: use Firestore's local snapshot, then the last
-    // in-memory result if the SDK has no cached documents for this collection.
-    try {
-      const cached = await getDocsFromCache(ref);
-      if (!cached.empty) {
-        const data = cached.docs.map((item) => ({ id: item.id, ...item.data() }));
-        collectionCache.set(path, { data, cachedAt: Date.now() });
-        return { success: true, data, fromCache: true, stale: true };
-      }
-    } catch (cacheError) {
-      console.info('[CACHE] No local cache for', path);
-    }
-    if (memory?.data?.length) {
-      return { success: true, data: memory.data, fromCache: true, stale: true };
-    }
+    if (memory?.data) return { success: true, data: memory.data, fromCache: true, stale: true };
     throw error;
   }
 };
@@ -824,22 +742,18 @@ export const fetchDocuments = async (courseId, semesterId, unitId) => {
     }
 
     const path = `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits/${unitId}/documents`;
-    const snapshot = await getDocs(collection(db, path));
-    const data = snapshot.docs.map((item) => {
-      const itemData = item.data();
-      return {
-        id: item.id,
-        ...itemData,
-        status: itemData.status || 'free',
-        courseId,
-        semesterId,
-        unitId,
-        courseName: itemData.courseName || itemData.course || courseId,
-        semesterName: itemData.semesterName || semesterId,
-        unitName: itemData.unitName || itemData.unit || unitId,
-        createdAtDate: convertTimestamp(itemData.createdAt)
-      };
-    }).filter((item) => item.status !== 'deleted');
+    const result = await getCachedCollection(path, true);
+    const data = result.data.map((item) => ({
+      ...item,
+      status: item.status || 'free',
+      courseId,
+      semesterId,
+      unitId,
+      courseName: item.courseName || item.course || courseId,
+      semesterName: item.semesterName || semesterId,
+      unitName: item.unitName || item.unit || unitId,
+      createdAtDate: convertTimestamp(item.createdAt)
+    })).filter((item) => item.status !== 'deleted');
 
     return { success: true, data };
   } catch (error) {
