@@ -500,14 +500,15 @@ async function reconcilePending(request,env) {
     if(oldSize===intendedSize&&(!body.confirmSameSizeOverwrite||String(body.reason||"").trim().length<12)) return json({success:false,error:"Same-size overwrite cannot be distinguished by HEAD metadata alone. Verify the provider object, then retry with confirmSameSizeOverwrite=true and a reason of at least 12 characters.",providerSize,intendedSize},409);
     const now=new Date().toISOString();
     const visibility=row.pending_visibility==="public"?"public":"private";
-    await env.MEDIDOCS_STORAGE_DB.batch([
-      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET size_bytes=?,content_type=?,etag=?,visibility=?,state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE id=? AND state='pending'")
-        .bind(intendedSize,row.pending_content_type||"application/octet-stream",providerEtag,visibility,now,objectId),
+    const results=await env.MEDIDOCS_STORAGE_DB.batch([
+      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET size_bytes=?,content_type=?,etag=?,visibility=?,state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE id=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+        .bind(intendedSize,row.pending_content_type||"application/octet-stream",providerEtag,visibility,now,objectId,row.bucket_id),
       env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=? AND changes()=1")
         .bind(reserved,intendedSize-oldSize,now,row.bucket_id),
       env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
         .bind(makeId(),"object.upload.reconciled",row.account_id,row.bucket_id,objectId,intendedSize-oldSize,JSON.stringify({key:row.object_key,providerSize,action:"finalize",operatorReason:String(body.reason||"").trim()||null,confirmedSameSizeOverwrite:oldSize===intendedSize}),now)
     ]);
+    if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1) return json({success:false,error:"Pending object changed during reconciliation; no reservation was released. Refresh the pending-object list."},409);
     return json({success:true,action:"finalized",objectId,size:intendedSize,visibility,version:now});
   }
 
@@ -524,21 +525,23 @@ async function reconcilePending(request,env) {
   const now=new Date().toISOString();
   if(oldSize>0) {
     if(!row.pending_previous_updated_at) return json({success:false,error:"Previous object version metadata is missing; rollback was refused."},409);
-    await env.MEDIDOCS_STORAGE_DB.batch([
-      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE id=? AND state='pending'")
-        .bind(row.pending_previous_updated_at,objectId),
+    const results=await env.MEDIDOCS_STORAGE_DB.batch([
+      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE id=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+        .bind(row.pending_previous_updated_at,objectId,row.bucket_id),
       env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),updated_at=? WHERE id=? AND changes()=1")
         .bind(reserved,now,row.bucket_id),
       env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
         .bind(makeId(),"object.upload.reconciled_rollback",row.account_id,row.bucket_id,objectId,0,JSON.stringify({key:row.object_key,providerSize,action:"rollback",operatorReason:String(body.reason||"").trim()||null,confirmedProviderRejected:body.confirmProviderRejected===true}),now)
     ]);
+    if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1) return json({success:false,error:"Pending object changed during reconciliation; no reservation was released. Refresh the pending-object list."},409);
   } else {
-    await env.MEDIDOCS_STORAGE_DB.batch([
-      env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE id=? AND state='pending'").bind(objectId),
+    const results=await env.MEDIDOCS_STORAGE_DB.batch([
+      env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE id=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)").bind(objectId,row.bucket_id),
       env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),updated_at=? WHERE id=? AND changes()=1").bind(reserved,now,row.bucket_id),
       env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
         .bind(makeId(),"object.upload.reconciled_rollback",row.account_id,row.bucket_id,objectId,0,JSON.stringify({key:row.object_key,providerSize,action:"rollback"}),now)
     ]);
+    if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1) return json({success:false,error:"Pending object changed during reconciliation; no reservation was released. Refresh the pending-object list."},409);
   }
   return json({success:true,action:"rolled_back",objectId});
 }
