@@ -469,7 +469,10 @@ async function providerInventoryPage(env,bucket,credentials,cursor) {
     if(!env.MEDIDOCS_R2) throw new Error("R2 binding is unavailable.");
     const page=await env.MEDIDOCS_R2.list({limit:1000,...(cursor?{cursor}: {})});
     const objects=page.objects||[];
-    return {count:objects.length,bytes:objects.reduce((sum,item)=>sum+Number(item.size||0),0),truncated:Boolean(page.truncated),cursor:page.truncated?page.cursor:null};
+    const bytes=objects.reduce((sum,item)=>sum+Number(item.size||0),0);
+    if(page.truncated&&!page.cursor) throw new Error("R2 returned an incomplete inventory pagination cursor.");
+    if(!Number.isSafeInteger(bytes)||bytes<0) throw new Error("R2 returned invalid object sizes during inventory.");
+    return {count:objects.length,bytes,truncated:Boolean(page.truncated),cursor:page.truncated?page.cursor:null};
   }
   const marker=cursor?JSON.parse(cursor):{};
   const parts=["max-keys=1000","versions="];
@@ -522,6 +525,7 @@ async function inventoryBucket(request,env) {
   catch(error) { return json({success:false,error:error?.message||"Provider inventory page failed.",scanId:row.inventory_scan_id,retryable:true},502); }
   const totalCount=Number(row.inventory_scan_object_count||0)+page.count;
   const totalBytes=Number(row.inventory_scan_bytes||0)+page.bytes;
+  if(!Number.isSafeInteger(totalCount)||!Number.isSafeInteger(totalBytes)||totalCount<0||totalBytes<0) return json({success:false,error:"Provider inventory totals exceeded safe accounting limits; bucket remains unavailable."},409);
   const now=new Date().toISOString();
   if(page.truncated) {
     const next=await env.MEDIDOCS_STORAGE_DB.prepare(
