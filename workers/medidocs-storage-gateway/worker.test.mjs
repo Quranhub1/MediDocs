@@ -326,3 +326,67 @@ test("admin reconciliation refuses same-size overwrite finalization without expl
   assert.equal(response.status, 409);
   assert.match((await response.json()).error, /Same-size overwrite/);
 });
+
+
+test("ambiguous B2 PUT network failure keeps the new object pending and retains its reservation", async () => {
+  const bucket = {
+    id: "b2-primary-bucket",
+    provider: "backblaze-b2",
+    account_id: "b2-primary-account",
+    bucket_name: "medidocs-archive",
+    endpoint: "https://s3.us-east-005.backblazeb2.com",
+    region: "us-east-005",
+    enabled: 1,
+    credential_ciphertext: null,
+    credential_iv: null
+  };
+  let objectState = "missing";
+  let reservationReleased = false;
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            async first() {
+              if (sql.includes("SELECT id,provider,account_id,bucket_id,size_bytes,state,updated_at")) return null;
+              if (sql.includes("RETURNING id") && sql.includes("reserved_bytes")) return { id: bucket.id };
+              return null;
+            },
+            async all() {
+              if (sql.includes("FROM medidocs_storage_buckets b")) return { results: [bucket] };
+              return { results: [] };
+            },
+            async run() {
+              if (sql.includes("INSERT INTO medidocs_storage_objects")) objectState = "pending";
+              if (sql.includes("DELETE FROM medidocs_storage_objects")) objectState = "deleted";
+              if (sql.includes("SET state='ready'")) objectState = "ready";
+              if (sql.includes("reserved_bytes=MAX(0,reserved_bytes-?")) reservationReleased = true;
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    },
+    async batch() { throw new Error("D1 finalization must not run after an ambiguous B2 response"); }
+  };
+  const env = {
+    MEDIDOCS_STORAGE_SECRET: "test-secret",
+    MEDIDOCS_STORAGE_DB: db,
+    B2_KEY_ID: "test-key-id",
+    B2_APPLICATION_KEY: "test-application-key"
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("simulated B2 connection reset after dispatch"); };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://gateway.invalid/v2/object?key=" + encodeURIComponent("documents/new-b2-object.pdf"),
+      { method: "PUT", headers: { authorization: "Bearer test-secret", "content-type": "application/pdf" }, body: "replacement bytes" }
+    ), env);
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).reconciliationRequired, true);
+    assert.equal(objectState, "pending");
+    assert.equal(reservationReleased, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
