@@ -897,3 +897,42 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The legacy Firestore resource-index fallback is also sanitized before returning public data.
 - PR #89 CI run 903 is in progress. No Render production deployment has occurred yet. The app branch remains open against `main` pending CI and review.
 - CDN delivery from R2 remains blocked by the empty production R2 bucket and the incomplete storage-ledger/inventory setup; no private document is marked public and no cache bypass was introduced.
+
+
+## 2026-12-28 — D1-only resource catalogue cutover preparation
+
+- Created branch `production/d1-only-resource-catalogue` from the current production `main` line; production Render remains configured to deploy `main` and has not been changed.
+- Changed the resource collection and index API handlers to fail closed on D1 configuration/gateway errors and to return empty D1 results directly. They no longer call the legacy Firestore handlers.
+- Changed course, semester, unit, document and latest-document catalogue reads to use the D1 API and existing local/in-memory caches only. Removed the Firestore collection listener and Firestore local-cache fallback from the catalogue path.
+- Changed the resource-count endpoint to count imported document rows through the existing D1 gateway, with the response explicitly marked partial because the Firestore export checkpoint is not complete.
+- Firebase Authentication and the existing Firebase Storage path remain enabled. Firestore-backed profiles, payments, admin operations and other non-catalogue features have not been removed in this scoped change.
+- Production Render environment audit confirmed the D1 URL and secret variable names are present (values were not accessed). Live requests are still returning `401 Unauthorized`; this credential mismatch must be resolved before deploying the D1-only catalogue, otherwise course/document reads will fail closed rather than falling back to Firestore.
+- Added/updated route regression coverage for empty D1 collections and gateway errors. CI and full browser E2E verification are pending. No production deployment, environment-variable change, secret read/write, D1 mutation, Firestore mutation, payment action, or customer-data change was performed.
+
+### Follow-up validation note
+- Removed the now-unused Firestore collection-group/cache helper from the latest-document catalogue path and simplified the all-documents loader to return the D1 index result directly.
+- Opened draft PR #90 against `main`: https://github.com/Quranhub1/MediDocs/pull/90. Latest branch commit at this note is `34d4944aa50b6c2d75c525494af2fc6aaa473969`.
+- GitHub Actions CI run #910 was observed running against the preceding commit `7f7beb071ab3236f712bf4f83aee3865c9571e0b`; the latest cleanup commit still needs CI validation.
+- PR #90 is intentionally not merged or deployed. Production remains on the existing deployment until D1 authorization returns successful live responses.
+
+### 2026-12-28 — D1 gateway credential connection audit
+- Confirmed Render production has `MEDIDOCS_D1_API_URL` and `MEDIDOCS_D1_API_SECRET` configured (names only; secret values remain hidden).
+- Confirmed the deployed `medidocs-d1-gateway` Worker has a secret binding named `MEDIDOCS_D1_SECRET` and the production D1 binding `MEDIDOCS_DB`.
+- Confirmed the app sends `Authorization: Bearer <MEDIDOCS_D1_API_SECRET>`; the Worker validates the Bearer token against `MEDIDOCS_D1_SECRET`. The header protocol and variable names are compatible; the observed 401 means the stored secret values do not match, or the prior logs predate the latest variable update.
+- A synchronized secret rotation was not performed: secret values are not readable through either provider, and the attempted cross-provider write was blocked by the credential safety boundary. No secret value was exposed.
+- Next: set the same value in Render `MEDIDOCS_D1_API_SECRET` and Cloudflare Worker secret `MEDIDOCS_D1_SECRET`, then redeploy both services and run a signed production D1 read. Do not deploy the D1-only catalogue PR until this check returns 200.
+
+
+### 2026-12-28 — D1 credential rotation follow-up and PR validation
+- User completed a fresh production D1 gateway secret rotation: the existing Cloudflare Worker `medidocs-d1-gateway` accepted an updated `MEDIDOCS_D1_SECRET`, the matching value was placed in Render's `MEDIDOCS_D1_API_SECRET`, and Render completed a redeployment at approximately 20:51 UTC. Secret values were not accessed or recorded.
+- Post-redeployment Render log inspection found no new D1 catalogue request or explicit D1 gateway 401/200 response in the inspected window. The observed post-deploy errors were still Firestore quota-exhaustion events from the currently deployed `main` application. Therefore the credential rotation is confirmed as performed, but an authenticated D1 read is not yet verified.
+- PR #90 remains open, draft, and unmerged. Latest head `c8b6ab3b9d4a299abf2adaa338d8fff74d177e6d`; GitHub Actions CI for that exact head completed successfully. Changed files remain limited to the D1-only catalogue route, catalogue client service, resource count, tests, and this progress log.
+- Production Render is still serving the `main` branch; PR #90 has not been deployed. Do not treat the CI result as production E2E validation. Next validation must exercise the existing deployed D1 gateway using the synchronized credential and verify the catalogue API returns D1-backed data before considering a production cutover.
+- No production app deployment from PR #90, D1 mutation, Firestore mutation, R2 mutation, payment/customer-data change, or DNS change was performed in this follow-up.
+
+
+### 2026-12-28 — Remaining Firestore feature inventory
+- Audited the D1-only branch's remaining user-data call sites. `src/context/BookmarkContext.js` still uses Firestore for per-user bookmarks/recent searches and public trending reads; `src/context/StudyContext.js` still uses Firestore for study state, document stats, learning reviews, badges, flashcards, quizzes, notes, and study transactions; `src/components/StudyTimeTracker.js` still persists study-time/streak records in Firestore; `src/components/UserProfile.js` still writes profile fields to Firestore; `src/components/StudyGroups.js` still stores groups and messages in Firestore.
+- `src/services/FirestoreService.js` still contains privileged user and payment reads/writes, subscription activation/expiry logic, payment approval/decline transactions, and Firebase Storage upload/list/delete helpers. These are high-risk business workflows and are explicitly excluded from the catalogue-only PR.
+- The current D1 Worker uses a single backend bearer secret for generic document operations. That credential must remain server-side. Any user-facing D1 API must first verify the Firebase ID token on the server and derive the owner UID from the verified token; it must never accept a client-selected UID as authorization. Admin and payment workflows need separate role checks and transactional invariants.
+- No profile, bookmark, study, group, payment, subscription, or admin data was migrated or mutated in this audit. Next implementation phase should add owner-scoped backend APIs for low-risk user features (profile, bookmarks, recent searches, study state/time) and replace the matching client Firestore calls, with tests for missing/invalid tokens and cross-user access denial. Study groups and payment/subscription workflows require separate authorization and transaction reviews.
