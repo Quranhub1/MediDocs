@@ -133,7 +133,6 @@ export const getDocumentContentUrl = (doc, options = {}) => {
   const url = getDocumentUrl(doc);
   const documentPath = getDocumentFullPath(doc);
   const requiresProxy = doc?.requiresAuthenticatedContent === true || isCloudDocumentUrl(url);
-  const requiresFirebaseStorage = doc?.requiresFirebaseStorageAuth === true;
   if (!requiresProxy || !documentPath) return null;
 
   const params = new URLSearchParams();
@@ -148,6 +147,7 @@ export const getDocumentContentUrl = (doc, options = {}) => {
 export const readOnline = (doc) => {
   const url = getDocumentUrl(doc);
   const requiresProxy = doc?.requiresAuthenticatedContent === true || isCloudDocumentUrl(url);
+  const requiresFirebaseStorage = doc?.requiresFirebaseStorageAuth === true;
   console.info('[DocumentActions] readOnline', {
     id: doc?.id || null,
     title: doc?.title || null,
