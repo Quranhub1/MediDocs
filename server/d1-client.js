@@ -1,0 +1,27 @@
+'use strict';
+const API_URL = String(process.env.MEDIDOCS_D1_API_URL || '').replace(/\/$/, '');
+const API_SECRET = process.env.MEDIDOCS_D1_API_SECRET || '';
+async function request(route, payload = {}) {
+  if (!API_URL || !API_SECRET) throw new Error('MediDocs D1 gateway environment is not configured');
+  const response = await fetch(API_URL + route, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + API_SECRET },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(12000)
+  });
+  let result;
+  try { result = await response.json(); } catch { throw new Error('MediDocs D1 gateway returned an invalid response'); }
+  if (!response.ok || !result?.success) {
+    const error = new Error(result?.error || 'MediDocs D1 gateway request failed with HTTP ' + response.status);
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+module.exports = {
+  listDocuments: (collectionName, parentPath = '', limit = 100, offset = 0) =>
+    request('/v1/documents/list', { collectionName, parentPath, limit, offset }),
+  queryCollectionGroup: (collectionName, filters = [], limit = 100, offset = 0) =>
+    request('/v1/documents/group', { collectionName, filters, limit, offset }),
+  getDocument: (path) => request('/v1/documents/get', { path })
+};
