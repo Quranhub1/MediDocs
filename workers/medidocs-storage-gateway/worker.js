@@ -220,7 +220,7 @@ async function verifyAccount(env,accountId) {
       await env.MEDIDOCS_R2.head("__medidocs_storage_health_check__");
     } else {
       const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) :
-        (row.id==="b2-primary-account"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+        (row.id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
       if(!credentials) throw new Error("Storage credentials are unavailable.");
       const response=await dynamicB2Fetch("GET",row,"",credentials,null,null,"list-type=2&max-keys=1");
       if(!response.ok) throw new Error("Bucket verification returned HTTP "+response.status+". Check the key's bucket scope and list permission.");
