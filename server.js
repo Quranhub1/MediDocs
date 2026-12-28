@@ -4,6 +4,8 @@ const crypto = require('crypto');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
 const app = express();
+const d1Client = require('./server/d1-client');
+const registerD1ResourceReadRoutes = require('./server/routes/d1-resource-reads');
 
 app.set('trust proxy', 1);
 
@@ -55,6 +57,10 @@ app.use((req, res, next) => {
   if (req.path === '/sitemap.xml') return next();
   return express.static(path.join(__dirname, 'build'))(req, res, next);
 });
+
+// Serve already-imported production D1 resources first; fall back to Firestore
+// for records that are not in the resumable export yet.
+registerD1ResourceReadRoutes(app, d1Client);
 
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
 const GROQ_API_KEY = process.env.REACT_APP_OPENAI_API_KEY || process.env.GROQ_API_KEY;
