@@ -139,7 +139,7 @@ test("paused accounts and disabled buckets cannot serve public CDN assets", asyn
   }
 });
 
-test("failed overwrite restores the prior version so its public URL remains valid", async () => {
+test("pre-provider overwrite failure restores the prior version so its public URL remains valid", async () => {
   const priorVersion = "2026-12-28T11:00:00.000Z";
   const key = "documents/public/handbook.pdf";
   let restoredVersion = null;
