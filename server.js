@@ -987,31 +987,10 @@ const fetchIcedrivePreview = async (shareUrl) => {
   return result;
 };
 
-app.get('/api/icedrive/preview', async (req, res) => {
-  const shareUrl = String(req.query.url || '').trim();
-
-  if (!isAllowedIcedriveShareUrl(shareUrl)) {
-    return res.status(400).json({
-      success: false,
-      error: 'Only valid Icedrive public file-share URLs are supported.'
-    });
-  }
-
-  try {
-    const result = await fetchIcedrivePreview(shareUrl);
-    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
-    return res.json(result);
-  } catch (error) {
-    console.error('[ICEDRIVE] Preview resolution failed:', {
-      url: shareUrl,
-      message: error?.message || String(error)
-    });
-    return res.status(502).json({
-      success: false,
-      error: error?.message || 'Unable to resolve the Icedrive preview resource.'
-    });
-  }
-});
+app.get('/api/icedrive/preview', (_req, res) => res.status(410).json({
+  success: false,
+  error: 'This endpoint is retired. Open documents through the authenticated MediDocs document reader.'
+}));
 
 // Receives sanitized browser-side Cloudinary failures so they are visible in Render logs.
 // Never send secrets, tokens, the upload preset, or full Cloudinary URLs here.
