@@ -1,5 +1,3 @@
-'use strict';
-
 const RESOURCE_CACHE_MS = 5 * 60 * 1000;
 const RESOURCE_PAGE_SIZE = 1000;
 const RESOURCE_SCAN_LIMIT = 20000;
