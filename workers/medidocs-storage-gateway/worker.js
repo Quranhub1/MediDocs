@@ -326,7 +326,7 @@ async function dynamicObject(request,env,url) {
       } else {
         try {
           await env.MEDIDOCS_STORAGE_DB.prepare(
-            "INSERT INTO medidocs_storage_objects(id,provider,account_id,bucket_id,object_key,size_bytes,content_type,visibility,state,created_at,updated_at,pending_size_bytes,pending_content_type,pending_visibility,pending_reserved_bytes,pending_previous_updated_at) VALUES(?,?,?,?,?,0,?,'private','pending',?,?,?,?,?,NULL)"
+            "INSERT INTO medidocs_storage_objects(id,provider,account_id,bucket_id,object_key,size_bytes,content_type,visibility,state,created_at,updated_at,pending_size_bytes,pending_content_type,pending_visibility,pending_reserved_bytes,pending_previous_updated_at) VALUES(?,?,?,?,?,0,?,'private','pending',?,?,?,?,?,?,NULL)"
           ).bind(objectId,bucket.provider,bucket.account_id,bucket.id,key,request.headers.get("content-type")||"application/octet-stream",new Date().toISOString(),new Date().toISOString(),bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",url.searchParams.get("visibility")==="public"?"public":"private",reserveBytes).run();
           locked=true;
         } catch {
