@@ -897,3 +897,14 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The legacy Firestore resource-index fallback is also sanitized before returning public data.
 - PR #89 CI run 903 is in progress. No Render production deployment has occurred yet. The app branch remains open against `main` pending CI and review.
 - CDN delivery from R2 remains blocked by the empty production R2 bucket and the incomplete storage-ledger/inventory setup; no private document is marked public and no cache bypass was introduced.
+
+
+## 2026-12-28 — D1-only resource catalogue cutover preparation
+
+- Created branch `production/d1-only-resource-catalogue` from the current production `main` line; production Render remains configured to deploy `main` and has not been changed.
+- Changed the resource collection and index API handlers to fail closed on D1 configuration/gateway errors and to return empty D1 results directly. They no longer call the legacy Firestore handlers.
+- Changed course, semester, unit, document and latest-document catalogue reads to use the D1 API and existing local/in-memory caches only. Removed the Firestore collection listener and Firestore local-cache fallback from the catalogue path.
+- Changed the resource-count endpoint to count imported document rows through the existing D1 gateway, with the response explicitly marked partial because the Firestore export checkpoint is not complete.
+- Firebase Authentication and the existing Firebase Storage path remain enabled. Firestore-backed profiles, payments, admin operations and other non-catalogue features have not been removed in this scoped change.
+- Production Render environment audit confirmed the D1 URL and secret variable names are present (values were not accessed). Live requests are still returning `401 Unauthorized`; this credential mismatch must be resolved before deploying the D1-only catalogue, otherwise course/document reads will fail closed rather than falling back to Firestore.
+- Added/updated route regression coverage for empty D1 collections and gateway errors. CI and full browser E2E verification are pending. No production deployment, environment-variable change, secret read/write, D1 mutation, Firestore mutation, payment action, or customer-data change was performed.
