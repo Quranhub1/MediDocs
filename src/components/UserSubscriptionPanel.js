@@ -48,7 +48,7 @@ const UserSubscriptionPanel = ({ user, userProfile, onRenew }) => {
     };
     loadPayments();
     return () => { active = false; };
-  }, [user?.uid, paymentRefreshKey]);
+  }, [user, paymentRefreshKey]);
 
   const expiry = useMemo(() => toDate(userProfile?.subscriptionExpiry), [userProfile?.subscriptionExpiry]);
   const remaining = expiry ? expiry.getTime() - now : 0;
