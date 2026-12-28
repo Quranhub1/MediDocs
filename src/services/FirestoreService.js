@@ -643,6 +643,24 @@ export const fetchDocuments = async (courseId, semesterId, unitId) => {
 };
 
 // Get all users
+export const updateUserSubscription = async (userId, patch) => {
+  try {
+    await adminD1Request('/api/admin/user-profile', {
+      method: 'PATCH',
+      body: JSON.stringify({ uid: userId, patch })
+    });
+    const action = patch.subscriptionExpiry ? 'subscription.expiry_updated' : 'subscription.activated';
+    await recordAdminAuditEvent(action, 'user', userId, {
+      plan: String(patch.subscriptionPlan || 'custom'),
+      expiry: String(patch.subscriptionExpiry || '')
+    });
+    return { success: true };
+  } catch (error) {
+    console.error('Error updating user subscription in D1:', error);
+    return { success: false, error: error?.message || 'Unable to update subscription' };
+  }
+};
+
 export const getAllUsers = async (forceRefresh = false) => {
   try {
     const result = await adminD1Request('/api/admin/users?limit=1000');
