@@ -114,7 +114,7 @@ module.exports = function registerResourceRoutes(app, d1Client) {
     try {
       const resourcePath = String(req.query.path || '').replace(/^\/+|\/+$/g, '');
       const parts = resourcePath.split('/');
-      if (!resourcePath.startsWith('RESOURCES_STUDYPEDIA') ||
+      if (parts[0] !== 'RESOURCES_STUDYPEDIA' ||
           parts.length % 2 !== 1 ||
           parts.some((part) => !/^[A-Za-z0-9._~-]{1,180}$/.test(part) || part === '.' || part === '..')) {
         return res.status(400).json({ success: false, error: 'Invalid resource collection path', data: [] });
@@ -136,7 +136,7 @@ module.exports = function registerResourceRoutes(app, d1Client) {
     try {
       const result = await getIndex(req.query.refresh === '1');
       const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
-      return res.json({ ...result, data: result.data.slice(0, limit) });
+      return res.json({ ...result, partial: result.partial === true || result.data.length > limit, data: result.data.slice(0, limit) });
     } catch (error) {
       console.error('[RESOURCES] D1 index read failed:', error?.message || error);
       return res.status(503).json({ success: false, error: 'Unable to load resource catalogue from D1', data: [], courseCounts: [], totalDocuments: 0 });
@@ -146,7 +146,7 @@ module.exports = function registerResourceRoutes(app, d1Client) {
   app.get('/api/resources/count', async (req, res) => {
     try {
       const result = await getIndex(req.query.refresh === '1');
-      return res.json({ success: true, totalDocuments: result.totalDocuments, partial: result.partial === true });
+      return res.json({ success: result.partial !== true, totalDocuments: result.totalDocuments, partial: result.partial === true, error: result.partial ? 'Resource count exceeds the current scan safety limit' : undefined });
     } catch (error) {
       console.error('[RESOURCES] D1 count failed:', error?.message || error);
       return res.status(503).json({ success: false, error: 'Unable to count resources in D1', totalDocuments: 0 });
