@@ -260,6 +260,7 @@ test("ambiguous R2 upload failure keeps object pending and retains capacity rese
 test("new upload does not call the provider when the atomic D1 reservation loses a capacity race", async () => {
   let providerCalls=0;
   let batchStatements=[];
+  let selectionSql="";
   const bucket={id:"r2-main",provider:"cloudflare-r2",account_id:"account-1",bucket_name:"medidocs-files",enabled:1};
   const db={
     prepare(sql) {
@@ -269,7 +270,10 @@ test("new upload does not call the provider when the atomic D1 reservation loses
             sql,
             args,
             async first() { return null; },
-            async all() { return sql.includes("FROM medidocs_storage_buckets b")?{results:[bucket]}:{results:[]}; }
+            async all() {
+              if(sql.includes("FROM medidocs_storage_buckets b")) { selectionSql=sql; return {results:[bucket]}; }
+              return {results:[]};
+            }
           };
         }
       };
@@ -285,6 +289,8 @@ test("new upload does not call the provider when the atomic D1 reservation loses
   }),env);
   assert.equal(response.status,507);
   assert.equal(providerCalls,0);
+  assert.match(selectionSql,/inventory_status='verified'/);
+  assert.match(batchStatements[0].sql,/inventory_status='verified'/);
   assert.match(batchStatements[0].sql,/WHERE EXISTS/);
   assert.match(batchStatements[1].sql,/changes\(\)=1/);
 });
