@@ -586,7 +586,7 @@ function inventorySetup(providerObjects, ledger={count:1,bytes:7,pending:0}) {
         }
       }; }};
     },
-    async batch(items) { statements.push(...items); return [{meta:{changes:1}},{meta:{changes:1}}]; }
+    async batch(items) { statements.push(...items); for(const item of items) if(item.sql.includes("UPDATE medidocs_storage_buckets SET inventory_scan_cursor=?")) { bucket.inventory_scan_cursor=item.args[0]; bucket.inventory_scan_object_count=item.args[1]; bucket.inventory_scan_bytes=item.args[2]; } return items.map(()=>({meta:{changes:1}})); }
   };
   let listCalls=0;
   return {env:{MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",MEDIDOCS_R2:{async list(){listCalls++;return providerObjects[listCalls-1]||{objects:[],truncated:false};}}},bucket,statements};
@@ -690,7 +690,7 @@ test("Backblaze inventory stages every version page and fails closed on an exact
     assert.deepEqual(finishData.provider,{objectCount:3,bytes:12});
     assert.match(finishData.reason,/provider-only\/different=1/);
     assert.ok(batches[1].some(statement=>statement.sql.includes("medidocs_storage_version_inventory")));
-    assert.ok(batches[1].some(statement=>statement.sql.includes("__finalizing__")));
+    assert.ok(batches[1].some(statement=>statement.args.includes("__finalizing__")));
     assert.match(queries[0],/versions=/);
     assert.match(queries[1],/key-marker=/);
     assert.match(queries[1],/version-id-marker=/);
