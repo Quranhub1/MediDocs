@@ -422,6 +422,29 @@ test("admin reconciliation refuses same-size overwrite finalization without expl
 });
 
 
+test("successful B2 upload persists the returned provider version ID atomically", async () => {
+  const bucket={id:"b2-primary-bucket",provider:"backblaze-b2",account_id:"account-b2",bucket_name:"medidocs-archive",endpoint:"https://s3.us-east-005.backblazeb2.com",region:"us-east-005",enabled:1,credential_ciphertext:null,credential_iv:null};
+  const batches=[];
+  const db={
+    prepare(sql){return {sql,bind(...args){return {sql,args,async first(){return null;},async all(){return sql.includes("FROM medidocs_storage_buckets b")?{results:[bucket]}:{results:[]};},async run(){return {meta:{changes:1}};}};}};},
+    async batch(items){batches.push(items);return items.map(()=>({meta:{changes:1}}));}
+  };
+  const env={MEDIDOCS_STORAGE_SECRET:"test-secret",MEDIDOCS_STORAGE_DB:db,B2_KEY_ID:"test-key-id",B2_APPLICATION_KEY:"test-application-key"};
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>new Response(null,{status:200,headers:{etag:'"abc123"',"x-amz-version-id":"b2-version-456"}});
+  try {
+    const response=await worker.fetch(new Request("https://gateway.test/v2/object?key="+encodeURIComponent("documents/new-versioned-upload.pdf"),{method:"PUT",headers:{authorization:"Bearer test-secret","content-type":"application/pdf"},body:"new bytes"}),env);
+    const data=await response.json();
+    assert.equal(response.status,201,JSON.stringify(data));
+    assert.equal(data.providerVersionId,"b2-version-456");
+    assert.equal(batches.length,2);
+    assert.equal(batches[1].length,4);
+    assert.match(batches[1][3].sql,/INSERT INTO medidocs_storage_object_versions/);
+    assert.equal(batches[1][3].args[4],"b2-version-456");
+  } finally { globalThis.fetch=originalFetch; }
+});
+
+
 test("ambiguous B2 PUT network failure keeps the new object pending and retains its reservation", async () => {
   const bucket = {
     id: "b2-primary-bucket",
