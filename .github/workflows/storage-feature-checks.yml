@@ -4,9 +4,12 @@ on:
   push:
     branches:
       - feature/multi-account-storage-ledger
+      - feature/storage-hardening
   pull_request:
     branches:
       - migration/cloudflare-d1
+      - feature/backblaze-b2-storage
+      - feature/multi-account-storage-ledger
     paths:
       - 'server.js'
       - 'src/components/AdminDashboard.js'
