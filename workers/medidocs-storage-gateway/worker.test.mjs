@@ -847,3 +847,70 @@ test("R2 deletion is blocked while a provider inventory scan is active", async (
   assert.equal(providerDeletes,0);
   assert.equal(updates,0);
 });
+
+
+function versionReconciliationFixture(headStatus) {
+  const row={id:"version-pending-1",bucket_id:"b2-primary-bucket",object_id:"b2-object",object_key:"documents/private/history.pdf",provider_version_id:"old-version-123",size_bytes:7,is_latest:0,state:"pending_delete",bucket_name:"medidocs-archive",endpoint:"https://s3.us-east-005.backblazeb2.com",region:"us-east-005",account_status:"active"};
+  const batches=[];
+  const db={
+    prepare(sql){return {sql,bind(...args){return {sql,args,async first(){return sql.includes("FROM medidocs_storage_object_versions v")?row:null;}};};}},
+    async batch(items){batches.push(items);return items.map(()=>({meta:{changes:1}}));}
+  };
+  return {row,batches,env:{MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",B2_KEY_ID:"test-key-id",B2_APPLICATION_KEY:"test-application-key"},headStatus};
+}
+
+test("B2 version reconciliation finalizes and releases bytes only when exact-version HEAD returns 404", async () => {
+  const f=versionReconciliationFixture(404), originalFetch=globalThis.fetch;
+  globalThis.fetch=async (_target,init)=>{assert.equal(init.method,"HEAD");return new Response(null,{status:f.headStatus});};
+  try {
+    const response=await worker.fetch(new Request("https://gateway.test/v1/admin/version-deletion",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({versionRecordId:f.row.id})}),f.env);
+    const data=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(data.action,"delete_finalized");
+    assert.match(f.batches[0][0].sql,/state='deleted'/);
+    assert.match(f.batches[0][1].sql,/used_bytes=MAX\(0,used_bytes-\?\)/);
+    assert.equal(f.batches[0][1].args[0],7);
+  } finally { globalThis.fetch=originalFetch; }
+});
+
+test("B2 version reconciliation restores ready state and retains bytes when exact-version HEAD returns 200", async () => {
+  const f=versionReconciliationFixture(200), originalFetch=globalThis.fetch;
+  globalThis.fetch=async (_target,init)=>{assert.equal(init.method,"HEAD");return new Response(null,{status:f.headStatus});};
+  try {
+    const response=await worker.fetch(new Request("https://gateway.test/v1/admin/version-deletion",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({versionRecordId:f.row.id})}),f.env);
+    const data=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(data.action,"delete_rolled_back");
+    assert.match(f.batches[0][0].sql,/state='ready'/);
+    assert.equal(f.batches[0].length,2);
+    assert.doesNotMatch(f.batches[0][1].sql,/used_bytes/);
+  } finally { globalThis.fetch=originalFetch; }
+});
+
+test("B2 version reconciliation preserves pending state and charged bytes when HEAD is inconclusive", async () => {
+  const f=versionReconciliationFixture(503), originalFetch=globalThis.fetch;
+  globalThis.fetch=async (_target,init)=>{assert.equal(init.method,"HEAD");return new Response(null,{status:f.headStatus});};
+  try {
+    const response=await worker.fetch(new Request("https://gateway.test/v1/admin/version-deletion",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({versionRecordId:f.row.id})}),f.env);
+    const data=await response.json();
+    assert.equal(response.status,503);
+    assert.match(data.error,/did not establish/);
+    assert.equal(f.batches.length,0);
+  } finally { globalThis.fetch=originalFetch; }
+});
+
+test("B2 version deletion does not enter pending state when stored credentials cannot be decrypted", async () => {
+  const logical={id:"b2-object",object_key:"documents/private/history.pdf",provider:"backblaze-b2",account_id:"account-b2",bucket_id:"b2-primary-bucket",size_bytes:7,state:"ready",updated_at:"2026-12-28T12:00:00.000Z",account_status:"active",inventory_scan_id:null};
+  const version={id:"version-row-1",bucket_id:"b2-primary-bucket",object_id:"b2-object",object_key:logical.object_key,provider_version_id:"old-version-123",size_bytes:7,is_latest:0,state:"ready",account_status:"active",inventory_scan_id:null,bucket_name:"medidocs-archive",endpoint:"https://s3.us-east-005.backblazeb2.com",region:"us-east-005",credential_ciphertext:"invalid",credential_iv:"invalid"};
+  let lockCalls=0,providerCalls=0;
+  const db={prepare(sql){return {bind(){return {async first(){return sql.includes("FROM medidocs_storage_objects o")?logical:version;},async run(){lockCalls++;return {meta:{changes:1}};}};}};}};
+  const env={MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",MEDIDOCS_STORAGE_VAULT_KEY:"invalid-base64"};
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>{providerCalls++;return new Response(null,{status:204});};
+  try {
+    const response=await worker.fetch(new Request("https://gateway.test/v2/object?key="+encodeURIComponent(logical.object_key)+"&versionId=old-version-123",{method:"DELETE",headers:{authorization:"Bearer test-secret"}}),env);
+    assert.equal(response.status,503);
+    assert.equal(lockCalls,0);
+    assert.equal(providerCalls,0);
+  } finally { globalThis.fetch=originalFetch; }
+});
