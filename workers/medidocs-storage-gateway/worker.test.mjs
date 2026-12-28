@@ -688,3 +688,53 @@ test("Backblaze inventory paginates all stored object versions before verificati
     globalThis.fetch=originalFetch;
   }
 });
+
+
+test("confirmed R2 deletion removes the D1 object and decrements bucket usage atomically", async () => {
+  const row={id:"object-delete-1",object_key:"documents/private/remove.pdf",provider:"cloudflare-r2",account_id:"account-1",bucket_id:"r2-main",size_bytes:7,state:"ready",updated_at:"2026-12-28T12:00:00.000Z",account_status:"active"};
+  let providerDeletes=0, batchStatements=[];
+  const db={
+    prepare(sql) {return {bind(...args){return {sql,args,async first(){return sql.includes("SELECT o.*")?row:null;},async run(){return {meta:{changes:1}};}};}};},
+    async batch(items){batchStatements=items;return [{meta:{changes:1}},{meta:{changes:1}},{meta:{changes:1}}];}
+  };
+  const env={MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",MEDIDOCS_R2:{async delete(){providerDeletes++;}}};
+  const response=await worker.fetch(new Request("https://gateway.test/v2/object?key=documents%2Fprivate%2Fremove.pdf",{method:"DELETE",headers:{authorization:"Bearer test-secret"}}),env);
+  const data=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(data.deleted,true);
+  assert.equal(providerDeletes,1);
+  assert.match(batchStatements[0].sql,/DELETE FROM medidocs_storage_objects/);
+  assert.match(batchStatements[1].sql,/used_bytes=MAX\(0,used_bytes-\?\)/);
+  assert.match(batchStatements[2].sql,/object.deleted/);
+});
+
+test("ambiguous R2 deletion retains a pending object for reconciliation", async () => {
+  const row={id:"object-delete-2",object_key:"documents/private/uncertain.pdf",provider:"cloudflare-r2",account_id:"account-1",bucket_id:"r2-main",size_bytes:9,state:"ready",updated_at:"2026-12-28T12:00:00.000Z",account_status:"active"};
+  let batchCalls=0;
+  const db={
+    prepare(sql){return {bind(){return {async first(){return row;},async run(){return {meta:{changes:1}};}};}};},
+    async batch(){batchCalls++;return [];}
+  };
+  const env={MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",MEDIDOCS_R2:{async delete(){throw new Error("network timeout");}}};
+  const response=await worker.fetch(new Request("https://gateway.test/v2/object?key=documents%2Fprivate%2Funcertain.pdf",{method:"DELETE",headers:{authorization:"Bearer test-secret"}}),env);
+  const data=await response.json();
+  assert.equal(response.status,503);
+  assert.equal(data.reconciliationRequired,true);
+  assert.equal(batchCalls,0);
+});
+
+test("delete reconciliation finalizes only after provider HEAD confirms the object is absent", async () => {
+  const row={id:"object-delete-3",object_key:"documents/private/removed.pdf",provider:"cloudflare-r2",account_id:"account-1",bucket_id:"r2-main",size_bytes:11,state:"pending",pending_operation:"delete",updated_at:"2026-12-28T12:00:00.000Z"};
+  let batchStatements=[];
+  const db={
+    prepare(sql){return {bind(){return {async first(){return row;},async all(){return {results:[row]};}};}};},
+    async batch(items){batchStatements=items;return [{meta:{changes:1}},{meta:{changes:1}},{meta:{changes:1}}];}
+  };
+  const env={MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",MEDIDOCS_R2:{async head(){return null;}}};
+  const response=await worker.fetch(new Request("https://gateway.test/v1/admin/reconciliation",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({objectId:row.id,action:"finalize"})}),env);
+  const data=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(data.action,"delete_finalized");
+  assert.match(batchStatements[0].sql,/DELETE FROM medidocs_storage_objects/);
+  assert.match(batchStatements[1].sql,/used_bytes=MAX\(0,used_bytes-\?\)/);
+});
