@@ -9,7 +9,7 @@ const StudyGroups = ({ onClose, user }) => {
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const apiRequest = async (path, method = 'GET', body = null) => {
+  const apiRequest = useCallback(async (path, method = 'GET', body = null) => {
     if (!user?.getIdToken) throw new Error('Sign in is required');
     const token = await user.getIdToken();
     const response = await fetch(path, {
@@ -24,7 +24,7 @@ const StudyGroups = ({ onClose, user }) => {
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.success) throw new Error(result.error || `Study groups API returned HTTP ${response.status}`);
     return result;
-  };
+  }, [user]);
 
   const loadGroups = useCallback(async () => {
     if (!user || user.isAnonymous || !user.getIdToken) return;
@@ -34,17 +34,17 @@ const StudyGroups = ({ onClose, user }) => {
       setGroups(result.data || []);
     } catch (e) { console.error('[GROUPS] load failed', e); }
     setLoading(false);
-  }, [user]);
+  }, [user, apiRequest]);
 
-  const loadMessages = async (group) => {
+  const loadMessages = useCallback(async (group) => {
     try {
       const result = await apiRequest(`/api/study-groups/${encodeURIComponent(group.id)}/messages`);
       setMessages(result.data || []);
     } catch (e) { console.error('[GROUPS] messages failed', e); }
-  };
+  }, [apiRequest]);
 
   useEffect(() => { loadGroups(); }, [loadGroups]);
-  useEffect(() => { if (selected) loadMessages(selected); }, [selected]);
+  useEffect(() => { if (selected) loadMessages(selected); }, [selected, loadMessages]);
 
   const createGroup = async (e) => {
     e.preventDefault();
