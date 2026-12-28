@@ -81,7 +81,7 @@ module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
     }).finally(() => { indexPromise = null; });
     return indexPromise;
   };
-  app.get('/api/resources/collection', async (req, res, next) => {
+  app.get('/api/resources/collection', async (req, res) => {
     if (!process.env.MEDIDOCS_D1_API_URL || !process.env.MEDIDOCS_D1_API_SECRET) return res.status(503).json({ success: false, source: 'cloudflare-d1', error: 'Cloudflare D1 gateway is not configured', data: [] });
     try {
       const resourcePath = String(req.query.path || '').replace(/^\/+|\/+$/g, '');
@@ -102,8 +102,8 @@ module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
       return res.status(502).json({ success: false, source: 'cloudflare-d1', error: 'Cloudflare D1 resource collection is temporarily unavailable', data: [] });
     }
   });
-  app.get('/api/resources/index', async (req, res, next) => {
-    if (!process.env.MEDIDOCS_D1_API_URL || !process.env.MEDIDOCS_D1_API_SECRET) return next();
+  app.get('/api/resources/index', async (req, res) => {
+    if (!process.env.MEDIDOCS_D1_API_URL || !process.env.MEDIDOCS_D1_API_SECRET) return res.status(503).json({ success: false, source: 'cloudflare-d1', error: 'Cloudflare D1 gateway is not configured', data: [], courseCounts: [], totalDocuments: 0 });
     try {
       const result = await getIndex(req.query.refresh === '1');
       if (!result.data.length) { res.setHeader('Cache-Control', 'no-store'); return res.json({ ...result, partial: true, data: [] }); }
