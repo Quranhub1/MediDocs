@@ -1391,21 +1391,8 @@ const readShareToken = (token) => {
 };
 
 app.get('/api/document/content', async (req, res) => {
-  if (!adminAuth || !adminDb) {
-    return res.status(503).json({ success: false, error: 'Document access service is not configured' });
-  }
-
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!token) return res.status(401).json({ success: false, error: 'Sign in to open this document.' });
-
-  let decodedToken;
-  try {
-    decodedToken = await adminAuth.verifyIdToken(token);
-  } catch {
-    return res.status(401).json({ success: false, error: 'Your session has expired. Sign in again.' });
-  }
-
+  const decodedToken = await authenticateUserRequest(req, res);
+  if (!decodedToken) return;
   if (decodedToken.firebase?.sign_in_provider === 'anonymous') {
     return res.status(403).json({ success: false, error: 'A registered account is required to open documents.' });
   }
@@ -1426,72 +1413,16 @@ app.get('/api/document/content', async (req, res) => {
 
   const isAdmin = isConfiguredAdmin(decodedToken.email || '');
   try {
-    const documentRef = adminDb.doc(documentPath);
-    const userRef = adminDb.collection('users').doc(decodedToken.uid);
-    const accessId = require('crypto').createHash('sha256').update(documentPath).digest('hex');
-    const accessRef = userRef.collection('freeDocumentViews').doc(accessId);
-
-    const accessResult = await adminDb.runTransaction(async (transaction) => {
-      const [documentSnapshot, userSnapshot, accessSnapshot] = await Promise.all([
-        transaction.get(documentRef),
-        isAdmin ? Promise.resolve(null) : transaction.get(userRef),
-        isAdmin ? Promise.resolve(null) : transaction.get(accessRef)
-      ]);
-
-      if (!documentSnapshot.exists) return { errorStatus: 404, error: 'This document is no longer available.' };
-      const documentData = documentSnapshot.data() || {};
-      if (String(documentData.status || '').toLowerCase() === 'deleted') {
-        return { errorStatus: 404, error: 'This document is no longer available.' };
-      }
-      if (isAdmin) return { documentData };
-
-      if (!userSnapshot?.exists) {
-        return { errorStatus: 403, error: 'Your MediDocs account profile could not be verified.' };
-      }
-      const profile = userSnapshot.data() || {};
-      if (profile.banned === true) {
-        return { errorStatus: 403, error: 'This account is not permitted to access documents.' };
-      }
-
-      const expiry = toDate(profile.subscriptionExpiry);
-      const hasActiveSubscription =
-        profile.subscriptionApproved === true &&
-        profile.subscriptionStatus === 'active' &&
-        (!profile.subscriptionExpiry || (expiry && expiry.getTime() > Date.now()));
-      const isPremiumDocument = String(documentData.status || 'free').toLowerCase() === 'premium';
-
-      if (isPremiumDocument && !hasActiveSubscription) {
-        return { errorStatus: 403, error: 'An active subscription is required for this premium document.' };
-      }
-
-      // Enforce the same three-distinct-document free allowance on the server.
-      // The transaction makes concurrent requests for different documents safe.
-      if (!hasActiveSubscription && !accessSnapshot.exists) {
-        const freeDocumentViewCount = Math.max(0, Number(profile.freeDocumentViewCount) || 0);
-        if (freeDocumentViewCount >= 3) {
-          return { errorStatus: 429, error: 'Your three free document views have been used. An active subscription is required to continue.' };
-        }
-        const timestamp = global.FirestoreFieldValue.serverTimestamp();
-        transaction.create(accessRef, {
-          documentPath,
-          viewedAt: timestamp
-        });
-        transaction.update(userRef, {
-          freeDocumentViewCount: freeDocumentViewCount + 1,
-          freeDocumentLastViewedAt: timestamp
-        });
-      }
-
-      return { documentData };
+    const accessResult = await d1Client.authorizeDocumentAccess({
+      documentPath,
+      userId: decodedToken.uid,
+      isAdmin,
+      accessId: crypto.createHash('sha256').update(documentPath).digest('hex'),
+      accessToken: crypto.randomUUID().replace(/-/g, '')
     });
 
-    if (accessResult.errorStatus) {
-      return res.status(accessResult.errorStatus).json({
-        success: false,
-        error: accessResult.error,
-        limitReached: accessResult.errorStatus === 429
-      });
-    }
+    const documentData = accessResult?.document?.data;
+    if (!documentData) return res.status(404).json({ success: false, error: 'This document is no longer available.' });
 
     if (req.query.link === '1') {
       const extension = String(req.query.ext || '').toLowerCase();
@@ -1504,15 +1435,18 @@ app.get('/api/document/content', async (req, res) => {
       });
     }
 
-    return await sendDocument(accessResult.documentData, req, res);
+    return await sendDocument(documentData, req, res);
   } catch (error) {
-    console.error('[DOCUMENT] Authenticated cloud document request failed:', {
+    const status = Number(error?.status) || 502;
+    console.error('[DOCUMENT] D1 authenticated cloud document request failed:', {
       documentPath,
+      status,
       error: error?.message || String(error)
     });
-    return res.status(502).json({
+    return res.status([400, 403, 404, 429].includes(status) ? status : 502).json({
       success: false,
-      error: error?.message || 'Unable to retrieve the document from its cloud provider.'
+      error: error?.message || 'Unable to retrieve the document from its cloud provider.',
+      limitReached: status === 429
     });
   }
 });
@@ -1675,21 +1609,20 @@ const sendDocument = async (documentData, req, res) => {
 // student's sign-in token. It is only issued after the access checks above.
 app.get('/api/document/shared/:token/:name', async (req, res) => {
   const documentPath = readShareToken(req.params.token);
-  if (!adminDb || !documentPath) {
-    return res.status(403).json({ success: false, error: 'This document link has expired.' });
-  }
+  if (!documentPath) return res.status(403).json({ success: false, error: 'This document link has expired.' });
   try {
-    const snapshot = await adminDb.doc(documentPath).get();
-    const documentData = snapshot.exists ? snapshot.data() || {} : null;
+    const result = await d1Client.getDocument(documentPath);
+    const documentData = result?.document?.data || null;
     if (!documentData || String(documentData.status || '').toLowerCase() === 'deleted') {
       return res.status(404).json({ success: false, error: 'This document is no longer available.' });
     }
     return await sendDocument(documentData, req, res);
   } catch (error) {
-    console.error('[DOCUMENT] Shared link request failed:', error?.message || error);
+    console.error('[DOCUMENT] Shared D1 link request failed:', error?.message || error);
     return res.status(502).json({ success: false, error: 'Unable to retrieve the document.' });
   }
 });
+
 app.post('/api/debug/cloudinary', debugLimiter, (req, res) => {
   const {
     stage,
