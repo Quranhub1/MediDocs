@@ -1792,7 +1792,7 @@ app.put('/api/admin/documents/storage',
       if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
         return res.status(400).json({ success: false, error: 'Send a non-empty application/octet-stream file.' });
       }
-      const documentPath = String(req.query.documentPath || '').trim().replace(/^\\/+/, '');
+      const documentPath = String(req.query.documentPath || '').trim().replace(/^\/+/, '');
       const parts = documentPath.split('/');
       const validPath = parts.length === 8 &&
         parts[0] === 'RESOURCES_STUDYPEDIA' &&
