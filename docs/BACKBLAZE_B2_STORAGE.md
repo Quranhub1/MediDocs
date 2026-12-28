@@ -73,3 +73,7 @@ It accepts a raw \`application/octet-stream\` body and a Firebase ID token. Afte
 5. Do not deploy the application branch to production until a reviewed pull request and controlled test.
 
 Initial uploads are capped at 25 MiB because this first implementation buffers the object in Worker memory. Larger-file streaming/presigned transfer needs a separate tested implementation.
+
+### Gateway URL normalization
+
+The backend trims one trailing slash from `MEDIDOCS_STORAGE_GATEWAY_URL` before appending API paths. Configure the value as the Worker origin, with or without a trailing slash; both forms resolve to the same `/v1/object` endpoint.
