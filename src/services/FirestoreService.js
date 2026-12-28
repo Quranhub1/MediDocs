@@ -68,7 +68,7 @@ const convertTimestamp = (timestamp) => {
   return null;
 };
 
-// Resource hierarchy reads are served by the authenticated application backend
+// Resource hierarchy reads are served by the application backend
 // and Cloudflare D1. Polling replaces Firestore snapshot listeners during migration.
 const subscribeToResourceCollection = (path, onData, onError, normalize = (items) => items) => {
   let disposed = false;
