@@ -282,8 +282,9 @@ test("admin reconciliation finalizes a provider object that matches pending meta
   const db = {
     prepare(sql) {
       return {
+        sql,
         bind(...args) {
-          return { async first() { return sql.includes("WHERE o.id=? AND o.state='pending'") ? pending : null; } };
+          return { sql, args, async first() { return sql.includes("WHERE o.id=? AND o.state='pending'") ? pending : null; } };
         }
       };
     },
