@@ -1987,54 +1987,49 @@ const getFeaturedTimestampMillis = (value) => {
   if (!value) return 0;
   if (typeof value.toMillis === 'function') return value.toMillis();
   if (typeof value.toDate === 'function') return value.toDate().getTime();
+  if (typeof value === 'number') return value < 1e12 ? value * 1000 : value;
+  if (typeof value === 'object') {
+    const seconds = Number(value.seconds ?? value._seconds);
+    if (Number.isFinite(seconds)) return seconds * 1000;
+  }
   const parsed = new Date(value).getTime();
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
 async function rotateFeaturedDocuments() {
-  if (!adminDb || featuredRotationInProgress) return;
-  // Reuse the catalogue snapshot already fetched for the resource index.
-  // Never launch a second collection-group scan just to rotate the carousel.
+  if (featuredRotationInProgress) return;
   const cachedDocuments = resourceIndexCache.data?.data;
   if (!Array.isArray(cachedDocuments) || cachedDocuments.length === 0) {
-    console.info('[FEATURED] Rotation skipped: resource index is not cached; avoiding a full Firestore scan.');
+    console.info('[FEATURED] Rotation skipped: D1 resource index is not cached.');
     return;
   }
 
   featuredRotationInProgress = true;
   const now = new Date();
-  const lockRef = adminDb.collection('config').doc('featuredDocumentRotation');
+  const lockPath = 'config/featuredDocumentRotation';
   let lockAcquired = false;
-
   try {
-    lockAcquired = await adminDb.runTransaction(async (transaction) => {
-      const lockSnapshot = await transaction.get(lockRef);
-      const lockUntil = getFeaturedTimestampMillis(lockSnapshot.data()?.lockUntil);
-      if (lockUntil > now.getTime()) return false;
-      transaction.set(lockRef, {
-        lockUntil: new Date(now.getTime() + 20 * 60 * 1000),
-        lastStartedAt: now
-      }, { merge: true });
-      return true;
-    });
-
-    if (!lockAcquired) {
+    const lockResult = await d1Client.getDocument(lockPath);
+    const lockUntil = getFeaturedTimestampMillis(lockResult?.document?.data?.lockUntil);
+    if (lockUntil > now.getTime()) {
       console.info('[FEATURED] Another rotation process currently holds the lock.');
       return;
     }
+    await d1Client.writeDocument(lockPath, {
+      lockUntil: new Date(now.getTime() + 20 * 60 * 1000).toISOString(),
+      lastStartedAt: now.toISOString()
+    }, true);
+    lockAcquired = true;
 
     const available = cachedDocuments
       .filter((item) => item.fullPath && String(item.status || '').toLowerCase() !== 'deleted')
-      .map((item) => ({ id: item.id, ref: adminDb.doc(item.fullPath), data: item }));
-    const latest = available.filter(({ data }) =>
-      String(data.time || '').toLowerCase() === 'latest'
-    );
+      .map((item) => ({ path: item.fullPath, data: item }));
+    const latest = available.filter(({ data }) => String(data.time || '').toLowerCase() === 'latest');
     const updates = new Map();
 
-    // Standardize legacy markers only when those documents are in the cached index.
-    available.forEach(({ ref, data }) => {
+    available.forEach(({ path, data }) => {
       if (String(data.time || '').toLowerCase() === 'old') {
-        updates.set(ref.path, { ref, patch: { time: 'former' } });
+        updates.set(path, { path, patch: { time: 'former' } });
       }
     });
 
@@ -2044,11 +2039,11 @@ async function rotateFeaturedDocuments() {
         getFeaturedTimestampMillis(data.lastFeaturedAt) || now.getTime();
       const lastFeaturedAt = getFeaturedTimestampMillis(data.lastFeaturedAt) || featuredSince;
       if (!data.latestSince || !data.lastFeaturedAt) {
-        updates.set(item.ref.path, {
-          ref: item.ref,
+        updates.set(item.path, {
+          path: item.path,
           patch: {
-            latestSince: data.latestSince || new Date(featuredSince),
-            lastFeaturedAt: data.lastFeaturedAt || new Date(lastFeaturedAt)
+            latestSince: data.latestSince || new Date(featuredSince).toISOString(),
+            lastFeaturedAt: data.lastFeaturedAt || new Date(lastFeaturedAt).toISOString()
           }
         });
       }
@@ -2062,74 +2057,68 @@ async function rotateFeaturedDocuments() {
       now.getTime() - featuredSince < FEATURED_DOCUMENT_AGE_MS
     );
 
-    expired.forEach(({ ref }) => {
-      updates.set(ref.path, { ref, patch: { time: 'former', latestSince: null } });
+    expired.forEach(({ path }) => {
+      updates.set(path, { path, patch: { time: 'former', latestSince: null } });
     });
 
     retained.sort((a, b) => b.featuredSince - a.featuredSince);
     const overflow = retained.slice(FEATURED_DOCUMENT_LIMIT);
-    overflow.forEach(({ ref }) => {
-      updates.set(ref.path, { ref, patch: { time: 'old', latestSince: null } });
+    overflow.forEach(({ path }) => {
+      updates.set(path, { path, patch: { time: 'old', latestSince: null } });
     });
 
     const active = retained.slice(0, FEATURED_DOCUMENT_LIMIT);
     const slots = Math.max(0, FEATURED_DOCUMENT_LIMIT - active.length);
-    const retainedPaths = new Set(active.map(({ ref }) => ref.path));
-    const candidates = available.filter(({ ref }) => !retainedPaths.has(ref.path));
-
+    const retainedPaths = new Set(active.map(({ path }) => path));
+    const candidates = available.filter(({ path }) => !retainedPaths.has(path));
     const neverFeatured = candidates
       .filter(({ data }) => !getFeaturedTimestampMillis(data.lastFeaturedAt))
-      .sort((a, b) =>
-        getFeaturedTimestampMillis(a.data.createdAt) - getFeaturedTimestampMillis(b.data.createdAt)
-      );
+      .sort((a, b) => getFeaturedTimestampMillis(a.data.createdAt) - getFeaturedTimestampMillis(b.data.createdAt));
     const previouslyFeatured = candidates
       .filter(({ data }) => getFeaturedTimestampMillis(data.lastFeaturedAt) > 0)
-      .sort((a, b) =>
-        getFeaturedTimestampMillis(a.data.lastFeaturedAt) - getFeaturedTimestampMillis(b.data.lastFeaturedAt)
-      );
-
+      .sort((a, b) => getFeaturedTimestampMillis(a.data.lastFeaturedAt) - getFeaturedTimestampMillis(b.data.lastFeaturedAt));
     const promoted = [...neverFeatured, ...previouslyFeatured].slice(0, slots);
-    promoted.forEach(({ ref }) => {
-      updates.set(ref.path, {
-        ref,
-        patch: { time: 'latest', latestSince: now, lastFeaturedAt: now }
+    promoted.forEach(({ path }) => {
+      updates.set(path, {
+        path,
+        patch: { time: 'latest', latestSince: now.toISOString(), lastFeaturedAt: now.toISOString() }
       });
     });
 
     const writes = Array.from(updates.values());
-    for (let index = 0; index < writes.length; index += 400) {
-      const batch = adminDb.batch();
-      writes.slice(index, index + 400).forEach(({ ref, patch }) => batch.update(ref, patch));
-      await batch.commit();
+    for (let index = 0; index < writes.length; index += 100) {
+      await d1Client.batch(writes.slice(index, index + 100).map(({ path, patch }) => ({
+        type: 'update',
+        path,
+        data: patch,
+        merge: true
+      })));
     }
 
-    // Keep the in-memory index consistent so rotation does not force another
-    // full collection-group read immediately after the writes.
-    const patchesByPath = new Map(writes.map(({ ref, patch }) => [ref.path, patch]));
+    const patchesByPath = new Map(writes.map(({ path, patch }) => [path, patch]));
     resourceIndexCache.data.data = resourceIndexCache.data.data.map((item) => {
       const patch = patchesByPath.get(item.fullPath);
       return patch ? { ...item, ...patch } : item;
     });
     resourceIndexCache.cachedAt = Date.now();
 
-    console.info('[FEATURED] Document rotation completed from cached catalogue:', {
+    console.info('[FEATURED] D1 document rotation completed:', {
       indexedDocuments: available.length,
       expired: expired.length + overflow.length,
       promoted: promoted.length,
-      activeFeatured: active.length + promoted.length,
-      firestoreDocumentReadsForCatalogue: 0
+      activeFeatured: active.length + promoted.length
     });
   } catch (error) {
-    console.error('[FEATURED] Document rotation failed:', error?.message || error);
+    console.error('[FEATURED] D1 rotation failed:', error?.message || error);
   } finally {
     if (lockAcquired) {
       try {
-        await lockRef.set({
-          lockUntil: new Date(0),
-          lastFinishedAt: new Date()
-        }, { merge: true });
+        await d1Client.writeDocument(lockPath, {
+          lockUntil: new Date(0).toISOString(),
+          lastFinishedAt: new Date().toISOString()
+        }, true);
       } catch (lockError) {
-        console.error('[FEATURED] Could not release rotation lock:', lockError?.message || lockError);
+        console.error('[FEATURED] Could not release D1 rotation lock:', lockError?.message || lockError);
       }
     }
     featuredRotationInProgress = false;
@@ -2137,12 +2126,8 @@ async function rotateFeaturedDocuments() {
 }
 
 function scheduleFeaturedDocumentRotation() {
-  if (!adminDb) {
-    console.warn('[FEATURED] Automatic rotation is disabled because Firebase Admin is not configured.');
-    return;
-  }
-  // Avoid a full collection-group scan during cold starts/deploys. Rotation
-  // runs on the normal 24-hour cadence instead of immediately after startup.
+  // Avoid a full resource scan during cold starts/deploys. Rotation uses the
+  // cached D1 catalogue and runs on the normal 24-hour cadence.
   setInterval(() => { void rotateFeaturedDocuments(); }, FEATURED_ROTATION_CHECK_MS);
 }
 
