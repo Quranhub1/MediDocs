@@ -689,9 +689,11 @@ async function handle(request, env) {
   }
 }
 
-export default {
+const worker = {
   async fetch(request, env) {
     try { return await handle(request, env); }
     catch { return json({ success: false, error: "Internal database service error" }, 500); }
   }
 };
+
+export default worker;
