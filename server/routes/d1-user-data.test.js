@@ -124,3 +124,52 @@ test('bookmark writes use a stable owner-scoped ID and validate field types and 
   await handler(request({ collection: 'bookmarks' }, { documentId: 'doc-1', title: 'x'.repeat(501) }), tooLong);
   assert.equal(tooLong.statusCode, 400);
 });
+
+
+test('profile reads are served from D1 under the verified UID', async () => {
+  let requestedPath = '';
+  const routes = harness({ async verifyIdToken() { return { uid: 'profile-owner' }; } }, {
+    async getDocument(path) {
+      requestedPath = path;
+      return { document: { data: { name: 'Owner', role: 'user' } } };
+    }
+  });
+  const res = response();
+  await routes.get('GET /api/user-data/profile')(request({ uid: 'attacker' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.source, 'cloudflare-d1');
+  assert.equal(res.body.data.name, 'Owner');
+  assert.equal(requestedPath, 'users/profile-owner');
+  assert.equal(res.headers['Cache-Control'], 'private, no-store');
+});
+
+test('profile writes cannot set privileged fields and create safe defaults in D1', async () => {
+  let saved = null;
+  const routes = harness({ async verifyIdToken() { return { uid: 'new-user', email: 'new@example.test' }; } }, {
+    async getDocument() { return { document: null }; },
+    async writeDocument(path, data, merge) { saved = { path, data, merge }; }
+  });
+  const res = response();
+  await routes.post('POST /api/user-data/profile')(
+    request({}, { name: 'New User', phone: '123', role: 'admin', banned: false, subscriptionApproved: true }),
+    res
+  );
+  assert.equal(res.statusCode, 200);
+  assert.equal(saved.path, 'users/new-user');
+  assert.equal(saved.data.role, 'user');
+  assert.equal(saved.data.subscriptionApproved, false);
+  assert.equal(saved.data.banned, false);
+  assert.equal(saved.data.email, 'new@example.test');
+  assert.equal(saved.data.name, 'New User');
+  assert.equal(saved.data.phone, '123');
+  assert.equal(saved.data.subscriptionApproved, false);
+});
+
+test('profile writes reject invalid profile fields', async () => {
+  const routes = harness({ async verifyIdToken() { return { uid: 'owner' }; } }, {
+    async getDocument() { assert.fail('invalid profile must not read or write D1'); }
+  });
+  const res = response();
+  await routes.post('POST /api/user-data/profile')(request({}, { name: { admin: true } }), res);
+  assert.equal(res.statusCode, 400);
+});
