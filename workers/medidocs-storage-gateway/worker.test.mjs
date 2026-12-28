@@ -761,6 +761,43 @@ test("Backblaze overwrite is blocked until prior object versions can be accounte
   assert.equal(providerCalls,0);
 });
 
+test("Backblaze exact noncurrent version deletion decrements only confirmed version bytes", async () => {
+  const logical={id:"b2-object",object_key:"documents/private/history.pdf",provider:"backblaze-b2",account_id:"account-b2",bucket_id:"b2-primary-bucket",size_bytes:7,state:"ready",updated_at:"2026-12-28T12:00:00.000Z",account_status:"active",inventory_scan_id:null};
+  const version={id:"version-row-1",bucket_id:"b2-primary-bucket",object_id:"b2-object",object_key:logical.object_key,provider_version_id:"old-version-123",size_bytes:7,is_latest:0,state:"ready",account_status:"active",inventory_scan_id:null,bucket_name:"medidocs-archive",endpoint:"https://s3.us-east-005.backblazeb2.com",region:"us-east-005"};
+  let batches=[],lockSql="",providerUrl="";
+  const db={
+    prepare(sql){return {sql,bind(...args){return {sql,args,async first(){if(sql.includes("FROM medidocs_storage_objects o"))return logical;if(sql.includes("FROM medidocs_storage_object_versions v"))return version;return null;},async run(){lockSql=sql;return {meta:{changes:1}};}};}};},
+    async batch(items){batches.push(items);return items.map(()=>({meta:{changes:1}}));}
+  };
+  const env={MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",B2_KEY_ID:"test-key-id",B2_APPLICATION_KEY:"test-application-key"};
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async target=>{providerUrl=String(target);return new Response(null,{status:204});};
+  try {
+    const response=await worker.fetch(new Request("https://gateway.test/v2/object?key="+encodeURIComponent(logical.object_key)+"&versionId=old-version-123",{method:"DELETE",headers:{authorization:"Bearer test-secret"}}),env);
+    const data=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(data.deleted,true);
+    assert.equal(data.providerVersionId,"old-version-123");
+    assert.match(providerUrl,/versionId=old-version-123/);
+    assert.match(lockSql,/state='pending_delete'/);
+    assert.match(batches[0][0].sql,/state='deleted'/);
+    assert.match(batches[0][1].sql,/used_bytes=MAX\(0,used_bytes-\?\)/);
+    assert.equal(batches[0][1].args[0],7);
+  } finally { globalThis.fetch=originalFetch; }
+});
+
+
+test("Backblaze latest version deletion remains blocked", async () => {
+  const logical={id:"b2-object",object_key:"documents/private/current.pdf",provider:"backblaze-b2",account_id:"account-b2",bucket_id:"b2-primary-bucket",size_bytes:7,state:"ready",updated_at:"2026-12-28T12:00:00.000Z",account_status:"active",inventory_scan_id:null};
+  const version={id:"version-current",bucket_id:"b2-primary-bucket",object_id:"b2-object",object_key:logical.object_key,provider_version_id:"latest-version",size_bytes:7,is_latest:1,state:"ready",account_status:"active",inventory_scan_id:null,bucket_name:"medidocs-archive",endpoint:"https://s3.us-east-005.backblazeb2.com",region:"us-east-005"};
+  const db={prepare(sql){return {bind(){return {async first(){return sql.includes("FROM medidocs_storage_objects o")?logical:version;},async run(){return {meta:{changes:1}};}};}};}};
+  const env={MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",B2_KEY_ID:"test-key-id",B2_APPLICATION_KEY:"test-application-key"};
+  const response=await worker.fetch(new Request("https://gateway.test/v2/object?key="+encodeURIComponent(logical.object_key)+"&versionId=latest-version",{method:"DELETE",headers:{authorization:"Bearer test-secret"}}),env);
+  assert.equal(response.status,409);
+  assert.match((await response.json()).error,/latest B2 version cannot be deleted/);
+});
+
+
 test("Backblaze deletion is blocked because name-only DELETE retains old versions", async () => {
   const row={id:"b2-object",object_key:"documents/private/existing.pdf",provider:"backblaze-b2",account_id:"account-b2",bucket_id:"b2-primary-bucket",size_bytes:7,state:"ready",updated_at:"2026-12-28T12:00:00.000Z",account_status:"active"};
   let updates=0;
