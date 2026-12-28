@@ -7,6 +7,11 @@ const BOOKMARK_FIELDS = [
   'thumbnailUrl', 'description'
 ];
 const safeId = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,180}$/.test(value);
+const BOOKMARK_FIELD_LIMITS = {
+  documentId: 180, title: 500, courseId: 180, semesterId: 180, unitId: 180,
+  filePath: 2048, fileUrl: 4096, fileType: 100, fullPath: 4096,
+  courseName: 300, unitName: 300, status: 40, thumbnailUrl: 4096, description: 4000
+};
 
 function pickFields(value, fields) {
   const result = {};
@@ -67,12 +72,20 @@ module.exports = function registerD1UserDataRoutes(app, { adminAuth, d1Client })
       if (!data.documentId || typeof data.documentId !== 'string' || data.documentId.length > 180) {
         return res.status(400).json({ success: false, error: 'A valid document ID is required' });
       }
+      for (const [field, value] of Object.entries(data)) {
+        if (value !== null && (typeof value !== 'string' || value.length > BOOKMARK_FIELD_LIMITS[field])) {
+          return res.status(400).json({ success: false, error: 'Invalid bookmark field: ' + field });
+        }
+      }
     } else {
       const term = typeof body.term === 'string' ? body.term.trim().slice(0, 200) : '';
       if (!term) return res.status(400).json({ success: false, error: 'A search term is required' });
       data = { term };
     }
-    const id = crypto.randomUUID();
+    // Stable per-owner/document IDs make repeated or concurrent bookmark requests idempotent.
+    const id = collection === 'bookmarks'
+      ? crypto.createHash('sha256').update(actor.uid + ':' + data.documentId).digest('hex')
+      : crypto.randomUUID();
     const now = new Date().toISOString();
     data.createdAt = now;
     try {
