@@ -238,6 +238,98 @@ async function handle(request, env) {
       return json({ success: true });
     }
 
+    if (url.pathname === "/v1/documents/access") {
+      const parts = documentParts(body.documentPath);
+      const segments = parts.path.split("/");
+      if (segments.length !== 8 || segments[0] !== "RESOURCES_STUDYPEDIA" ||
+          segments[2] !== "semesters" || segments[4] !== "courseunits" ||
+          segments[6] !== "documents") {
+        return json({ success: false, error: "Invalid resource document path" }, 400);
+      }
+      const documentRow = await env.MEDIDOCS_DB.prepare(
+        "SELECT path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms FROM firestore_documents WHERE path = ?1 LIMIT 1"
+      ).bind(parts.path).first();
+      if (!documentRow) return json({ success: false, error: "This document is no longer available." }, 404);
+      const document = parseRow(documentRow);
+      const documentData = document.data || {};
+      if (String(documentData.status || "").toLowerCase() === "deleted") {
+        return json({ success: false, error: "This document is no longer available." }, 404);
+      }
+      if (body.isAdmin === true) return json({ success: true, document });
+
+      const userId = String(body.userId || "");
+      const accessId = String(body.accessId || "");
+      const accessToken = String(body.accessToken || "");
+      if (!/^[A-Za-z0-9:_-]{1,160}$/.test(userId) ||
+          !/^[a-f0-9]{64}$/i.test(accessId) ||
+          !/^[a-f0-9]{32}$/i.test(accessToken)) {
+        return json({ success: false, error: "Invalid document access identity" }, 400);
+      }
+      const userPath = "users/" + userId;
+      const userRow = await env.MEDIDOCS_DB.prepare(
+        "SELECT data_json FROM firestore_documents WHERE path = ?1 LIMIT 1"
+      ).bind(userPath).first();
+      if (!userRow) {
+        return json({ success: false, error: "Your MediDocs account profile could not be verified." }, 403);
+      }
+      let profile = {};
+      try { profile = JSON.parse(userRow.data_json || "{}"); } catch { profile = {}; }
+      if (profile.banned === true) {
+        return json({ success: false, error: "This account is not permitted to access documents." }, 403);
+      }
+      const now = Date.now();
+      const rawExpiry = profile.subscriptionExpiry;
+      let expiryMs = 0;
+      if (typeof rawExpiry === "string") expiryMs = Date.parse(rawExpiry) || 0;
+      else if (typeof rawExpiry === "number") expiryMs = rawExpiry < 1e12 ? rawExpiry * 1000 : rawExpiry;
+      else if (rawExpiry && typeof rawExpiry === "object") {
+        const seconds = Number(rawExpiry.seconds ?? rawExpiry._seconds);
+        if (Number.isFinite(seconds)) expiryMs = seconds * 1000;
+      }
+      const hasActiveSubscription = profile.subscriptionApproved === true &&
+        profile.subscriptionStatus === "active" &&
+        (!rawExpiry || expiryMs > now);
+      const isPremium = String(documentData.status || "free").toLowerCase() === "premium";
+      if (isPremium && !hasActiveSubscription) {
+        return json({ success: false, error: "An active subscription is required for this premium document." }, 403);
+      }
+      if (hasActiveSubscription) return json({ success: true, document });
+
+      const accessPath = userPath + "/freeDocumentViews/" + accessId;
+      const previousAccess = await env.MEDIDOCS_DB.prepare(
+        "SELECT path FROM firestore_documents WHERE path = ?1 LIMIT 1"
+      ).bind(accessPath).first();
+      if (previousAccess) return json({ success: true, document });
+
+      const freeViewCount = Math.max(0, Number(profile.freeDocumentViewCount) || 0);
+      if (freeViewCount >= 3) {
+        return json({ success: false, error: "Your three free document views have been used. An active subscription is required to continue.", limitReached: true }, 429);
+      }
+      const nowIso = new Date(now).toISOString();
+      const accessData = JSON.stringify({ documentPath: parts.path, viewedAt: nowIso, accessToken });
+      const insertAccess = env.MEDIDOCS_DB.prepare(
+        "INSERT INTO firestore_documents (path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms, migrated_at_ms) " +
+        "SELECT ?1, 'freeDocumentViews', ?2, ?3, ?4, ?5, ?5, ?5 " +
+        "WHERE EXISTS (SELECT 1 FROM firestore_documents u WHERE u.path = ?6 AND COALESCE(json_extract(u.data_json, '$.freeDocumentViewCount'), 0) < 3) " +
+        "ON CONFLICT(path) DO NOTHING"
+      ).bind(accessPath, accessId, userPath, accessData, now, userPath);
+      const incrementUser = env.MEDIDOCS_DB.prepare(
+        "UPDATE firestore_documents SET data_json = json_set(data_json, " +
+        "'$.freeDocumentViewCount', COALESCE(json_extract(data_json, '$.freeDocumentViewCount'), 0) + 1, " +
+        "'$.freeDocumentLastViewedAt', ?1, '$.updatedAt', ?1), updated_at_ms = ?2 " +
+        "WHERE path = ?3 AND COALESCE(json_extract(data_json, '$.freeDocumentViewCount'), 0) < 3 " +
+        "AND EXISTS (SELECT 1 FROM firestore_documents a WHERE a.path = ?4 AND json_extract(a.data_json, '$.accessToken') = ?5)"
+      ).bind(nowIso, now, userPath, accessPath, accessToken);
+      await env.MEDIDOCS_DB.batch([insertAccess, incrementUser]);
+      const accessAfter = await env.MEDIDOCS_DB.prepare(
+        "SELECT path FROM firestore_documents WHERE path = ?1 LIMIT 1"
+      ).bind(accessPath).first();
+      if (!accessAfter) {
+        return json({ success: false, error: "Your three free document views have been used. An active subscription is required to continue.", limitReached: true }, 429);
+      }
+      return json({ success: true, document });
+    }
+
     if (url.pathname === "/v1/documents/write") {
       const parts = documentParts(body.path);
       if (!isPlainObject(body.data)) return json({ success: false, error: "Document data must be an object" }, 400);
