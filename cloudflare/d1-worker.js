@@ -411,6 +411,55 @@ async function handle(request, env) {
       return json({ success: true });
     }
 
+    if (url.pathname === "/v1/study/time") {
+      const userId = String(body.userId || "");
+      const seconds = Math.max(0, Math.min(3600, Math.floor(Number(body.seconds) || 0)));
+      const wholeMinutes = Math.max(0, Math.min(60, Math.floor(Number(body.wholeMinutes) || 0)));
+      const dateKey = String(body.dateKey || "");
+      const status = body.status === "away" ? "away" : "active";
+      if (!/^[A-Za-z0-9:_-]{1,160}$/.test(userId) ||
+          seconds < 1 || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+        return json({ success: false, error: "Invalid study-time payload" }, 400);
+      }
+      const now = Date.now();
+      const nowIso = new Date(now).toISOString();
+      const path = "userStudyData/" + userId;
+      const dailyPath = '$.dailyStudySeconds."' + dateKey + '"';
+      const lastDateExpr = "COALESCE(date(json_extract(data_json, '$.lastStudyDate')), " +
+        "date(CAST(json_extract(data_json, '$.lastStudyDate.seconds') AS INTEGER), 'unixepoch'), " +
+        "date(CAST(json_extract(data_json, '$.lastStudyDate._seconds') AS INTEGER), 'unixepoch'))";
+      const streakExpr = "CASE WHEN " + lastDateExpr + " = date(?1) " +
+        "THEN MAX(COALESCE(json_extract(data_json, '$.currentStreak'), 0), 1) " +
+        "WHEN " + lastDateExpr + " = date(?1, '-1 day') " +
+        "THEN COALESCE(json_extract(data_json, '$.currentStreak'), 0) + 1 ELSE 1 END";
+      const initial = {
+        currentStreak: 1,
+        longestStreak: 1,
+        lastStudyDate: nowIso,
+        lastStudyAt: nowIso,
+        totalStudyTime: wholeMinutes,
+        totalStudySeconds: seconds,
+        dailyStudySeconds: { [dateKey]: seconds },
+        studyStatus: status,
+        updatedAt: nowIso
+      };
+      const statement = env.MEDIDOCS_DB.prepare(
+        "INSERT INTO firestore_documents (path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms, migrated_at_ms) " +
+        "VALUES (?1, 'userStudyData', ?2, '', ?3, ?4, ?4, ?4) " +
+        "ON CONFLICT(path) DO UPDATE SET data_json = json_set(" +
+        "json_set(data_json, '$.dailyStudySeconds', json(COALESCE(json_extract(data_json, '$.dailyStudySeconds'), '{}'))), " +
+        "?5, COALESCE(json_extract(data_json, ?5), 0) + ?6, " +
+        "'$.totalStudySeconds', COALESCE(json_extract(data_json, '$.totalStudySeconds'), 0) + ?6, " +
+        "'$.totalStudyTime', COALESCE(json_extract(data_json, '$.totalStudyTime'), 0) + ?7, " +
+        "'$.currentStreak', " + streakExpr + ", " +
+        "'$.longestStreak', MAX(COALESCE(json_extract(data_json, '$.longestStreak'), 0), " + streakExpr + "), " +
+        "'$.lastStudyDate', ?1, '$.lastStudyAt', ?1, '$.studyStatus', ?8, '$.updatedAt', ?1), " +
+        "updated_at_ms = ?4"
+      ).bind(path, userId, JSON.stringify(initial), now, dailyPath, seconds, wholeMinutes, status);
+      await statement.run();
+      return json({ success: true });
+    }
+
     if (url.pathname === "/v1/documents/write") {
       const parts = documentParts(body.path);
       if (!isPlainObject(body.data)) return json({ success: false, error: "Document data must be an object" }, 400);
