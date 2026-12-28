@@ -126,6 +126,116 @@ async function handle(request, env) {
       return json({ success: true, documents: (rows.results || []).map(parseRow), count: rows.results?.length || 0 });
     }
 
+    if (url.pathname === "/v1/payments/submit") {
+      const userId = String(body.userId || "");
+      const reference = String(body.reference || "");
+      if (!/^[A-Za-z0-9:_-]{1,160}$/.test(userId) ||
+          !/^[A-Z0-9._~-]{1,128}$/.test(reference) ||
+          reference === "." || reference === ".." || /^__.*__$/.test(reference) ||
+          !isPlainObject(body.payment) || body.payment.userId !== userId ||
+          body.payment.reference !== reference) {
+        return json({ success: false, error: "Invalid payment submission" }, 400);
+      }
+      const now = Date.now();
+      const nowIso = new Date(now).toISOString();
+      const paymentPath = "payments/" + reference;
+      const userPath = "users/" + userId;
+      const insert = env.MEDIDOCS_DB.prepare(
+        "INSERT INTO firestore_documents (path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms, migrated_at_ms) " +
+        "SELECT ?1, 'payments', ?2, '', ?3, ?4, ?4, ?4 WHERE EXISTS (" +
+        "SELECT 1 FROM firestore_documents u WHERE u.path = ?5 " +
+        "AND COALESCE(json_extract(u.data_json, '$.pendingPaymentId'), '') IN ('', ?6) " +
+        "AND NOT (COALESCE(json_extract(u.data_json, '$.subscriptionApproved'), 0) = 1 AND (" +
+        "json_extract(u.data_json, '$.subscriptionExpiry') > ?7 OR " +
+        "COALESCE(json_extract(u.data_json, '$.subscriptionExpiry.seconds'), json_extract(u.data_json, '$.subscriptionExpiry._seconds'), 0) * 1000 > ?8))" +
+        ") AND NOT EXISTS (SELECT 1 FROM firestore_documents p WHERE p.collection_name = 'payments' " +
+        "AND json_extract(p.data_json, '$.userId') = ?9 AND p.path <> ?10 " +
+        "AND lower(COALESCE(json_extract(p.data_json, '$.status'), '')) IN ('pending_review', 'pending_verification', 'pending')) " +
+        "ON CONFLICT(path) DO NOTHING"
+      ).bind(paymentPath, reference, JSON.stringify(body.payment), now, userPath, reference, nowIso, now, userId, paymentPath);
+      const userPatch = JSON.stringify({
+        pendingPaymentId: reference,
+        pendingPaymentReference: reference,
+        updatedAt: nowIso
+      });
+      const updateUser = env.MEDIDOCS_DB.prepare(
+        "UPDATE firestore_documents SET data_json = json_patch(data_json, json(?1)), updated_at_ms = ?2 " +
+        "WHERE path = ?3 AND EXISTS (SELECT 1 FROM firestore_documents p WHERE p.path = ?4 " +
+        "AND json_extract(p.data_json, '$.userId') = ?5 " +
+        "AND lower(COALESCE(json_extract(p.data_json, '$.status'), '')) IN ('pending_review', 'pending_verification', 'pending'))"
+      ).bind(userPatch, now, userPath, paymentPath, userId);
+      const results = await env.MEDIDOCS_DB.batch([insert, updateUser]);
+      if ((results[1]?.meta?.changes || 0) < 1) {
+        return json({ success: false, error: "Payment reference is duplicate, another payment is pending, or the account is already active" }, 409);
+      }
+      return json({ success: true, id: reference }, 201);
+    }
+
+    if (url.pathname === "/v1/payments/approve") {
+      const paymentId = String(body.paymentId || "");
+      const userId = String(body.userId || "");
+      const activationId = String(body.activationId || "");
+      if (!/^[A-Za-z0-9._~-]{1,128}$/.test(paymentId) ||
+          !/^[A-Za-z0-9:_-]{1,160}$/.test(userId) ||
+          !/^[A-Za-z0-9:_-]{1,220}$/.test(activationId) ||
+          !isPlainObject(body.paymentPatch) || !isPlainObject(body.userPatch) ||
+          body.paymentPatch.activationId !== activationId ||
+          body.paymentPatch.approvedUserId !== userId) {
+        return json({ success: false, error: "Invalid payment approval" }, 400);
+      }
+      const now = Date.now();
+      const nowIso = new Date(now).toISOString();
+      const paymentPath = "payments/" + paymentId;
+      const userPath = "users/" + userId;
+      const updatePayment = env.MEDIDOCS_DB.prepare(
+        "UPDATE firestore_documents SET data_json = json_patch(data_json, json(?1)), updated_at_ms = ?2 " +
+        "WHERE path = ?3 AND lower(COALESCE(json_extract(data_json, '$.status'), '')) " +
+        "IN ('pending_review', 'pending_verification', 'pending') " +
+        "AND json_extract(data_json, '$.userId') = ?4 AND EXISTS (" +
+        "SELECT 1 FROM firestore_documents u WHERE u.path = ?5 " +
+        "AND NOT (COALESCE(json_extract(u.data_json, '$.subscriptionApproved'), 0) = 1 AND (" +
+        "json_extract(u.data_json, '$.subscriptionExpiry') > ?6 OR " +
+        "COALESCE(json_extract(u.data_json, '$.subscriptionExpiry.seconds'), json_extract(u.data_json, '$.subscriptionExpiry._seconds'), 0) * 1000 > ?7)))"
+      ).bind(JSON.stringify(body.paymentPatch), now, paymentPath, userId, userPath, nowIso, now);
+      const updateUser = env.MEDIDOCS_DB.prepare(
+        "UPDATE firestore_documents SET data_json = json_patch(data_json, json(?1)), updated_at_ms = ?2 " +
+        "WHERE path = ?3 AND EXISTS (SELECT 1 FROM firestore_documents p WHERE p.path = ?4 " +
+        "AND json_extract(p.data_json, '$.status') = 'approved' " +
+        "AND json_extract(p.data_json, '$.activationId') = ?5 " +
+        "AND json_extract(p.data_json, '$.approvedUserId') = ?6)"
+      ).bind(JSON.stringify(body.userPatch), now, userPath, paymentPath, activationId, userId);
+      const results = await env.MEDIDOCS_DB.batch([updatePayment, updateUser]);
+      if ((results[0]?.meta?.changes || 0) < 1 || (results[1]?.meta?.changes || 0) < 1) {
+        return json({ success: false, error: "Payment is not pending, the user does not match, or the subscription is already active" }, 409);
+      }
+      return json({ success: true });
+    }
+
+    if (url.pathname === "/v1/payments/decline") {
+      const paymentId = String(body.paymentId || "");
+      if (!/^[A-Za-z0-9._~-]{1,128}$/.test(paymentId) || !isPlainObject(body.paymentPatch)) {
+        return json({ success: false, error: "Invalid payment decline" }, 400);
+      }
+      const now = Date.now();
+      const paymentPath = "payments/" + paymentId;
+      const updatePayment = env.MEDIDOCS_DB.prepare(
+        "UPDATE firestore_documents SET data_json = json_patch(data_json, json(?1)), updated_at_ms = ?2 " +
+        "WHERE path = ?3 AND lower(COALESCE(json_extract(data_json, '$.status'), '')) " +
+        "IN ('pending_review', 'pending_verification', 'pending')"
+      ).bind(JSON.stringify(body.paymentPatch), now, paymentPath);
+      const updateUser = env.MEDIDOCS_DB.prepare(
+        "UPDATE firestore_documents SET data_json = json_remove(json_set(data_json, '$.updatedAt', ?1), " +
+        "'$.pendingPaymentId', '$.pendingPaymentReference'), updated_at_ms = ?2 " +
+        "WHERE path = (SELECT 'users/' || json_extract(p.data_json, '$.userId') FROM firestore_documents p WHERE p.path = ?3) " +
+        "AND json_extract(data_json, '$.pendingPaymentId') = ?4"
+      ).bind(new Date(now).toISOString(), now, paymentPath, paymentId);
+      const results = await env.MEDIDOCS_DB.batch([updatePayment, updateUser]);
+      if ((results[0]?.meta?.changes || 0) < 1) {
+        return json({ success: false, error: "Payment is not awaiting review" }, 409);
+      }
+      return json({ success: true });
+    }
+
     if (url.pathname === "/v1/documents/write") {
       const parts = documentParts(body.path);
       if (!isPlainObject(body.data)) return json({ success: false, error: "Document data must be an object" }, 400);
