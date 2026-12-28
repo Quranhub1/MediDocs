@@ -45,7 +45,7 @@ test('derives the D1 owner path from the verified token, never a request UID', a
     async listDocuments() { return { documents: [] }; }
   });
   const res = response();
-  await routes.post('POST /api/user-data/:collection')(
+  await routes.get('POST /api/user-data/:collection')(
     request({ collection: 'bookmarks', uid: 'attacker' }, { documentId: 'doc-1', title: 'A title', uid: 'attacker' }),
     res
   );
@@ -60,12 +60,12 @@ test('rejects unsupported collections and malformed bookmark payloads', async ()
     async writeDocument() { assert.fail('invalid payload must not write'); }
   });
   const unsupported = response();
-  await routes.post('POST /api/user-data/:collection')(
+  await routes.get('POST /api/user-data/:collection')(
     request({ collection: 'payments' }, { reference: 'x' }), unsupported
   );
   assert.equal(unsupported.statusCode, 404);
   const malformed = response();
-  await routes.post('POST /api/user-data/:collection')(
+  await routes.get('POST /api/user-data/:collection')(
     request({ collection: 'bookmarks' }, { title: 'Missing document ID' }), malformed
   );
   assert.equal(malformed.statusCode, 400);
@@ -77,7 +77,7 @@ test('deletes only within the authenticated owner path', async () => {
     async deleteDocument(path) { deletedPath = path; }
   });
   const res = response();
-  await routes.delete('DELETE /api/user-data/:collection/:id')(
+  await routes.get('DELETE /api/user-data/:collection/:id')(
     request({ collection: 'bookmarks', id: 'bookmark-1', uid: 'other-user' }), res
   );
   assert.equal(res.statusCode, 200);
@@ -91,7 +91,7 @@ test('recent search records accept only bounded terms', async () => {
     async listDocuments() { return { documents: [] }; }
   });
   const res = response();
-  await routes.post('POST /api/user-data/:collection')(
+  await routes.get('POST /api/user-data/:collection')(
     request({ collection: 'recentSearches' }, { term: '  anatomy  ', ignored: 'x' }), res
   );
   assert.equal(res.statusCode, 201);
