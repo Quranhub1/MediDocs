@@ -589,6 +589,7 @@ async function handle(request, env) {
       const hasCorrect = typeof metadata.correct === "boolean";
       const correct = hasCorrect ? metadata.correct : null;
       const review = {
+        ...metadata,
         itemId,
         rating,
         interval,
@@ -596,7 +597,6 @@ async function handle(request, env) {
         nextReview: nextReviewDate.toISOString(),
         correct,
         course: metadata.course || previous.course || null,
-        ...metadata,
         reviewedAt: nowIso,
         updatedAt: nowIso
       };
