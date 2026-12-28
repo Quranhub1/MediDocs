@@ -281,142 +281,71 @@ export const StudyProvider = ({ children }) => {
   };
 
   const recordDocumentView = async (documentId, metadata = {}) => {
-    if (!currentUser || currentUser.isAnonymous || !db || !documentId) return false;
+    if (!currentUser || currentUser.isAnonymous || !documentId) return false;
     const cleanId = String(documentId);
     try {
-      const studyRef = doc(db, 'userStudyData', currentUser.uid);
-      const statRef = doc(db, 'users', currentUser.uid, 'documentStats', getSafeStatId(cleanId));
-      const courseKey = String(metadata.courseId || metadata.courseName || metadata.course || 'Other')
-        .replaceAll('.', '_').replaceAll('/', '_').replaceAll('\\\\', '_').slice(0, 120) || 'Other';
-      const coursePatch = {
-        viewed: increment(1),
-        ...(metadata.courseId ? { courseId: metadata.courseId } : {}),
-        ...((metadata.courseName || metadata.course) ? { courseName: metadata.courseName || metadata.course } : {})
-      };
-
-      // Only the per-document record must be read to preserve the unique-view
-      // count. The aggregate document uses atomic transforms, avoiding a second
-      // transaction read and preventing lost increments across tabs.
-      const result = await runTransaction(db, async (transaction) => {
-        const statSnap = await transaction.get(statRef);
-        const stat = statSnap.exists() ? statSnap.data() : {};
-        const viewedBefore = Boolean(stat.viewed);
-        transaction.set(statRef, {
-          viewed: true,
-          views: increment(1),
-          lastViewedAt: serverTimestamp(),
-          ...metadata
-        }, { merge: true });
-        transaction.set(studyRef, {
-          ...(viewedBefore ? {} : { documentsViewed: increment(1) }),
-          totalDocumentViews: increment(1),
-          activityByCourse: { [courseKey]: coursePatch },
-          lastDocumentViewedId: cleanId,
-          lastDocumentViewedAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        }, { merge: true });
-        return { newlyViewed: !viewedBefore };
+      const result = await requestStudyApi('/api/study/document-event', 'POST', {
+        eventType: 'view',
+        documentId: cleanId,
+        metadata
       });
-
       setRecentDocuments((previous) => [
         { id: getSafeStatId(cleanId), documentId: cleanId, ...metadata, viewed: true, lastViewedAt: new Date() },
         ...previous.filter((item) => item.documentId !== cleanId)
       ].slice(0, 6));
       if (result.newlyViewed) {
-        setStreak((prev) => ({ ...prev, documentsViewed: (Number(prev.documentsViewed) || 0) + 1 }));
+        setStreak((previous) => ({ ...previous, documentsViewed: (Number(previous.documentsViewed) || 0) + 1 }));
       }
       window.dispatchEvent(new CustomEvent('medidocs:document-activity-updated', {
-        detail: { type: 'view', documentId: cleanId, newlyViewed: result.newlyViewed }
+        detail: { type: 'view', documentId: cleanId, newlyViewed: result.newlyViewed === true }
       }));
       return true;
     } catch (error) {
-      console.error('[ANALYTICS] Failed to record document view:', error);
+      console.error('[ANALYTICS] Failed to record D1 document view:', error);
       return false;
     }
   };
 
   const recordDocumentDownload = async (documentId, metadata = {}) => {
-    if (!currentUser || currentUser.isAnonymous || !db || !documentId) return false;
+    if (!currentUser || currentUser.isAnonymous || !documentId) return false;
     const cleanId = String(documentId);
     try {
-      const studyRef = doc(db, 'userStudyData', currentUser.uid);
-      const statRef = doc(db, 'users', currentUser.uid, 'documentStats', getSafeStatId(cleanId));
-      const courseKey = String(metadata.courseId || metadata.courseName || metadata.course || 'Other')
-        .replaceAll('.', '_').replaceAll('/', '_').replaceAll('\\\\', '_').slice(0, 120) || 'Other';
-      const coursePatch = {
-        downloads: increment(1),
-        ...(metadata.courseId ? { courseId: metadata.courseId } : {}),
-        ...((metadata.courseName || metadata.course) ? { courseName: metadata.courseName || metadata.course } : {})
-      };
-
-      // These counters are additive; atomic field transforms remove the need
-      // to read either document or open a transaction for each download.
-      await Promise.all([
-        setDoc(statRef, {
-          downloads: increment(1),
-          lastDownloadedAt: serverTimestamp(),
-          ...metadata
-        }, { merge: true }),
-        setDoc(studyRef, {
-          documentsDownloaded: increment(1),
-          activityByCourse: { [courseKey]: coursePatch },
-          lastDocumentDownloadedId: cleanId,
-          lastDocumentDownloadedAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        }, { merge: true })
-      ]);
-      setStreak((prev) => ({ ...prev, documentsDownloaded: (Number(prev.documentsDownloaded) || 0) + 1 }));
+      await requestStudyApi('/api/study/document-event', 'POST', {
+        eventType: 'download',
+        documentId: cleanId,
+        metadata
+      });
+      setStreak((previous) => ({ ...previous, documentsDownloaded: (Number(previous.documentsDownloaded) || 0) + 1 }));
       window.dispatchEvent(new CustomEvent('medidocs:document-activity-updated', {
         detail: { type: 'download', documentId: cleanId }
       }));
       return true;
     } catch (error) {
-      console.error('[ANALYTICS] Failed to record document download:', error);
+      console.error('[ANALYTICS] Failed to record D1 document download:', error);
       return false;
     }
   };
 
   const recordDocumentProgress = async (documentId, seconds = 0, progressPercent = null, metadata = {}) => {
-    if (!currentUser || currentUser.isAnonymous || !db || !documentId) return false;
+    if (!currentUser || currentUser.isAnonymous || !documentId) return false;
     const cleanId = String(documentId);
-    const addedSeconds = Math.max(0, Math.floor(Number(seconds) || 0));
+    const addedSeconds = Math.max(0, Math.min(90, Math.floor(Number(seconds) || 0)));
     if (addedSeconds < 1 && progressPercent == null) return false;
 
     try {
-      const statRef = doc(db, 'users', currentUser.uid, 'documentStats', getSafeStatId(cleanId));
-      const studyRef = doc(db, 'userStudyData', currentUser.uid);
+      await requestStudyApi('/api/study/document-event', 'POST', {
+        eventType: 'progress',
+        documentId: cleanId,
+        seconds: addedSeconds,
+        progressPercent,
+        metadata
+      });
 
-      // Progress is an append-only heartbeat. A transaction is unnecessary here
-      // and can produce optimistic-version conflicts when Firestore's persistent
-      // multi-tab cache is active. Field transforms make the seconds increment
-      // atomic without requiring the document version to match a transaction base.
-      const statUpdate = {
-        viewed: true,
-        totalSeconds: increment(addedSeconds),
-        lastProgressAt: serverTimestamp(),
-        ...metadata
-      };
-
-      if (progressPercent != null) {
-        statUpdate.progressPercent = Math.max(
-          0,
-          Math.min(100, Number(progressPercent) || 0)
-        );
-      }
-
-      await Promise.all([
-        setDoc(statRef, statUpdate, { merge: true }),
-        setDoc(studyRef, {
-          totalDocumentStudySeconds: increment(addedSeconds),
-          updatedAt: serverTimestamp()
-        }, { merge: true })
-      ]);
-
-      // Mirror document-level reading time into the server-owned daily activity
-      // report. This is best-effort: a reporting outage must not interrupt reading.
+      // Mirror document reading time into the active session report. This is
+      // best-effort and must never interfere with document delivery.
       try {
         const sessionId = window.sessionStorage.getItem(`medidocs_activity_session_${currentUser.uid}`);
-        if (sessionId) {
+        if (sessionId && addedSeconds > 0) {
           const token = await currentUser.getIdToken();
           const response = await fetch('/api/activity/document-progress', {
             method: 'POST',
@@ -440,7 +369,7 @@ export const StudyProvider = ({ children }) => {
       }));
       return true;
     } catch (error) {
-      console.error('[ANALYTICS] Failed to record document progress:', error);
+      console.error('[ANALYTICS] Failed to record D1 document progress:', error);
       return false;
     }
   };
