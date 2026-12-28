@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { collection, doc, getDocs, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { db } from '../firebase';
-import { SUBSCRIPTION_PLANS, approvePaymentAndActivateUser, declinePayment } from '../services/FirestoreService';
+import {
+  SUBSCRIPTION_PLANS,
+  getAllUsers,
+  getAllPayments,
+  updateUserSubscription,
+  approvePaymentAndActivateUser,
+  declinePayment
+} from '../services/FirestoreService';
 import { useAuth } from '../context/AuthContext';
 
 const toDate = (value) => {
@@ -65,14 +70,16 @@ const SubscriptionManager = () => {
     if (!isAdmin) return;
     setLoading(true);
     try {
-      const [userSnap, paymentSnap] = await Promise.all([
-        getDocs(collection(db, 'users')),
-        getDocs(collection(db, 'payments'))
+      const [userResult, paymentResult] = await Promise.all([
+        getAllUsers(),
+        getAllPayments()
       ]);
-      const userRows = userSnap.docs.map((item) => ({ id: item.id, ...item.data() }));
+      if (!userResult.success) throw new Error(userResult.error || 'Unable to load users from D1');
+      if (!paymentResult.success) throw new Error(paymentResult.error || 'Unable to load payments from D1');
+      const userRows = [...(userResult.data || [])];
       userRows.sort((a, b) => (toDate(b.createdAt)?.getTime() || 0) - (toDate(a.createdAt)?.getTime() || 0));
       setUsers(deduplicateUsers(userRows));
-      setPayments(paymentSnap.docs.map((item) => ({ id: item.id, ...item.data() })));
+      setPayments(paymentResult.data || []);
     } catch (error) {
       setNotice(`Could not load subscription data: ${error.message}`);
     } finally {
@@ -127,23 +134,23 @@ const SubscriptionManager = () => {
       const base = oldExpiry && oldExpiry.getTime() > Date.now() ? oldExpiry : new Date();
       const expiry = new Date(base);
       expiry.setDate(expiry.getDate() + plan.duration);
-      await updateDoc(doc(db, 'users', userItem.id), {
+      const result = await updateUserSubscription(userItem.id, {
         subscriptionApproved: true,
         subscriptionStatus: 'active',
         subscriptionPlan: planKey,
-        subscriptionExpiry: expiry,
+        subscriptionExpiry: expiry.toISOString(),
         activationNoticeId: `${userItem.id}-${Date.now()}`,
         activationNotice: {
           title: 'Your MediDocs subscription is active',
           message: `Your ${plan.label} subscription has been activated. You can access subscriber resources until ${expiry.toLocaleString()}.`,
           plan: plan.label,
           durationDays: plan.duration,
-          expiresAt: expiry,
-          createdAt: serverTimestamp(),
+          expiresAt: expiry.toISOString(),
+          createdAt: new Date().toISOString(),
           read: false
-        },
-        updatedAt: serverTimestamp()
+        }
       });
+      if (!result.success) throw new Error(result.error || 'Subscription renewal failed');
       setNotice(`${plan.label} renewal applied to ${userItem.email || userItem.name || 'user'}.`);
       await load();
     } catch (error) {
@@ -160,22 +167,22 @@ const SubscriptionManager = () => {
       const expiry = new Date(`${editDate}T23:59:59`);
       const durationDays = Math.max(1, Math.ceil((expiry.getTime() - Date.now()) / 86400000));
       const planLabel = SUBSCRIPTION_PLANS[editUser.subscriptionPlan]?.label || 'Custom subscription';
-      await updateDoc(doc(db, 'users', editUser.id), {
+      const result = await updateUserSubscription(editUser.id, {
         subscriptionApproved: true,
         subscriptionStatus: 'active',
-        subscriptionExpiry: expiry,
+        subscriptionExpiry: expiry.toISOString(),
         activationNoticeId: `${editUser.id}-${Date.now()}`,
         activationNotice: {
           title: 'Your MediDocs subscription is active',
           message: `Your ${planLabel} access has been activated for ${durationDays} day${durationDays === 1 ? '' : 's'}, until ${expiry.toLocaleString()}.`,
           plan: planLabel,
           durationDays,
-          expiresAt: expiry,
-          createdAt: serverTimestamp(),
+          expiresAt: expiry.toISOString(),
+          createdAt: new Date().toISOString(),
           read: false
-        },
-        updatedAt: serverTimestamp()
+        }
       });
+      if (!result.success) throw new Error(result.error || 'Subscription update failed');
       setNotice('Subscription expiry updated successfully.');
       setEditUser(null);
       await load();
