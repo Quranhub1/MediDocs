@@ -186,7 +186,8 @@ async function main() {
       if (!/^RESOURCES_STUDYPEDIA\/[^/]+\/semesters\/[^/]+\/courseunits\/[^/]+\/documents\/[^/]+$/.test(String(document.path || ''))) {
         counters.blockedOrUnsupported += 1;
         continue;
-      }\n      const data = document.data && typeof document.data === 'object' ? document.data : {};
+      }
+      const data = document.data && typeof document.data === 'object' ? document.data : {};
       if (data.storageKey && data.storageProvider === 'r2') {
         counters.alreadyStored += 1;
         continue;
