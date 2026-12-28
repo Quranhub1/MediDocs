@@ -330,6 +330,87 @@ async function handle(request, env) {
       return json({ success: true, document });
     }
 
+    if (url.pathname === "/v1/activity/session") {
+      const userId = String(body.userId || "");
+      const sessionId = String(body.sessionId || "");
+      const action = String(body.action || "");
+      if (!/^[A-Za-z0-9:_-]{1,160}$/.test(userId) ||
+          !/^[A-Za-z0-9_-]{1,100}$/.test(sessionId) ||
+          !["start", "heartbeat", "end"].includes(action)) {
+        return json({ success: false, error: "Invalid session activity payload" }, 400);
+      }
+      const now = Date.now();
+      const nowIso = new Date(now).toISOString();
+      const path = "userActivitySessions/" + userId + "_" + sessionId;
+      if (action === "start") {
+        if (!isPlainObject(body.identity)) return json({ success: false, error: "Session identity is required" }, 400);
+        const data = {
+          ...body.identity,
+          uid: userId,
+          sessionId,
+          startedAt: nowIso,
+          lastSeenAt: nowIso,
+          lastSeenAtMs: now,
+          endedAt: null,
+          activeSeconds: 0,
+          status: "active",
+          userAgent: String(body.userAgent || "").slice(0, 240)
+        };
+        await env.MEDIDOCS_DB.prepare(
+          "INSERT INTO firestore_documents (path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms, migrated_at_ms) " +
+          "VALUES (?1, 'userActivitySessions', ?2, '', ?3, ?4, ?4, ?4) " +
+          "ON CONFLICT(path) DO UPDATE SET data_json = excluded.data_json, updated_at_ms = excluded.updated_at_ms"
+        ).bind(path, userId + "_" + sessionId, JSON.stringify(data), now).run();
+        return json({ success: true });
+      }
+      const result = await env.MEDIDOCS_DB.prepare(
+        "UPDATE firestore_documents SET data_json = json_set(data_json, " +
+        "'$.lastSeenAt', ?1, '$.lastSeenAtMs', ?2, " +
+        "'$.activeSeconds', COALESCE(json_extract(data_json, '$.activeSeconds'), 0) + " +
+        "MIN(90, MAX(0, CAST((?2 - COALESCE(CAST(json_extract(data_json, '$.lastSeenAtMs') AS INTEGER), ?2)) / 1000 AS INTEGER))), " +
+        "'$.status', ?3, '$.endedAt', CASE WHEN ?4 = 1 THEN ?1 ELSE json_extract(data_json, '$.endedAt') END), " +
+        "updated_at_ms = ?2 WHERE path = ?5 AND json_extract(data_json, '$.endedAt') IS NULL"
+      ).bind(nowIso, now, action === "end" ? "ended" : "active", action === "end" ? 1 : 0, path).run();
+      if ((result.meta?.changes || 0) > 0) return json({ success: true });
+      const existing = await env.MEDIDOCS_DB.prepare(
+        "SELECT json_extract(data_json, '$.endedAt') AS ended_at FROM firestore_documents WHERE path = ?1"
+      ).bind(path).first();
+      if (!existing) return json({ success: false, error: "Session not found" }, 404);
+      return json({ success: true, closed: Boolean(existing.ended_at) });
+    }
+
+    if (url.pathname === "/v1/activity/document-progress") {
+      const userId = String(body.userId || "");
+      const sessionId = String(body.sessionId || "");
+      const documentId = String(body.documentId || "").slice(0, 500);
+      const safeDocId = String(body.safeDocId || "");
+      const seconds = Math.max(0, Math.min(90, Math.floor(Number(body.seconds) || 0)));
+      if (!/^[A-Za-z0-9:_-]{1,160}$/.test(userId) ||
+          !/^[A-Za-z0-9_-]{1,100}$/.test(sessionId) ||
+          !/^[a-f0-9]{64}$/i.test(safeDocId) || !documentId || !seconds) {
+        return json({ success: false, error: "Invalid document activity payload" }, 400);
+      }
+      const now = Date.now();
+      const nowIso = new Date(now).toISOString();
+      const sessionPath = "userActivitySessions/" + userId + "_" + sessionId;
+      const path = sessionPath + "/documents/" + safeDocId;
+      const data = {
+        documentId,
+        title: String(body.title || "Untitled document").slice(0, 240),
+        courseName: String(body.courseName || "").slice(0, 160),
+        seconds,
+        lastReadAt: nowIso
+      };
+      await env.MEDIDOCS_DB.prepare(
+        "INSERT INTO firestore_documents (path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms, migrated_at_ms) " +
+        "VALUES (?1, 'documents', ?2, ?3, ?4, ?5, ?5, ?5) " +
+        "ON CONFLICT(path) DO UPDATE SET data_json = json_set(firestore_documents.data_json, " +
+        "'$.seconds', COALESCE(json_extract(firestore_documents.data_json, '$.seconds'), 0) + ?6, " +
+        "'$.title', ?7, '$.courseName', ?8, '$.lastReadAt', ?9), updated_at_ms = excluded.updated_at_ms"
+      ).bind(path, safeDocId, sessionPath, JSON.stringify(data), now, seconds, data.title, data.courseName, nowIso).run();
+      return json({ success: true });
+    }
+
     if (url.pathname === "/v1/documents/write") {
       const parts = documentParts(body.path);
       if (!isPlainObject(body.data)) return json({ success: false, error: "Document data must be an object" }, 400);
