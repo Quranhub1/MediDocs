@@ -231,3 +231,33 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Worker fix commit: `1c73a02607404a082da0d58a7bab9402b3b9f731`; test commits: `ca5eb03f92b8829706cda7c40c91d1ec874f016b` and `0e77e2ee29584ab013e663d78154ebdbfdc3246e`.
 - CI for the new ambiguous-outcome tests is pending; verify both workflows on the latest head before declaring validation complete.
 - Limitation: this hardening safely retains ambiguous uploads for reconciliation, but an operator-facing reconciliation action/runbook is still required before production rollout. No production service, D1 schema, storage object, or secret was changed.
+
+## 2026-12-28 — Ambiguous upload reconciliation implementation
+
+### Changes committed on `feature/storage-hardening` (PR #87)
+- `1c73a02607404a082da0d58a7bab9402b3b9f731` — treat R2 PUT transport failures and B2 network/5xx outcomes as ambiguous; retain the pending object and capacity reservation, return 503 with `reconciliationRequired=true`, and do not retry another provider.
+- `ca5eb03f92b8829706cda7c40c91d1ec874f016b`, `0e77e2ee29584ab013e663d78154ebdbfdc3246e` — regression tests for ambiguous provider outcomes and definite pre-provider rollback.
+- `6b66bb96a199406b17fe40a711e9b9f4f1af95ef` — persist intended upload size, content type, visibility, reservation amount, and previous version timestamp while an object is pending.
+- `0cccacd441a980e8a5a8820e89d944169087bb65` — add D1 migration `0004_storage_pending_reconciliation.sql` for pending-upload metadata and a pending-object index.
+- `df9e346057fe7045405486fedcee5c2ff6b6422b` — add authenticated `GET/POST /v1/admin/reconciliation`. It lists pending objects, verifies provider HEAD state, finalizes accepted uploads, or rolls back only when provider state supports that action. Same-size overwrite decisions require explicit operator attestation and a recorded reason.
+- `81bd685626885313e7f8e70e2a5833310da49580`, `c70bda2eb589b6fd661c5703f99bf3eac26df4a9` — test reconciliation finalization and same-size ambiguity guard.
+- `33bf7ba87e9cab6215766bdc2651c83b0ae78735` — harden B2 network exception classification and R2 binding precondition.
+- `6869856444f70f5659f317719ec1e0f4e6aa1135` — make storage CI run for all D1 migration file changes.
+- `fc644964a86abf329ff37a23142bbbbcd93e38ec` — point the Worker Wrangler config at the shared `migrations/d1` directory.
+- `5eaed7a7cd1177b91d5053fa6540f19760054659` — guard reconciliation bucket/accounting updates and audit inserts against duplicate concurrent resolution within the D1 batch.
+- `434facc94dee5c3182c7fb2a07d998a7e80165e3` — require and audit an operator reason for same-size finalize/rollback attestations.
+- `23f30a0d2919d7dde708870c718e17a4e4e75853` — add `docs/STORAGE_RECONCILIATION.md` runbook.
+- `542513b553624e7ebe960a898d464f5ddb865b81` — ensure normal reservation release is not incorrectly dependent on SQLite batch `changes()` state.
+
+### Validation
+- The D1 migration's ALTER TABLE statements and partial index were exercised against SQLite in an isolated in-memory database; the new columns and index were created successfully. The new-object pending INSERT was also checked for placeholder/bind parity.
+- Storage workflow run `52330406239` (commit `23f30a0d...`) reached and passed Worker syntax and all storage tests; build completion was still in progress at the last poll.
+- General CI run `52330406301` (same commit) passed dependency installation and lint; production build was still in progress at the last poll.
+- Latest code head `542513b553624e7ebe960a898d464f5ddb865b81` has storage workflow run `52330528627` in progress. Do not mark the latest head fully green until that run completes.
+- PR #85, #86, and #87 are open, draft, unmerged, and currently reported mergeable; all three have `mergeable_state=unstable` while checks/review remain outstanding. PR #87 still targets `feature/multi-account-storage-ledger`.
+- `wrangler.toml` now points at `../../migrations/d1`; migration `0004` has **not** been applied to production. Apply `0003` and `0004` in order only after the parent PR/schema is approved and explicit production approval is received.
+
+### Production impact and remaining work
+- No production Worker deployment, D1 migration, D1 data mutation, R2/B2 object mutation, secret change, Render deployment, or DNS change was performed.
+- The deployed Worker does not yet include this reconciliation API or the CDN route; all changes remain on the feature branch.
+- Before deployment: wait for the latest CI run; review the full PR stack and migration order; verify reconciliation against disposable R2 and B2 test objects (including same-size overwrites and provider 404/5xx); then request explicit approval before applying migrations or deploying.
