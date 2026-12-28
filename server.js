@@ -422,9 +422,18 @@ app.get('/api/admin/users', async (req, res) => {
     const actor = await authenticateAdminRequest(req, res);
     if (!actor) return;
     const limit = Math.max(1, Math.min(1000, Number(req.query.limit) || 500));
-    const result = await d1Client.listDocuments('users', '', limit);
+    const offset = Math.max(0, Math.min(20000, Number(req.query.offset) || 0));
+    const result = await d1Client.listDocuments('users', '', limit, offset);
     const users = (result.documents || []).map((item) => ({ id: item.id, ...(item.data || {}) }));
-    return res.json({ success: true, data: users, count: users.length, capped: users.length === limit });
+    return res.json({
+      success: true,
+      data: users,
+      count: users.length,
+      offset,
+      nextOffset: offset + users.length,
+      hasMore: users.length === limit,
+      capped: offset + users.length >= 20000
+    });
   } catch (error) {
     console.error('[ADMIN_USERS] D1 list failed:', error?.message || error);
     return res.status(503).json({ success: false, error: 'Unable to load users from D1', data: [] });
