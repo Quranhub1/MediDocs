@@ -670,7 +670,7 @@ test("Backblaze inventory paginates all stored object versions before verificati
   const queries=[];
   const xmlPages=[
     "<ListVersionsResult><IsTruncated>true</IsTruncated><Version><Key>documents/a.pdf</Key><VersionId>v1</VersionId><Size>7</Size></Version><NextKeyMarker>documents/a.pdf</NextKeyMarker><NextVersionIdMarker>v1</NextVersionIdMarker></ListVersionsResult>",
-    "<ListVersionsResult><IsTruncated>false</IsTruncated><Version><Key>documents/b.pdf</Key><VersionId>v2</VersionId><Size>5</Size></Version></ListVersionsResult>"
+    "<ListVersionsResult><IsTruncated>false</IsTruncated><Version><Key>documents/b.pdf</Key><VersionId>v2</VersionId><Size>5</Size></Version><DeleteMarker><Key>documents/a.pdf</Key><VersionId>delete-v3</VersionId><IsLatest>true</IsLatest></DeleteMarker></ListVersionsResult>"
   ];
   globalThis.fetch=async target=>{queries.push(new URL(target).search);return new Response(xmlPages.shift(),{status:200});};
   try {
@@ -680,8 +680,9 @@ test("Backblaze inventory paginates all stored object versions before verificati
     const finish=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({bucketId:"b2-primary-bucket",action:"continue",scanId:startData.scanId})}),env);
     const finishData=await finish.json();
     assert.equal(finishData.complete,true);
-    assert.equal(finishData.verified,true);
-    assert.deepEqual(finishData.provider,{objectCount:2,bytes:12});
+    assert.equal(finishData.verified,false,"delete markers and historical versions cannot be reconciled against the legacy one-row-per-key ledger");
+    assert.deepEqual(finishData.provider,{objectCount:3,bytes:12});
+    assert.match(finishData.reason,/provider objects=3, bytes=12/);
     assert.match(queries[0],/versions=/);
     assert.match(queries[1],/key-marker=/);
     assert.match(queries[1],/version-id-marker=/);
