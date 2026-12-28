@@ -596,7 +596,7 @@ async function dynamicObject(request,env,url) {
     if(!credentials) return json({success:false,error:"Storage account credentials are unavailable."},503);
     const upstream=await dynamicB2Fetch("GET",row,key,credentials,null,request.headers.get("range"));
     if(!upstream.ok) return json({success:false,error:"Backblaze read returned HTTP "+upstream.status},upstream.status===404?404:502);
-    const headers=new Headers({"cache-control":"private, no-store","content-type":upstream.headers.get("content-type")||row.content_type});
+    const headers=new Headers({"cache-control":"private, no-store","content-type":upstream.headers.get("content-type")||row.content_type,"x-storage-provider":"backblaze-b2"});
     for(const h of ["content-length","content-range","accept-ranges","etag","last-modified"]) {const v=upstream.headers.get(h);if(v)headers.set(h,v);}
     return new Response(upstream.body,{status:upstream.status,headers});
   }
