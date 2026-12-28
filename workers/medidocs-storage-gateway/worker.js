@@ -550,14 +550,24 @@ async function providerInventoryPage(env,bucket,credentials,cursor) {
   const response=await dynamicB2Fetch("GET",bucket,"",credentials,null,null,parts.join("&"));
   if(!response.ok) throw new Error("Backblaze version inventory returned HTTP "+response.status+".");
   const xml=await response.text();
-  const versions=[...xml.matchAll(/<Version(?:\s[^>]*)?>([\s\S]*?)<\/Version>/gi)];
-  const count=versions.length;
-  const bytes=versions.reduce((sum,match)=>sum+Number(xmlValue(match[1],"Size")||0),0);
+  const entries=[];
+  for(const match of xml.matchAll(/<(Version|DeleteMarker)(?:\\s[^>]*)?>([\\s\\S]*?)<\\/\\1>/gi)) {
+    const body=match[2];
+    const isDeleteMarker=match[1].toLowerCase()==="deletemarker";
+    const key=xmlValue(body,"Key");
+    const versionId=xmlValue(body,"VersionId");
+    if(!key||!versionId) throw new Error("Backblaze returned a version entry without an object key or version ID.");
+    const size=isDeleteMarker?0:Number(xmlValue(body,"Size"));
+    if(!Number.isSafeInteger(size)||size<0) throw new Error("Backblaze returned an invalid version size.");
+    entries.push({key,versionId,size,etag:xmlValue(body,"ETag").replace(/^"|"$/g,""),isLatest:xmlValue(body,"IsLatest").toLowerCase()==="true",isDeleteMarker,lastModified:xmlValue(body,"LastModified")||null});
+  }
+  const count=entries.length;
+  const bytes=entries.reduce((sum,item)=>sum+item.size,0);
   const truncated=xmlValue(xml,"IsTruncated").toLowerCase()==="true";
   const nextKey=xmlValue(xml,"NextKeyMarker");
   const nextVersion=xmlValue(xml,"NextVersionIdMarker");
   if(truncated&&(!nextKey||!nextVersion)) throw new Error("Backblaze returned an incomplete version pagination cursor.");
-  return {count,bytes,truncated,cursor:truncated?JSON.stringify({keyMarker:nextKey,versionIdMarker:nextVersion}):null};
+  return {count,bytes,entries,truncated,cursor:truncated?JSON.stringify({keyMarker:nextKey,versionIdMarker:nextVersion}):null};
 }
 async function inventoryBucket(request,env) {
   if(request.method!=="POST") return json({success:false,error:"Method not allowed."},405);
