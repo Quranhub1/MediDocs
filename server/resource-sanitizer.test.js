@@ -55,6 +55,9 @@ test('non-URL legacy storage paths remain available without exposing an external
 
   assert.equal(result.filePath, 'legacy/documents/anatomy.pdf');
   assert.equal(result.requiresAuthenticatedContent, undefined);
+  assert.equal(result.requiresFirebaseStorageAuth, undefined);
+  assert.equal(result.legacyStorageBucket, undefined);
+  assert.equal(result.legacyStoragePath, undefined);
 });
 
 const registerResourceRoutes = require('./routes/resources');
