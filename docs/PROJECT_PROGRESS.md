@@ -732,3 +732,14 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - General CI and storage checks on previous integrated head `69ec74359ced29b976970fcf1be712e77b785ac9` both passed (runs `52361476058` and `52361476049`). New CI and staging smoke test runs on `cd7cd08e8d454dcddcdee97b7c362ba2754f6eb6` are pending/running.
 - No production D1 mutation/migration, production Worker deployment, Render deployment, production provider inventory scan, production object mutation, DNS change or production secret change was performed.
 - Next: confirm the new staging health smoke test passes; perform a staging R2 inventory scan through the authenticated admin endpoint and verify the empty staging bucket; then test small upload, read, range, public/private visibility, stale URL rejection, and CDN cache behavior. B2 remains untested until a separate staging B2 bucket and staging-only credentials are available.
+
+
+
+## 2026-12-28 — Staging health smoke test passed
+
+- Confirmed the staging Worker is deployed at 100% on its workers.dev subdomain and has the expected EU R2 and staging D1 bindings.
+- The storage feature workflow's staging smoke test passed on commit `cd7cd08e8d454dcddcdee97b7c362ba2754f6eb6`, run `52362216386`. It successfully fetched `/health`, confirmed R2 and D1 bindings plus both staging secrets, and confirmed Backblaze credentials are absent.
+- General CI also passed on that same commit, run `52362216420`, including lint and production build.
+- Confirmed staging R2 bucket `medidocs-staging-files` has zero provider objects; staging D1 has zero object and version ledger rows. Both inventory statuses remain pending by design; no manual verification flag was set.
+- Progress update commit `8e61c03610a24a72fef8826605fc2eb7814df26b` triggered fresh CI runs `52362316912` and `52362316945`; at this checkpoint their production build steps were still running. Earlier full checks including the staging smoke test are green.
+- Next: use the authenticated staging admin inventory endpoint to reconcile the empty R2 bucket, then run isolated staging upload/read/range/public-cache tests. Do not mark the bucket verified by direct SQL; use the Worker's inventory workflow. B2 remains pending until isolated B2 credentials and bucket are provisioned.
