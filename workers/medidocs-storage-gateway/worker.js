@@ -373,7 +373,8 @@ async function dynamicObject(request,env,url) {
         const isPublic=url.searchParams.get("visibility")==="public";
         const assetUrl=new URL("/v2/public-assets",url.origin);
         assetUrl.searchParams.set("key",key);
-        assetUrl.searchParams.set("v",now);\n        return json({success:true,provider:bucket.provider,accountId:bucket.account_id,bucketId:bucket.id,key,size:bytes.byteLength,etag:result.etag,objectId,overwritten:Boolean(existing),version:now,...(isPublic?{publicUrl:assetUrl.toString()}: {})},existing?200:201);
+        assetUrl.searchParams.set("v",now);
+        return json({success:true,provider:bucket.provider,accountId:bucket.account_id,bucketId:bucket.id,key,size:bytes.byteLength,etag:result.etag,objectId,overwritten:Boolean(existing),version:now,...(isPublic?{publicUrl:assetUrl.toString()}: {})},existing?200:201);
       } catch(error) {
         // If the provider accepted the object but D1 failed, leave the pending
         // record and reservation intact for reconciliation rather than lying
