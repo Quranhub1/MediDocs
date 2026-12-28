@@ -405,10 +405,10 @@ async function dynamicObject(request,env,url) {
         uploaded=true;
 
         const now=new Date().toISOString();
-        await env.MEDIDOCS_STORAGE_DB.batch([
+        const finalized=await env.MEDIDOCS_STORAGE_DB.batch([
           env.MEDIDOCS_STORAGE_DB.prepare(
-            "UPDATE medidocs_storage_objects SET provider=?,account_id=?,bucket_id=?,size_bytes=?,content_type=?,etag=?,visibility=?,state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE object_key=? AND state='pending'"
-          ).bind(bucket.provider,bucket.account_id,bucket.id,bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",result.etag,url.searchParams.get("visibility")==="public"?"public":"private",now,key),
+            "UPDATE medidocs_storage_objects SET provider=?,account_id=?,bucket_id=?,size_bytes=?,content_type=?,etag=?,visibility=?,state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE object_key=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)"
+          ).bind(bucket.provider,bucket.account_id,bucket.id,bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",result.etag,url.searchParams.get("visibility")==="public"?"public":"private",now,key,bucket.id),
           env.MEDIDOCS_STORAGE_DB.prepare(
             "UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=? AND changes()=1"
           ).bind(reserveBytes,usageDelta,now,bucket.id),
@@ -416,6 +416,7 @@ async function dynamicObject(request,env,url) {
             "INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1"
           ).bind(makeId(),existing?"object.overwritten":"object.uploaded",bucket.account_id,bucket.id,objectId,usageDelta,JSON.stringify({key,previousSizeBytes:oldSize,newSizeBytes:bytes.byteLength}),now)
         ]);
+        if(Number(finalized?.[0]?.meta?.changes||0)!==1||Number(finalized?.[1]?.meta?.changes||0)!==1) return json({success:false,error:"The provider accepted the upload, but another operation changed its pending state. Recheck this object before retrying.",objectId,reconciliationRequired:true},503);
         const isPublic=url.searchParams.get("visibility")==="public";
         const assetUrl=new URL("/v2/public-assets",url.origin);
         assetUrl.searchParams.set("key",key);
