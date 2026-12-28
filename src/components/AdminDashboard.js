@@ -564,7 +564,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const handleDeleteCourse = async (courseId) => {
     const course = courses.find((item) => item.id === courseId);
     const courseName = course?.name || courseId;
-    if (!window.confirm('Permanently delete "' + courseName + '" and ALL documents and nested subcollections beneath it from Firestore? This cannot be undone.')) return;
+    if (!window.confirm('Permanently delete "' + courseName + '" and ALL documents and nested subcollections beneath it from the MediDocs database? This cannot be undone.')) return;
     if (!currentUser) {
       alert('You must be signed in as an administrator to delete a course.');
       return;
@@ -827,45 +827,41 @@ const AdminDashboard = ({ user, onViewChange }) => {
 
   const markAsLatest = async (document) => {
     try {
-      const docRefUpdate = docRef(db, document.fullPath);
-      await updateDoc(docRefUpdate, { time: 'latest' });
+      await adminResourceRequest('PATCH', { documentPath: document.fullPath, data: { time: 'latest' } });
       await recordAdminAuditEvent('document.updated', 'document', document.fullPath, { time: 'latest' });
       setDocuments((items) => items.map((item) => item.fullPath === document.fullPath ? { ...item, time: 'latest' } : item));
       alert('Document marked as latest!');
       loadData();
     } catch (error) {
-      console.error('Error updating document:', error);
-      alert('Failed to update document');
+      console.error('Error updating document in D1:', error);
+      alert('Failed to update document: ' + error.message);
     }
   };
 
   const removeLatest = async (document) => {
     try {
-      const docRefUpdate = docRef(db, document.fullPath);
-      await updateDoc(docRefUpdate, { time: 'normal' });
+      await adminResourceRequest('PATCH', { documentPath: document.fullPath, data: { time: 'normal' } });
       await recordAdminAuditEvent('document.updated', 'document', document.fullPath, { time: 'normal' });
       setDocuments((items) => items.map((item) => item.fullPath === document.fullPath ? { ...item, time: 'normal' } : item));
       alert('Latest status removed!');
       loadData();
     } catch (error) {
-      console.error('Error updating document:', error);
-      alert('Failed to update document');
+      console.error('Error updating document in D1:', error);
+      alert('Failed to update document: ' + error.message);
     }
   };
 
   const deleteDocument = async (document) => {
     if (!window.confirm('Are you sure you want to delete this document?')) return;
-
     try {
-      const docRefDelete = docRef(db, document.fullPath);
-      await deleteDoc(docRefDelete);
+      await adminResourceRequest('DELETE', { documentPath: document.fullPath });
       await recordAdminAuditEvent('document.deleted', 'document', document.fullPath, { title: document.title || '' });
       setDocuments((items) => items.filter((item) => item.fullPath !== document.fullPath));
       alert('Document deleted!');
       loadData();
     } catch (error) {
-      console.error('Error deleting document:', error);
-      alert('Failed to delete document');
+      console.error('Error deleting document from D1:', error);
+      alert('Failed to delete document: ' + error.message);
     }
   };
 
