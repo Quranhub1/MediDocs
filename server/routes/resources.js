@@ -139,7 +139,7 @@ module.exports = function registerResourceRoutes(app, d1Client) {
       const parts = resourcePath.split('/');
       if (parts[0] !== 'RESOURCES_STUDYPEDIA' ||
           parts.length % 2 !== 1 ||
-          parts.some((part) => !part || part.length > 180 || part === '.' || part === '..' || /[\u0000-\u001f]/.test(part))) {
+          parts.some((part) => !part || part.length > 180 || part === '.' || part === '..' || part.split('').some((character) => { const code = character.charCodeAt(0); return code <= 0x1f || code === 0x7f; }))) {
         return res.status(400).json({ success: false, error: 'Invalid resource collection path', data: [] });
       }
       const collectionName = parts[parts.length - 1];
