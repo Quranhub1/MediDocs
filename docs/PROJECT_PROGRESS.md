@@ -887,3 +887,13 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Added offset pagination to the production D1 Worker source. The deployed Worker has not yet been updated; pagination SQL was validated read-only against production D1 with EXPLAIN.
 - Added regression tests for D1 resource projection and Firestore fallback; CI result pending.
 - No production app deploy, Worker deploy, D1 mutation, file migration, R2 upload, secret change, or DNS change has been performed.
+
+
+### Production bridge implementation update
+- The existing production `medidocs-d1-gateway` Worker was updated in place (deployment ID `e61ca6b105164fae8af197f927765789`) with deterministic `ORDER BY path` plus bounded `LIMIT/OFFSET` pagination. Existing `MEDIDOCS_D1_SECRET` was preserved through Cloudflare's `keep_bindings: ["secret_text"]` upload metadata; the production D1 binding still points to `medidocs-production`. No new Worker was created.
+- Production D1 offset pagination was checked read-only with `EXPLAIN` and a query against offset 1000; the latter returned later document paths, not the first page.
+- The production Render application branch now reads courses, semesters, units, and documents from D1 first and polls the imported hierarchy; if a collection is absent or D1 fails, it falls back to the existing Firebase listener.
+- The document reader and download action now route D1-projected documents through the authenticated MediDocs content endpoint. Firebase Storage URLs are streamed server-side after the existing Firestore transaction enforces registered-user, subscription, and free-view rules; direct client Firebase Storage reads are not used for these projections.
+- The legacy Firestore resource-index fallback is also sanitized before returning public data.
+- PR #89 CI run 903 is in progress. No Render production deployment has occurred yet. The app branch remains open against `main` pending CI and review.
+- CDN delivery from R2 remains blocked by the empty production R2 bucket and the incomplete storage-ledger/inventory setup; no private document is marked public and no cache bypass was introduced.
