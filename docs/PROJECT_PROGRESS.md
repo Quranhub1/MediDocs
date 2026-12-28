@@ -897,3 +897,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The legacy Firestore resource-index fallback is also sanitized before returning public data.
 - PR #89 CI run 903 is in progress. No Render production deployment has occurred yet. The app branch remains open against `main` pending CI and review.
 - CDN delivery from R2 remains blocked by the empty production R2 bucket and the incomplete storage-ledger/inventory setup; no private document is marked public and no cache bypass was introduced.
+
+
+### Production rollout result — 2026-12-28
+- PR #89 merged into `main` as commit `6f3acc9acd099628b097bc262649af1f2ad7387e`. CI run 906 passed: resource tests, ESLint, production build, and build-output verification all succeeded.
+- Existing production Render service `MediDocs` deployed that commit successfully. Render deploy `dep-dcpc8l5ckfvc73b8c490` is `live`; application process started on port 10000 and Firebase Admin initialized. Existing startup logs still show unrelated Firestore quota errors for Paystack config, so the Firestore quota issue is not resolved by this D1 resource bridge.
+- Existing production D1 Worker `medidocs-d1-gateway` is deployed with offset pagination. Cloudflare settings confirm the original `MEDIDOCS_D1_SECRET` binding and production D1 binding are still present. No second Worker was created.
+- Production D1 resource index and hierarchy now read imported data first; D1 responses are marked partial and the Firebase listeners remain the fallback when a collection is absent or the gateway fails. Public index/source URLs are sanitized; document content continues through the authenticated MediDocs endpoint and Firestore access checks.
+- A direct live HTTP request to the Render API could not be completed from the available browser/web connection in this session. Deployment/build/startup are verified, but a browser-level response showing `source=cloudflare-d1` and an actual signed-in document open is still pending.
+- R2/CDN content delivery is not yet active: the production R2 bucket remains empty, and storage-ledger schema/inventory plus binary migration are still pending. No protected document was made public. This remains the next production storage phase.
