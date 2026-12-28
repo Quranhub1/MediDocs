@@ -606,28 +606,57 @@ async function inventoryBucket(request,env) {
   if(!Number.isSafeInteger(totalCount)||!Number.isSafeInteger(totalBytes)||totalCount<0||totalBytes<0) return json({success:false,error:"Provider inventory totals exceeded safe accounting limits; bucket remains unavailable."},409);
   const now=new Date().toISOString();
   if(page.truncated) {
-    const next=await env.MEDIDOCS_STORAGE_DB.prepare(
+    const statements=[];
+    if(row.provider==="backblaze-b2") {
+      for(let offset=0;offset<page.entries.length;offset+=80) {
+        const chunk=page.entries.slice(offset,offset+80);
+        const values=chunk.map(()=>"(?,?,?,?,?,?,?,?,?,?)").join(",");
+        const args=[];
+        for(const entry of chunk) args.push(row.inventory_scan_id,bucketId,entry.key,entry.versionId,entry.size,entry.etag||null,entry.isLatest?1:0,entry.isDeleteMarker?1:0,entry.lastModified,now);
+        statements.push(env.MEDIDOCS_STORAGE_DB.prepare(
+          "INSERT INTO medidocs_storage_version_inventory(scan_id,bucket_id,object_key,provider_version_id,size_bytes,etag,is_latest,is_delete_marker,last_modified,created_at) VALUES "+values+" ON CONFLICT(scan_id,bucket_id,object_key,provider_version_id) DO NOTHING"
+        ).bind(...args));
+      }
+    }
+    statements.push(env.MEDIDOCS_STORAGE_DB.prepare(
       "UPDATE medidocs_storage_buckets SET inventory_scan_cursor=?,inventory_scan_object_count=?,inventory_scan_bytes=?,inventory_reason='Provider inventory scan in progress',updated_at=? WHERE id=? AND inventory_scan_id=? AND inventory_scan_cursor IS ?"
-    ).bind(page.cursor,totalCount,totalBytes,now,bucketId,row.inventory_scan_id,row.inventory_scan_cursor??null).run();
-    if(Number(next?.meta?.changes||0)!==1) return json({success:false,error:"Inventory page was superseded by another scan request. Refresh state."},409);
+    ).bind(page.cursor,totalCount,totalBytes,now,bucketId,row.inventory_scan_id,row.inventory_scan_cursor??null));
+    const results=await env.MEDIDOCS_STORAGE_DB.batch(statements);
+    const cursorResult=results?.[results.length-1];
+    if(Number(cursorResult?.meta?.changes||0)!==1) return json({success:false,error:"Inventory page was superseded by another scan request. Refresh state."},409);
     return json({success:true,complete:false,scanId:row.inventory_scan_id,pageObjects:page.count,totalObjects:totalCount,totalBytes,nextAction:"continue"});
   }
-  const ledger=await env.MEDIDOCS_STORAGE_DB.prepare(
-    "SELECT COUNT(*) AS object_count,COALESCE(SUM(size_bytes),0) AS bytes,SUM(CASE WHEN state='pending' THEN 1 ELSE 0 END) AS pending_count FROM medidocs_storage_objects WHERE bucket_id=? AND state IN ('ready','pending')"
-  ).bind(bucketId).first();
-  const ledgerCount=Number(ledger?.object_count||0),ledgerBytes=Number(ledger?.bytes||0),pendingCount=Number(ledger?.pending_count||0);
-  const matched=pendingCount===0&&totalCount===ledgerCount&&totalBytes===ledgerBytes;
-  const reason=matched?"Provider inventory matches ready D1 object registry.":`Inventory mismatch: provider objects=${totalCount}, bytes=${totalBytes}; D1 objects=${ledgerCount}, bytes=${ledgerBytes}, pending=${pendingCount}.`;
+  let ledger,matched,reason,details;
+  if(row.provider==="backblaze-b2") {
+    const exact=await env.MEDIDOCS_STORAGE_DB.prepare(
+      "SELECT (SELECT COUNT(*) FROM medidocs_storage_version_inventory WHERE scan_id=? AND bucket_id=?) AS provider_count,(SELECT COALESCE(SUM(size_bytes),0) FROM medidocs_storage_version_inventory WHERE scan_id=? AND bucket_id=?) AS provider_bytes,(SELECT COUNT(*) FROM medidocs_storage_object_versions WHERE bucket_id=? AND state IN ('ready','pending_delete')) AS ledger_count,(SELECT COALESCE(SUM(size_bytes),0) FROM medidocs_storage_object_versions WHERE bucket_id=? AND state IN ('ready','pending_delete')) AS ledger_bytes,(SELECT COUNT(*) FROM medidocs_storage_version_inventory p LEFT JOIN medidocs_storage_object_versions l ON l.bucket_id=p.bucket_id AND l.object_key=p.object_key AND l.provider_version_id=p.provider_version_id AND l.state IN ('ready','pending_delete') WHERE p.scan_id=? AND p.bucket_id=? AND (l.provider_version_id IS NULL OR l.size_bytes<>p.size_bytes OR l.is_delete_marker<>p.is_delete_marker)) AS provider_only_or_different,(SELECT COUNT(*) FROM medidocs_storage_object_versions l LEFT JOIN medidocs_storage_version_inventory p ON p.scan_id=? AND p.bucket_id=l.bucket_id AND p.object_key=l.object_key AND p.provider_version_id=l.provider_version_id WHERE l.bucket_id=? AND l.state IN ('ready','pending_delete') AND p.provider_version_id IS NULL) AS ledger_only"
+    ).bind(row.inventory_scan_id,bucketId,row.inventory_scan_id,bucketId,bucketId,bucketId,row.inventory_scan_id,bucketId,row.inventory_scan_id,bucketId).first();
+    ledger={object_count:Number(exact?.ledger_count||0),bytes:Number(exact?.ledger_bytes||0),pending_count:0};
+    const providerCount=Number(exact?.provider_count||0),providerBytes=Number(exact?.provider_bytes||0);
+    const pending=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT COUNT(*) AS count FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending'").bind(bucketId).first();
+    const pendingCount=Number(pending?.count||0);
+    matched=pendingCount===0&&providerCount===ledger.object_count&&providerBytes===ledger.bytes&&Number(exact?.provider_only_or_different||0)===0&&Number(exact?.ledger_only||0)===0&&providerCount===totalCount&&providerBytes===totalBytes;
+    reason=matched?"Provider version inventory exactly matches the durable B2 version ledger.":`B2 version inventory mismatch: provider versions=${providerCount}, bytes=${providerBytes}; ledger versions=${ledger.object_count}, bytes=${ledger.bytes}; provider-only/different=${Number(exact?.provider_only_or_different||0)}, ledger-only=${Number(exact?.ledger_only||0)}, pending=${pendingCount}.`;
+    details={provider:"backblaze-b2",objectCount:providerCount,bytes:providerBytes,ledgerObjectCount:ledger.object_count,ledgerBytes:ledger.bytes,providerOnlyOrDifferent:Number(exact?.provider_only_or_different||0),ledgerOnly:Number(exact?.ledger_only||0),pendingCount};
+  } else {
+    ledger=await env.MEDIDOCS_STORAGE_DB.prepare(
+      "SELECT COUNT(*) AS object_count,COALESCE(SUM(size_bytes),0) AS bytes,SUM(CASE WHEN state='pending' THEN 1 ELSE 0 END) AS pending_count FROM medidocs_storage_objects WHERE bucket_id=? AND state IN ('ready','pending')"
+    ).bind(bucketId).first();
+    const ledgerCount=Number(ledger?.object_count||0),ledgerBytes=Number(ledger?.bytes||0),pendingCount=Number(ledger?.pending_count||0);
+    matched=pendingCount===0&&totalCount===ledgerCount&&totalBytes===ledgerBytes;
+    reason=matched?"Provider inventory matches ready D1 object registry.":`Inventory mismatch: provider objects=${totalCount}, bytes=${totalBytes}; D1 objects=${ledgerCount}, bytes=${ledgerBytes}, pending=${pendingCount}.`;
+    details={provider:row.provider,objectCount:totalCount,bytes:totalBytes,ledgerObjectCount:ledgerCount,ledgerBytes,pendingCount};
+  }
   const results=await env.MEDIDOCS_STORAGE_DB.batch([
     env.MEDIDOCS_STORAGE_DB.prepare(
       "UPDATE medidocs_storage_buckets SET inventory_status=?,inventory_object_count=?,inventory_bytes=?,inventory_checked_at=?,inventory_reason=?,inventory_scan_id=NULL,inventory_scan_cursor=NULL,inventory_scan_object_count=?,inventory_scan_bytes=?,inventory_scan_started_at=NULL,updated_at=? WHERE id=? AND inventory_scan_id=? AND inventory_scan_cursor IS ?"
     ).bind(matched?"verified":"stale",totalCount,totalBytes,now,reason,totalCount,totalBytes,now,bucketId,row.inventory_scan_id,row.inventory_scan_cursor??null),
     env.MEDIDOCS_STORAGE_DB.prepare(
       "INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,? WHERE changes()=1"
-    ).bind(makeId(),matched?"bucket.inventory.verified":"bucket.inventory.mismatch",row.account_id,bucketId,0,JSON.stringify({provider:row.provider,objectCount:totalCount,bytes:totalBytes,ledgerObjectCount:ledgerCount,ledgerBytes,pendingCount}),now)
+    ).bind(makeId(),matched?"bucket.inventory.verified":"bucket.inventory.mismatch",row.account_id,bucketId,0,JSON.stringify(details),now)
   ]);
   if(Number(results?.[0]?.meta?.changes||0)!==1) return json({success:false,error:"Inventory scan was superseded before finalization. Refresh bucket state."},409);
-  return json({success:true,complete:true,verified:matched,scanId:row.inventory_scan_id,provider:{objectCount:totalCount,bytes:totalBytes},ledger:{objectCount:ledgerCount,bytes:ledgerBytes,pendingCount},reason});
+  return json({success:true,complete:true,verified:matched,scanId:row.inventory_scan_id,provider:{objectCount:totalCount,bytes:totalBytes},ledger,reason});
 }
 
 async function reconcilePending(request,env) {
