@@ -292,45 +292,53 @@ const AdminDashboard = ({ user, onViewChange }) => {
     };
   }, [isAdmin]);
 
-  // User and payment collections are expensive, full-collection realtime
-  // listeners. Keep them attached only while their management screens (or
-  // overview counters) are actually visible.
+  // D1 uses bounded polling for administrator lists instead of Firestore listeners.
   useEffect(() => {
-    if (!isAdmin || !db) return undefined;
+    if (!isAdmin || !currentUser?.getIdToken) return undefined;
     const needsUsers = activeTab === 'overview' || activeTab === 'users';
     const needsPayments = activeTab === 'overview' || activeTab === 'payments';
-    let unsubscribeUsers = () => {};
-    let unsubscribePayments = () => {};
+    let disposed = false;
 
-    if (needsUsers) {
-      unsubscribeUsers = onSnapshot(
-        collection(db, 'users'),
-        (snapshot) => {
-          setUsers(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
-        },
-        (error) => console.error('[REALTIME] Admin users:', error)
-      );
-    }
-
-    if (needsPayments) {
-      unsubscribePayments = onSnapshot(
-        collection(db, 'payments'),
-        (snapshot) => {
-          setPayments(snapshot.docs.map((item) => ({
-            id: item.id,
-            ...item.data(),
-            createdAtDate: item.data().createdAt?.toDate?.() || null
-          })));
-        },
-        (error) => console.error('[REALTIME] Admin payments:', error)
-      );
-    }
-
-    return () => {
-      unsubscribeUsers();
-      unsubscribePayments();
+    const refreshAdminData = async () => {
+      try {
+        const token = await currentUser.getIdToken();
+        const headers = { Accept: 'application/json', Authorization: `Bearer ${token}` };
+        const requests = [];
+        if (needsUsers) requests.push(fetch('/api/admin/users?limit=1000', { headers }).then(async (response) => {
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || !result.success) throw new Error(result.error || 'Unable to load users');
+          return { type: 'users', data: result.data || [] };
+        }));
+        if (needsPayments) requests.push(fetch('/api/admin/payments?limit=1000', { headers }).then(async (response) => {
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || !result.success) throw new Error(result.error || 'Unable to load payments');
+          return { type: 'payments', data: result.data || [] };
+        }));
+        const results = await Promise.all(requests);
+        if (disposed) return;
+        results.forEach((result) => {
+          if (result.type === 'users') setUsers(result.data);
+          if (result.type === 'payments') {
+            setPayments(result.data.map((item) => ({
+              ...item,
+              createdAtDate: item.createdAt ? new Date(item.createdAt) : null
+            })));
+          }
+        });
+      } catch (error) {
+        console.error('[ADMIN_D1] User/payment refresh failed:', error?.message || error);
+      }
     };
-  }, [isAdmin, activeTab]);
+
+    void refreshAdminData();
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshAdminData();
+    }, 30000);
+    return () => {
+      disposed = true;
+      window.clearInterval(intervalId);
+    };
+  }, [isAdmin, activeTab, currentUser]);
 
   useEffect(() => {
     if (!isAdmin) return;
