@@ -527,78 +527,76 @@ app.post('/api/admin/subscriptions/lock-expired', async (req, res) => {
 
 app.post('/api/admin/seed-placeholder-documents', async (req, res) => {
   try {
-    if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
-      return res.status(503).json({ success: false, error: 'Admin Firestore is not configured' });
-    }
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    if (!token) return res.status(401).json({ success: false, error: 'Missing authorization token' });
-    let decodedToken;
-    try { decodedToken = await adminAuth.verifyIdToken(token); }
-    catch { return res.status(401).json({ success: false, error: 'Invalid authentication token' }); }
-    const email = (decodedToken.email || '').trim().toLowerCase();
-    if (!isConfiguredAdmin(email)) return res.status(403).json({ success: false, error: 'Administrator access required' });
-
-    await writeAdminAuditLog(decodedToken, 'documents.placeholder_seed.started', 'resource_collection', 'RESOURCES_STUDYPEDIA', req);
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    await writeAdminAuditLog(actor, 'documents.placeholder_seed.started', 'resource_collection', 'RESOURCES_STUDYPEDIA', req);
     const placeholderPdf = 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf';
     const placeholderThumbnail = 'https://img.magnific.com/free-vector/eye-catching-coming-soon-web-page-background-with-megaphone-design_1017-50903.jpg?semt=ais_hybrid&w=740&q=80';
     const normalizeCourseName = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    const coursesSnapshot = await adminDb.collection('RESOURCES_STUDYPEDIA').get();
+    const coursesResult = await d1Client.listDocuments('RESOURCES_STUDYPEDIA', '', 1000);
+    const courses = coursesResult.documents || [];
     let processedUnits = 0;
     let created = 0;
     let skipped = 0;
     let excludedCourses = 0;
-    const pendingRefs = [];
+    const pendingOperations = [];
 
-    for (const courseDoc of coursesSnapshot.docs) {
-      const courseData = courseDoc.data() || {};
-      const courseName = courseData.name || courseData.title || courseData.courseName || courseDoc.id;
+    for (const course of courses) {
+      const courseData = course.data || {};
+      const courseName = courseData.name || courseData.title || courseData.courseName || course.id;
       if (normalizeCourseName(courseName) === 'certificate in pharmacy') {
         excludedCourses += 1;
         continue;
       }
-      const semestersSnapshot = await courseDoc.ref.collection('semesters').get();
-      for (const semesterDoc of semestersSnapshot.docs) {
-        const unitsSnapshot = await semesterDoc.ref.collection('courseunits').get();
-        for (const unitDoc of unitsSnapshot.docs) {
+      const coursePath = 'RESOURCES_STUDYPEDIA/' + course.id;
+      const semestersResult = await d1Client.listDocuments('semesters', coursePath, 1000);
+      for (const semester of semestersResult.documents || []) {
+        const semesterPath = coursePath + '/semesters/' + semester.id;
+        const unitsResult = await d1Client.listDocuments('courseunits', semesterPath, 1000);
+        for (const unit of unitsResult.documents || []) {
           processedUnits += 1;
-          const documentsRef = unitDoc.ref.collection('documents');
-          const refs = Array.from({ length: 5 }, (_, index) => documentsRef.doc('medidocs-placeholder-' + (index + 1)));
-          const existing = await adminDb.getAll(...refs);
-          for (let index = 0; index < existing.length; index += 1) {
-            if (existing[index].exists) skipped += 1;
-            else pendingRefs.push({ ref: refs[index] });
+          const documentsPath = semesterPath + '/courseunits/' + unit.id;
+          for (let index = 1; index <= 5; index += 1) {
+            const placeholderId = 'medidocs-placeholder-' + index;
+            const existing = await d1Client.getDocument(documentsPath + '/documents/' + placeholderId);
+            if (existing?.document) {
+              skipped += 1;
+              continue;
+            }
+            pendingOperations.push({
+              type: 'set',
+              path: documentsPath + '/documents/' + placeholderId,
+              data: {
+                title: 'TO BE UPDATED SOON',
+                thumbnailUrl: placeholderThumbnail,
+                filePath: placeholderPdf,
+                fileUrl: placeholderPdf,
+                description: '',
+                time: 'normal',
+                status: 'free',
+                createdAt: new Date().toISOString()
+              }
+            });
           }
         }
       }
     }
 
-    for (let offset = 0; offset < pendingRefs.length; offset += 450) {
-      const batch = adminDb.batch();
-      const chunk = pendingRefs.slice(offset, offset + 450);
-      chunk.forEach((item) => batch.create(item.ref, {
-        title: 'TO BE UPDATED SOON',
-        thumbnailUrl: placeholderThumbnail,
-        filePath: placeholderPdf,
-        fileUrl: placeholderPdf,
-        description: '',
-        time: 'normal',
-        status: 'free',
-        createdAt: global.FirestoreFieldValue.serverTimestamp()
-      }));
-      await batch.commit();
+    for (let offset = 0; offset < pendingOperations.length; offset += 100) {
+      const chunk = pendingOperations.slice(offset, offset + 100);
+      await d1Client.batch(chunk);
       created += chunk.length;
     }
 
     try {
-      await writeAdminAuditLog(decodedToken, 'documents.placeholder_seed.completed', 'resource_collection', 'RESOURCES_STUDYPEDIA', req, { processedUnits, created, skipped, excludedCourses });
+      await writeAdminAuditLog(actor, 'documents.placeholder_seed.completed', 'resource_collection', 'RESOURCES_STUDYPEDIA', req, { processedUnits, created, skipped, excludedCourses });
     } catch (auditError) {
       console.error('[ADMIN_AUDIT] Placeholder seeding completed but completion log failed:', auditError?.message || auditError);
     }
     return res.json({ success: true, processedUnits, created, skipped, excludedCourses, totalPlaceholders: created + skipped });
   } catch (error) {
-    console.error('[PLACEHOLDER_SEEDER] Failed:', error);
-    return res.status(500).json({ success: false, error: error && error.message ? error.message : 'Unable to seed placeholder documents' });
+    console.error('[PLACEHOLDER_SEEDER] D1 seeding failed:', error);
+    return res.status(503).json({ success: false, error: error?.message || 'Unable to seed placeholder documents in D1' });
   }
 });
 
@@ -606,63 +604,39 @@ app.post('/api/admin/seed-placeholder-documents', async (req, res) => {
 // Delete a course and every nested Firestore document/subcollection.
 app.post('/api/admin/delete-course', async (req, res) => {
   try {
-    if (!adminAuth || !adminDb) {
-      return res.status(503).json({ success: false, error: 'Admin Firestore is not configured' });
-    }
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    if (!token) return res.status(401).json({ success: false, error: 'Missing authorization token' });
-
-    let decodedToken;
-    try { decodedToken = await adminAuth.verifyIdToken(token); }
-    catch { return res.status(401).json({ success: false, error: 'Invalid authentication token' }); }
-
-    const email = (decodedToken.email || '').trim().toLowerCase();
-    if (!isConfiguredAdmin(email)) {
-      return res.status(403).json({ success: false, error: 'Administrator access required' });
-    }
-
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
     const courseId = typeof req.body?.courseId === 'string' ? req.body.courseId.trim() : '';
-    if (!courseId || courseId.includes('/')) {
+    if (!/^[A-Za-z0-9._~-]{1,180}$/.test(courseId) || courseId === '.' || courseId === '..') {
       return res.status(400).json({ success: false, error: 'A valid course document ID is required' });
     }
-
-    const courseRef = adminDb.collection('RESOURCES_STUDYPEDIA').doc(courseId);
-    const courseSnapshot = await courseRef.get();
-    if (!courseSnapshot.exists) {
-      return res.status(404).json({ success: false, error: 'Course document not found' });
-    }
-
-    await writeAdminAuditLog(decodedToken, 'course.delete.started', 'course', courseId, req);
-    await adminDb.recursiveDelete(courseRef);
+    const coursePath = 'RESOURCES_STUDYPEDIA/' + courseId;
+    const course = await d1Client.getDocument(coursePath);
+    if (!course?.document) return res.status(404).json({ success: false, error: 'Course document not found' });
+    await writeAdminAuditLog(actor, 'course.delete.started', 'course', courseId, req);
+    const result = await d1Client.deletePrefix(coursePath);
     try {
-      await writeAdminAuditLog(decodedToken, 'course.deleted', 'course', courseId, req);
+      await writeAdminAuditLog(actor, 'course.deleted', 'course', courseId, req, { deletedDocuments: result.deleted || 0 });
     } catch (auditError) {
       console.error('[ADMIN_AUDIT] Course deleted but completion log failed:', auditError?.message || auditError);
     }
-    return res.json({ success: true, deletedCourseId: courseId });
+    return res.json({ success: true, deletedCourseId: courseId, deletedDocuments: result.deleted || 0 });
   } catch (error) {
-    console.error('[ADMIN_DELETE_COURSE] Failed:', error);
-    return res.status(500).json({
-      success: false,
-      error: error && error.message ? error.message : 'Unable to recursively delete course'
-    });
+    console.error('[ADMIN_DELETE_COURSE] D1 delete failed:', error);
+    return res.status(503).json({ success: false, error: error?.message || 'Unable to recursively delete course from D1' });
   }
 });
 
+
 async function loadPaystackConfig() {
   try {
-    if (!adminDb) return;
-    const docRef = adminDb.collection('config').doc('paystack');
-    const docSnap = await docRef.get();
-    if (docSnap.exists) {
-      const data = docSnap.data();
-      if (data.publicKey) paystackConfig.publicKey = data.publicKey;
-      if (data.secretKey) paystackConfig.secretKey = data.secretKey;
-      console.log('Paystack config loaded from Firestore');
-    }
+    const result = await d1Client.getDocument('config/paystack');
+    const data = result?.document?.data || {};
+    if (data.publicKey) paystackConfig.publicKey = data.publicKey;
+    if (data.secretKey) paystackConfig.secretKey = data.secretKey;
+    if (result?.document) console.log('Paystack config loaded from D1');
   } catch (error) {
-    console.error('Error loading Paystack config from Firestore:', error);
+    console.error('Error loading Paystack config from D1:', error?.message || error);
   }
 }
 
