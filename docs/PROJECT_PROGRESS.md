@@ -689,3 +689,19 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The complete migration sequence 0003–0008 is now present on `migration/cloudflare-d1`; apply only after separate production approval and a reviewed operational rollout. Inventory verification is still a prerequisite before multi-account allocation.
 - No production D1 migration or mutation, storage Worker deployment, Render deployment, provider inventory scan, provider object mutation, DNS change or secret change was performed. No live CDN cache verification was performed.
 - Next: run/confirm CI on the final `migration/cloudflare-d1` head; perform a staging rollout and controlled R2/B2 upload/read/range/CDN tests; then separately plan production migrations and deployment with explicit approval.
+
+
+
+## 2026-12-28 — Integration-branch CI enablement and rollout safety audit
+
+- Re-read this progress record and inspected the merged `migration/cloudflare-d1` branch, Cloudflare account, production D1 schema, deployed Worker, and Render service before continuing.
+- Confirmed the live storage Worker `medidocs-storage-gateway` is still the legacy deployment: its source exposes `/health`, `/v1/usage`, and `/v1/object`; it does not contain the merged registry, inventory, version-ledger, reconciliation, or public CDN routes.
+- Confirmed production D1 `medidocs-production` has only the legacy `medidocs_storage_usage` table among `medidocs_storage_%` tables. Migrations 0003–0008 are not applied.
+- Confirmed Render service `MediDocs` remains configured for branch `main`; latest observed live deploy still runs commit `1460028dcfdad04ab64726f3f6951567bc1b2dd8`. No preview service was found for MediDocs.
+- No separate staging D1 database or staging storage Worker was found in the Cloudflare account. Therefore production resources must not be used as a staging test target.
+- Found that the general CI workflow only triggered pushes to `main`, and the storage test workflow only triggered pushes to the two feature branches. Updated both workflows to run on pushes to `migration/cloudflare-d1`:
+  - `.github/workflows/ci.yml` commit `a0d0ec3fe098d2d5c95d16fdcb935e1cae79a965`.
+  - `.github/workflows/storage-feature-checks.yml` commit `d612405add9fec9e34b28dd774da6055e1dfe396`.
+- At the time of this log update, GitHub's workflow-run lookup returned no push runs for the latest workflow commit; do not report the final integrated-branch CI as passed until fresh runs are visible and completed successfully.
+- No production D1 migration or mutation, Worker deployment, Render deployment, provider inventory scan, provider object mutation, DNS change, or secret change was performed.
+- Next: verify both workflows start and pass on the integration branch; provision a genuinely isolated staging D1 database and staging Worker configuration before any migration or provider tests; then run the controlled R2/B2 and CDN test matrix against staging only.
