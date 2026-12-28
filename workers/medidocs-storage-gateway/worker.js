@@ -60,7 +60,7 @@ async function signAndFetch(request, env, key, bytes) {
     "authorization":"AWS4-HMAC-SHA256 Credential="+env.B2_KEY_ID+"/"+scope+", SignedHeaders="+signed+", Signature="+sig});
   if(method==="PUT") headers.set("content-type",request.headers.get("content-type")||"application/octet-stream");
   const range=request.headers.get("range"); if(range&&method==="GET") headers.set("range",range);
-  return fetch(target,{method,headers,...(method==="PUT"?{body:bytes}:{})});
+  try { return await fetch(target,{method,headers,...(method==="PUT"?{body:bytes}:{})}); } catch(error) { error.providerOutcomeAmbiguous=true; throw error; }
 }
 
 async function uploadToB2(request, env, key, bytes) {
@@ -343,9 +343,12 @@ async function dynamicObject(request,env,url) {
       }
 
       let uploaded=false;
+      let providerOutcomeAmbiguous=false;
       try {
         let result;
         if(bucket.provider==="cloudflare-r2") {
+          // R2 put failures can occur after the provider accepted the object.
+          providerOutcomeAmbiguous=true;
           const object=await env.MEDIDOCS_R2.put(key,bytes,{httpMetadata:{contentType:request.headers.get("content-type")||"application/octet-stream"}});
           if(!object) throw new Error("R2 did not confirm the upload.");
           result={etag:object.httpEtag||object.etag||""};
@@ -354,7 +357,10 @@ async function dynamicObject(request,env,url) {
             (bucket.id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
           if(!credentials) throw new Error("Storage account credentials are unavailable.");
           const upstream=await dynamicB2Fetch("PUT",bucket,key,credentials,bytes);
-          if(!upstream.ok) throw new Error("B2 upload returned HTTP "+upstream.status);
+          if(!upstream.ok) {
+            providerOutcomeAmbiguous=upstream.status>=500;
+            throw new Error("B2 upload returned HTTP "+upstream.status);
+          }
           result={etag:upstream.headers.get("etag")||""};
         }
         uploaded=true;
@@ -380,7 +386,7 @@ async function dynamicObject(request,env,url) {
         // If the provider accepted the object but D1 failed, leave the pending
         // record and reservation intact for reconciliation rather than lying
         // about capacity or making the object appear readable prematurely.
-        if(uploaded) return json({success:false,error:"The object was uploaded but its storage record needs reconciliation. Do not retry with a different key.",objectId},503);
+        if(uploaded||providerOutcomeAmbiguous||error?.providerOutcomeAmbiguous) return json({success:false,error:"The provider may have accepted this upload; the object remains pending and its reservation is retained for reconciliation. Do not retry with a different key.",objectId,reconciliationRequired:true},503);
         await finishBucket(env,bucket,reserveBytes,0);
         if(existing) await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=? WHERE object_key=? AND state='pending'").bind(existing.updated_at,key).run();
         else await env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE object_key=? AND state='pending'").bind(key).run();
