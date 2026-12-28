@@ -461,6 +461,104 @@ async function handle(request, env) {
       return json({ success: true });
     }
 
+    if (url.pathname === "/v1/study/document-event") {
+      const userId = String(body.userId || "");
+      const documentId = String(body.documentId || "").slice(0, 500);
+      const statId = String(body.statId || "");
+      const eventType = String(body.eventType || "");
+      const metadata = isPlainObject(body.metadata) ? body.metadata : {};
+      if (!/^[A-Za-z0-9:_-]{1,160}$/.test(userId) ||
+          !documentId || !statId || statId.length > 1200 || statId.includes("/") ||
+          statId === "." || statId === ".." ||
+          !["view", "download", "progress"].includes(eventType) ||
+          JSON.stringify(metadata).length > 5000) {
+        return json({ success: false, error: "Invalid study document event" }, 400);
+      }
+      const seconds = Math.max(0, Math.min(90, Math.floor(Number(body.seconds) || 0)));
+      if (eventType === "progress" && seconds < 1) {
+        return json({ success: false, error: "Progress seconds must be positive" }, 400);
+      }
+      const progressPercent = body.progressPercent == null
+        ? null
+        : Math.max(0, Math.min(100, Number(body.progressPercent) || 0));
+      const now = Date.now();
+      const nowIso = new Date(now).toISOString();
+      const userPath = "userStudyData/" + userId;
+      const statPath = "users/" + userId + "/documentStats/" + statId;
+      const userInitial = JSON.stringify({ documentsViewed: 0, documentsDownloaded: 0, totalDocumentViews: 0, totalDocumentStudySeconds: 0 });
+      const statInitial = {
+        documentId,
+        viewed: false,
+        views: 0,
+        downloads: 0,
+        totalSeconds: 0,
+        ...metadata
+      };
+      const insertUser = env.MEDIDOCS_DB.prepare(
+        "INSERT INTO firestore_documents (path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms, migrated_at_ms) " +
+        "VALUES (?1, 'userStudyData', ?2, '', ?3, ?4, ?4, ?4) ON CONFLICT(path) DO NOTHING"
+      ).bind(userPath, userId, userInitial, now);
+      const insertStat = env.MEDIDOCS_DB.prepare(
+        "INSERT INTO firestore_documents (path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms, migrated_at_ms) " +
+        "VALUES (?1, 'documentStats', ?2, ?3, ?4, ?5, ?5, ?5) ON CONFLICT(path) DO NOTHING"
+      ).bind(statPath, statId, "users/" + userId, JSON.stringify(statInitial), now);
+
+      if (eventType === "view") {
+        const viewToken = String(body.viewToken || "");
+        if (!/^[a-f0-9]{32}$/i.test(viewToken)) return json({ success: false, error: "Invalid view token" }, 400);
+        const setFirstViewToken = env.MEDIDOCS_DB.prepare(
+          "UPDATE firestore_documents SET data_json = json_set(data_json, '$.viewToken', ?1) " +
+          "WHERE path = ?2 AND COALESCE(json_extract(data_json, '$.viewed'), 0) != 1"
+        ).bind(viewToken, statPath);
+        const updateUser = env.MEDIDOCS_DB.prepare(
+          "UPDATE firestore_documents SET data_json = json_set(data_json, " +
+          "'$.documentsViewed', COALESCE(json_extract(data_json, '$.documentsViewed'), 0) + " +
+          "CASE WHEN EXISTS (SELECT 1 FROM firestore_documents s WHERE s.path = ?1 AND json_extract(s.data_json, '$.viewToken') = ?2) THEN 1 ELSE 0 END, " +
+          "'$.totalDocumentViews', COALESCE(json_extract(data_json, '$.totalDocumentViews'), 0) + 1, " +
+          "'$.lastDocumentViewedId', ?3, '$.lastDocumentViewedAt', ?4, '$.updatedAt', ?4), updated_at_ms = ?5 WHERE path = ?6"
+        ).bind(statPath, viewToken, documentId, nowIso, now, userPath);
+        const updateStat = env.MEDIDOCS_DB.prepare(
+          "UPDATE firestore_documents SET data_json = json_remove(json_patch(" +
+          "json_set(data_json, '$.views', COALESCE(json_extract(data_json, '$.views'), 0) + 1), json(?1)), '$.viewToken'), " +
+          "updated_at_ms = ?2 WHERE path = ?3"
+        ).bind(JSON.stringify({ ...metadata, viewed: true, lastViewedAt: nowIso }), now, statPath);
+        const results = await env.MEDIDOCS_DB.batch([insertUser, insertStat, setFirstViewToken, updateUser, updateStat]);
+        return json({ success: true, newlyViewed: (results[2]?.meta?.changes || 0) > 0 });
+      }
+
+      if (eventType === "download") {
+        const updateStat = env.MEDIDOCS_DB.prepare(
+          "UPDATE firestore_documents SET data_json = json_patch(json_set(data_json, " +
+          "'$.downloads', COALESCE(json_extract(data_json, '$.downloads'), 0) + 1), json(?1)), updated_at_ms = ?2 WHERE path = ?3"
+        ).bind(JSON.stringify({ ...metadata, lastDownloadedAt: nowIso }), now, statPath);
+        const updateUser = env.MEDIDOCS_DB.prepare(
+          "UPDATE firestore_documents SET data_json = json_set(data_json, " +
+          "'$.documentsDownloaded', COALESCE(json_extract(data_json, '$.documentsDownloaded'), 0) + 1, " +
+          "'$.lastDocumentDownloadedId', ?1, '$.lastDocumentDownloadedAt', ?2, '$.updatedAt', ?2), updated_at_ms = ?3 WHERE path = ?4"
+        ).bind(documentId, nowIso, now, userPath);
+        await env.MEDIDOCS_DB.batch([insertUser, insertStat, updateStat, updateUser]);
+        return json({ success: true });
+      }
+
+      const progressPatch = {
+        ...metadata,
+        lastProgressAt: nowIso,
+        ...(progressPercent == null ? {} : { progressPercent })
+      };
+      const updateStat = env.MEDIDOCS_DB.prepare(
+        "UPDATE firestore_documents SET data_json = json_patch(json_set(data_json, " +
+        "'$.totalSeconds', COALESCE(json_extract(data_json, '$.totalSeconds'), 0) + ?1), json(?2)), " +
+        "updated_at_ms = ?3 WHERE path = ?4"
+      ).bind(seconds, JSON.stringify(progressPatch), now, statPath);
+      const updateUser = env.MEDIDOCS_DB.prepare(
+        "UPDATE firestore_documents SET data_json = json_set(data_json, " +
+        "'$.totalDocumentStudySeconds', COALESCE(json_extract(data_json, '$.totalDocumentStudySeconds'), 0) + ?1, " +
+        "'$.updatedAt', ?2), updated_at_ms = ?3 WHERE path = ?4"
+      ).bind(seconds, nowIso, now, userPath);
+      await env.MEDIDOCS_DB.batch([insertUser, insertStat, updateStat, updateUser]);
+      return json({ success: true });
+    }
+
     if (url.pathname === "/v1/documents/write") {
       const parts = documentParts(body.path);
       if (!isPlainObject(body.data)) return json({ success: false, error: "Document data must be an object" }, 400);
