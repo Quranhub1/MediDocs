@@ -49,3 +49,19 @@ test('empty D1 collection returns an empty D1 response without Firestore fallbac
   assert.equal(response.result.body.source, 'cloudflare-d1');
   assert.deepEqual(response.result.body.data, []);
 });
+
+test('D1 gateway errors return an error response and never invoke Firestore fallback', async () => {
+  const routes = {}, app = { get(route, handler) { routes[route] = handler; } };
+  registerRoutes(app, {
+    async listDocuments() { throw new Error('401 Unauthorized'); }
+  });
+  const response = makeResponse();
+  await routes['/api/resources/collection'](
+    { query: { path: 'RESOURCES_STUDYPEDIA/course-a/semesters' } },
+    response,
+    () => assert.fail('Firestore fallback must not run')
+  );
+  assert.equal(response.result.statusCode, 502);
+  assert.equal(response.result.body.source, 'cloudflare-d1');
+  assert.match(response.result.body.error, /Cloudflare D1/);
+});
