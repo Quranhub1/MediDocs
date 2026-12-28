@@ -456,17 +456,21 @@ async function dynamicObject(request,env,url) {
           const credentials=bucket.credential_ciphertext ? await decryptCredentials(env,bucket.credential_ciphertext,bucket.credential_iv) :
             (bucket.id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
           if(!credentials) throw new Error("Storage account credentials are unavailable.");
+          providerOutcomeAmbiguous=true;
           const upstream=await dynamicB2Fetch("PUT",bucket,key,credentials,bytes);
           if(!upstream.ok) {
             providerOutcomeAmbiguous=upstream.status>=500;
             throw new Error("B2 upload returned HTTP "+upstream.status);
           }
-          result={etag:upstream.headers.get("etag")||""};
+          const providerVersionId=upstream.headers.get("x-amz-version-id");
+          if(!providerVersionId) throw new Error("B2 accepted the upload but did not return x-amz-version-id; version-ledger reconciliation is required.");
+          result={etag:upstream.headers.get("etag")||"",providerVersionId};
+          providerOutcomeAmbiguous=false;
         }
         uploaded=true;
 
         const now=new Date().toISOString();
-        const finalized=await env.MEDIDOCS_STORAGE_DB.batch([
+        const finalizeStatements=[
           env.MEDIDOCS_STORAGE_DB.prepare(
             "UPDATE medidocs_storage_objects SET provider=?,account_id=?,bucket_id=?,size_bytes=?,content_type=?,etag=?,visibility=?,state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE object_key=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)"
           ).bind(bucket.provider,bucket.account_id,bucket.id,bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",result.etag,url.searchParams.get("visibility")==="public"?"public":"private",now,key,bucket.id),
@@ -476,13 +480,19 @@ async function dynamicObject(request,env,url) {
           env.MEDIDOCS_STORAGE_DB.prepare(
             "INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1"
           ).bind(makeId(),existing?"object.overwritten":"object.uploaded",bucket.account_id,bucket.id,objectId,usageDelta,JSON.stringify({key,previousSizeBytes:oldSize,newSizeBytes:bytes.byteLength}),now)
-        ]);
-        if(Number(finalized?.[0]?.meta?.changes||0)!==1||Number(finalized?.[1]?.meta?.changes||0)!==1) return json({success:false,error:"The provider accepted the upload, but another operation changed its pending state. Recheck this object before retrying.",objectId,reconciliationRequired:true},503);
+        ];
+        if(bucket.provider==="backblaze-b2") finalizeStatements.push(
+          env.MEDIDOCS_STORAGE_DB.prepare(
+            "INSERT INTO medidocs_storage_object_versions(id,bucket_id,object_id,object_key,provider_version_id,size_bytes,etag,is_latest,is_delete_marker,last_modified,state,created_at,updated_at) SELECT ?,?,?,?,?,?,?,1,0,NULL,'ready',?,? WHERE changes()=1"
+          ).bind(makeId(),bucket.id,objectId,key,result.providerVersionId,bytes.byteLength,result.etag||null,now,now)
+        );
+        const finalized=await env.MEDIDOCS_STORAGE_DB.batch(finalizeStatements);
+        if(Number(finalized?.[0]?.meta?.changes||0)!==1||Number(finalized?.[1]?.meta?.changes||0)!==1||(bucket.provider==="backblaze-b2"&&Number(finalized?.[3]?.meta?.changes||0)!==1)) return json({success:false,error:"The provider accepted the upload, but another operation changed its pending state or version-ledger finalization. Recheck this object before retrying.",objectId,reconciliationRequired:true},503);
         const isPublic=url.searchParams.get("visibility")==="public";
         const assetUrl=new URL("/v2/public-assets",url.origin);
         assetUrl.searchParams.set("key",key);
         assetUrl.searchParams.set("v",now);
-        return json({success:true,provider:bucket.provider,accountId:bucket.account_id,bucketId:bucket.id,key,size:bytes.byteLength,etag:result.etag,objectId,overwritten:Boolean(existing),version:now,...(isPublic?{publicUrl:assetUrl.toString()}: {})},existing?200:201);
+        return json({success:true,provider:bucket.provider,accountId:bucket.account_id,bucketId:bucket.id,key,size:bytes.byteLength,etag:result.etag,...(result.providerVersionId?{providerVersionId:result.providerVersionId}:{}),objectId,overwritten:Boolean(existing),version:now,...(isPublic?{publicUrl:assetUrl.toString()}: {})},existing?200:201);
       } catch(error) {
         // If the provider accepted the object but D1 failed, leave the pending
         // record and reservation intact for reconciliation rather than lying
