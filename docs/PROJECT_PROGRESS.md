@@ -221,3 +221,13 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - CI for the worker fix was still running at the last poll (general CI run `52328758636`; storage feature checks run `52328758535`). The regression-test commit will trigger another validation cycle; results must be checked before declaring this branch green.
 - PR stack remains draft and unmerged: #85 → #86 → #87. PR #85 and #86 are each currently reported mergeable, but all three require review together. No production deploy, D1 migration, storage mutation, or secret change was performed.
 - Next: verify both workflows on the latest head; inspect the new regression test result and resolve any failure; then continue full storage failure/reconciliation review.
+
+## 2026-12-28 — Ambiguous provider upload safety
+
+- Updated the multi-account upload path so an R2 PUT exception is treated as an ambiguous outcome: the object remains `pending`, the capacity reservation remains held, and the API returns HTTP 503 with `reconciliationRequired=true`. It no longer rolls back or retries another provider after a potentially accepted upload.
+- For Backblaze S3 uploads, network errors are tagged as ambiguous; HTTP 5xx responses retain the pending row/reservation, while a definite HTTP 4xx rejection can safely use the normal rollback path.
+- Added a regression test asserting that an R2 connection reset after dispatch does not restore the old object state or release reserved capacity.
+- Retained a separate definite pre-provider failure test to verify an overwrite restores its original version timestamp.
+- Worker fix commit: `1c73a02607404a082da0d58a7bab9402b3b9f731`; test commits: `ca5eb03f92b8829706cda7c40c91d1ec874f016b` and `0e77e2ee29584ab013e663d78154ebdbfdc3246e`.
+- CI for the new ambiguous-outcome tests is pending; verify both workflows on the latest head before declaring validation complete.
+- Limitation: this hardening safely retains ambiguous uploads for reconciliation, but an operator-facing reconciliation action/runbook is still required before production rollout. No production service, D1 schema, storage object, or secret was changed.
