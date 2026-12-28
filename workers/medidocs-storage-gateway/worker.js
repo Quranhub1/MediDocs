@@ -177,7 +177,7 @@ async function reserveBucket(env,bucket,bytes) {
 }
 async function finishBucket(env,bucket,reservedBytes,usageDelta) {
   const now=new Date().toISOString();
-  await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=? AND changes()=1")
+  await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=?")
     .bind(reservedBytes,usageDelta,now,bucket.id).run();
 }
 async function dynamicB2Fetch(method,bucket,key,credentials,body,range,queryString="") {
