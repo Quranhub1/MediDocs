@@ -413,3 +413,43 @@ test("public asset delivery succeeds when edge cache storage fails", async () =>
   assert.equal(stats().reads, 1);
   assert.equal(stats().cacheEntries, 0);
 });
+
+
+test("new storage account and registration audit event commit atomically while account remains paused", async () => {
+  let batchStatements = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) { return { sql, args }; }
+      };
+    },
+    async batch(statements) {
+      batchStatements = statements;
+      return statements.map(() => ({ success: true }));
+    }
+  };
+  const env = {
+    MEDIDOCS_STORAGE_SECRET: "test-secret",
+    MEDIDOCS_STORAGE_DB: db
+  };
+  const response = await worker.fetch(new Request("https://gateway.invalid/v1/admin/accounts", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer test-secret",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({
+      provider: "cloudflare-r2",
+      label: "Primary R2",
+      bucketName: "medidocs-files",
+      capacityBytes: 1000000
+    })
+  }), env);
+  assert.equal(response.status, 201);
+  const payload = await response.json();
+  assert.equal(payload.account.status, "paused");
+  assert.equal(batchStatements.length, 3);
+  assert.match(batchStatements[0].sql, /INSERT INTO medidocs_storage_accounts/);
+  assert.match(batchStatements[1].sql, /INSERT INTO medidocs_storage_buckets/);
+  assert.match(batchStatements[2].sql, /INSERT INTO medidocs_storage_events/);
+});
