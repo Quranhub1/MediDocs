@@ -151,8 +151,10 @@ async function handle(request, env) {
         ") AND NOT EXISTS (SELECT 1 FROM firestore_documents p WHERE p.collection_name = 'payments' " +
         "AND json_extract(p.data_json, '$.userId') = ?9 AND p.path <> ?10 " +
         "AND lower(COALESCE(json_extract(p.data_json, '$.status'), '')) IN ('pending_review', 'pending_verification', 'pending')) " +
+        "AND NOT EXISTS (SELECT 1 FROM firestore_documents p WHERE p.collection_name = 'payments' AND p.path <> ?10 " +
+        "AND (json_extract(p.data_json, '$.referenceNormalized') = ?11 OR json_extract(p.data_json, '$.reference') = ?11)) " +
         "ON CONFLICT(path) DO NOTHING"
-      ).bind(paymentPath, reference, JSON.stringify(body.payment), now, userPath, reference, nowIso, now, userId, paymentPath);
+      ).bind(paymentPath, reference, JSON.stringify(body.payment), now, userPath, reference, nowIso, now, userId, paymentPath, reference);
       const userPatch = JSON.stringify({
         pendingPaymentId: reference,
         pendingPaymentReference: reference,
