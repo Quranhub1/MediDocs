@@ -76,7 +76,7 @@ async function uploadToR2(request, env, key, bytes) {
   if (!object) throw new Error("Cloudflare R2 did not confirm the upload.");
   return {provider:"r2",key,size:object.size,etag:object.httpEtag||object.etag||""};
 }
-async function getFromR2(request, env, key) {
+async function getFromR2(request, env, key, cacheControl="private, no-store") {
   let object;
   try {
     object = await env.MEDIDOCS_R2.get(key, request.headers.get("range") ? {range:request.headers} : {});
@@ -88,7 +88,7 @@ async function getFromR2(request, env, key) {
     throw error;
   }
   if (!object || !object.body) return json({success:false,error:"Object not found in Cloudflare R2."},404);
-  const headers = new Headers({"cache-control":"private, no-store","x-storage-provider":"r2","accept-ranges":"bytes"});
+  const headers = new Headers({"cache-control":cacheControl,"x-storage-provider":"r2","accept-ranges":"bytes"});
   object.writeHttpMetadata(headers);
   if (object.httpEtag) headers.set("etag",object.httpEtag);
   if (object.range) {
@@ -225,6 +225,72 @@ async function verifyAccount(env,accountId) {
     await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_accounts SET status='invalid',updated_at=? WHERE id=?").bind(new Date().toISOString(),accountId).run();
     return json({success:false,verified:false,error:error?.message||"Storage account verification failed."},400);
   }
+}
+
+async function publicAsset(request,env,url) {
+  if(request.method==="OPTIONS") return new Response(null,{status:204,headers:{
+    "access-control-allow-origin":"*",
+    "access-control-allow-methods":"GET, HEAD, OPTIONS",
+    "access-control-allow-headers":"Range, If-None-Match, If-Modified-Since",
+    "access-control-max-age":"86400"
+  }});
+  if(!["GET","HEAD"].includes(request.method)) return json({success:false,error:"Method not allowed."},405);
+  const key=validKey(url.searchParams.get("key"));
+  const version=String(url.searchParams.get("v")||"");
+  if(!key||!version||version.length>64) return json({success:false,error:"A valid object key and version are required."},400);
+
+  // Check authorization state in D1 before every cache lookup. A visibility
+  // downgrade or object replacement therefore blocks old cached URLs too.
+  const row=await env.MEDIDOCS_STORAGE_DB.prepare(
+    "SELECT o.object_key,o.provider,o.bucket_id,o.size_bytes,o.content_type,o.etag,o.updated_at,o.visibility,o.state,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready' AND o.visibility='public' AND o.updated_at=? LIMIT 1"
+  ).bind(key,version).first();
+  if(!row) return json({success:false,error:"Public asset not found."},404);
+
+  const isRange=Boolean(request.headers.get("range"));
+  const cache=globalThis.caches?.default;
+  const cacheUrl=new URL(request.url);
+  cacheUrl.searchParams.set("key",key);
+  cacheUrl.searchParams.set("v",version);
+  const cacheKey=new Request(cacheUrl.toString(),{method:"GET"});
+  if(request.method==="GET"&&!isRange&&cache) {
+    const cached=await cache.match(cacheKey);
+    if(cached) {
+      const headers=new Headers(cached.headers);
+      headers.set("x-medidocs-cache","HIT");
+      return new Response(cached.body,{status:cached.status,statusText:cached.statusText,headers});
+    }
+  }
+
+  let upstream;
+  const cacheControl="public, max-age=60, s-maxage=300";
+  if(row.provider==="cloudflare-r2") {
+    if(request.method==="HEAD") {
+      const object=await env.MEDIDOCS_R2.head(key);
+      if(!object) return json({success:false,error:"Public asset not found."},404);
+      const headers=new Headers({"cache-control":cacheControl,"content-type":row.content_type||"application/octet-stream","content-length":String(object.size),"etag":object.httpEtag||row.etag||"","access-control-allow-origin":"*","x-medidocs-cache":"BYPASS"});
+      return new Response(null,{status:200,headers});
+    }
+    upstream=await getFromR2(request,env,key,cacheControl);
+  } else {
+    const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) :
+      (row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+    if(!credentials) return json({success:false,error:"Storage account credentials are unavailable."},503);
+    const response=await dynamicB2Fetch(request.method,row,key,credentials,null,request.headers.get("range"));
+    if(!response.ok) return json({success:false,error:"Public asset read failed."},response.status===404?404:502);
+    const headers=new Headers({"cache-control":cacheControl,"content-type":response.headers.get("content-type")||row.content_type||"application/octet-stream","access-control-allow-origin":"*","x-medidocs-cache":"BYPASS"});
+    for(const h of ["content-length","content-range","accept-ranges","etag","last-modified"]) {const v=response.headers.get(h);if(v)headers.set(h,v);}
+    upstream=new Response(request.method==="HEAD"?null:response.body,{status:response.status,headers});
+  }
+  if(upstream.status>=400) return upstream;
+  const responseHeaders=new Headers(upstream.headers);
+  responseHeaders.set("cache-control",cacheControl);
+  responseHeaders.set("access-control-allow-origin","*");
+  responseHeaders.set("x-medidocs-cache",request.method==="GET"&&!isRange&&cache?"MISS":"BYPASS");
+  const response=new Response(request.method==="HEAD"?null:upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:responseHeaders});
+  if(request.method==="GET"&&!isRange&&cache&&response.status===200) {
+    await cache.put(cacheKey,response.clone());
+  }
+  return response;
 }
 
 async function dynamicObject(request,env,url) {
@@ -366,7 +432,7 @@ export default {
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
       try { return await registerAccount(request,env); } catch(e) { return json({success:false,error:e?.message||"Account registration failed."},400); }
     }
-    if(url.pathname==="/v2/object") {
+    if(url.pathname==="/v2/public-assets") {\n      try { return await publicAsset(request,env,url); } catch(e) { return json({success:false,error:e?.message||"Public asset delivery failed."},502); }\n    }\n    if(url.pathname==="/v2/object") {
       const auth=request.headers.get("authorization")||"";
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
       try { return await dynamicObject(request,env,url); } catch(e) { return json({success:false,error:e?.message||"Storage operation failed."},502); }
