@@ -60,7 +60,7 @@ async function signAndFetch(request, env, key, bytes) {
     "authorization":"AWS4-HMAC-SHA256 Credential="+env.B2_KEY_ID+"/"+scope+", SignedHeaders="+signed+", Signature="+sig});
   if(method==="PUT") headers.set("content-type",request.headers.get("content-type")||"application/octet-stream");
   const range=request.headers.get("range"); if(range&&method==="GET") headers.set("range",range);
-  try { return await fetch(target,{method,headers,...(method==="PUT"?{body:bytes}:{})}); } catch(error) { error.providerOutcomeAmbiguous=true; throw error; }
+  try { return await fetch(target,{method,headers,...(method==="PUT"?{body:bytes}:{})}); } catch(error) { const ambiguous=new Error(error?.message||"Backblaze network request failed."); ambiguous.providerOutcomeAmbiguous=true; throw ambiguous; }
 }
 
 async function uploadToB2(request, env, key, bytes) {
@@ -347,6 +347,7 @@ async function dynamicObject(request,env,url) {
       try {
         let result;
         if(bucket.provider==="cloudflare-r2") {
+          if(!env.MEDIDOCS_R2) throw new Error("Cloudflare R2 binding is unavailable.");
           // R2 put failures can occur after the provider accepted the object.
           providerOutcomeAmbiguous=true;
           const object=await env.MEDIDOCS_R2.put(key,bytes,{httpMetadata:{contentType:request.headers.get("content-type")||"application/octet-stream"}});
