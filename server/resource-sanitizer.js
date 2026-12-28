@@ -17,7 +17,7 @@ const collectSourceValues = (data) => {
   const values = [];
   for (const [key, value] of Object.entries(data || {})) {
     const normalizedKey = key.toLowerCase().replace(/[_-]/g, '');
-    if (SOURCE_LINK_FIELDS.has(normalizedKey) || normalizedKey === 'filepath') {
+    if (SOURCE_LINK_FIELDS.has(normalizedKey) || normalizedKey === 'filepath' || normalizedKey === 'file') {
       if (typeof value === 'string') values.push(value);
       if (value && typeof value === 'object' && !Array.isArray(value)) {
         for (const nested of Object.values(value)) {
