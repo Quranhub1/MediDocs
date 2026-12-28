@@ -293,13 +293,17 @@ async function dynamicObject(request,env,url) {
         uploaded=true;
 
         const now=new Date().toISOString();
-        await env.MEDIDOCS_STORAGE_DB.prepare(
-          "UPDATE medidocs_storage_objects SET provider=?,account_id=?,bucket_id=?,size_bytes=?,content_type=?,etag=?,visibility=?,state='ready',updated_at=? WHERE object_key=? AND state='pending'"
-        ).bind(bucket.provider,bucket.account_id,bucket.id,bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",result.etag,url.searchParams.get("visibility")==="public"?"public":"private",now,key).run();
-        await finishBucket(env,bucket,reserveBytes,usageDelta);
+        await env.MEDIDOCS_STORAGE_DB.batch([
+          env.MEDIDOCS_STORAGE_DB.prepare(
+            "UPDATE medidocs_storage_objects SET provider=?,account_id=?,bucket_id=?,size_bytes=?,content_type=?,etag=?,visibility=?,state='ready',updated_at=? WHERE object_key=? AND state='pending'"
+          ).bind(bucket.provider,bucket.account_id,bucket.id,bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",result.etag,url.searchParams.get("visibility")==="public"?"public":"private",now,key),
+          env.MEDIDOCS_STORAGE_DB.prepare(
+            "UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=?"
+          ).bind(reserveBytes,usageDelta,now,bucket.id)
+        ]);
         await env.MEDIDOCS_STORAGE_DB.prepare(
           "INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) VALUES(?,?,?,?,?,?,?,?)"
-        ).bind(makeId(),existing?"object.overwritten":"object.uploaded",bucket.account_id,bucket.id,objectId,usageDelta,JSON.stringify({key,previousSizeBytes:oldSize,newSizeBytes:bytes.byteLength}),now).run();
+        ).bind(makeId(),existing?"object.overwritten":"object.uploaded",bucket.account_id,bucket.id,objectId,usageDelta,JSON.stringify({key,previousSizeBytes:oldSize,newSizeBytes:bytes.byteLength}),now).run().catch(()=>null);
         return json({success:true,provider:bucket.provider,accountId:bucket.account_id,bucketId:bucket.id,key,size:bytes.byteLength,etag:result.etag,objectId,overwritten:Boolean(existing)},existing?200:201);
       } catch(error) {
         // If the provider accepted the object but D1 failed, leave the pending
