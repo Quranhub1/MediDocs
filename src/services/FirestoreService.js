@@ -1,12 +1,4 @@
 import {
-  collection,
-  collectionGroup,
-  getDocs,
-  query,
-  limit,
-  where,
-  getDocsFromCache,
-  onSnapshot,
   updateDoc,
   doc as docRef,
   serverTimestamp,
@@ -561,131 +553,11 @@ export const fetchTotalUsersCount = async (forceRefresh = false) => {
 };
 
 export const fetchAllDocuments = async (maxItems = 50, forceRefresh = false) => {
-  const apiResult = await fetchResourceIndexFromApi(maxItems, forceRefresh);
-  if (apiResult) {
-    // Never fall back to a full client-side hierarchy scan after the server
-    // reports quota exhaustion. That simply moves the same read storm to every
-    // browser and makes the incident worse.
-    if (apiResult.success === false && apiResult.quotaExceeded) return apiResult;
-    return apiResult;
-  }
   try {
-    const allDocuments = [];
-    const coursesRef = collection(db, 'RESOURCES_STUDYPEDIA');
-    const coursesSnapshot = await getDocs(coursesRef);
-
-    if (coursesSnapshot.docs.length === 0) {
-      return { success: true, data: [] };
-    }
-
-    const semesterPromises = coursesSnapshot.docs.map(async (courseDoc) => {
-      const courseId = courseDoc.id;
-      const courseName = courseDoc.data().name || courseId;
-      const semestersRef = collection(db, `RESOURCES_STUDYPEDIA/${courseId}/semesters`);
-      const semestersSnapshot = await getDocs(semestersRef);
-      return semestersSnapshot.docs.map(semesterDoc => ({
-        courseId,
-        courseName,
-        semesterId: semesterDoc.id,
-        semesterName: semesterDoc.data().name || semesterDoc.id
-      }));
-    });
-
-    const semestersList = await Promise.all(semesterPromises);
-    const flatSemesters = semestersList.flat();
-
-    const unitsPromises = flatSemesters.map(async (sem) => {
-      const unitsRef = collection(db, `RESOURCES_STUDYPEDIA/${sem.courseId}/semesters/${sem.semesterId}/courseunits`);
-      const unitsSnapshot = await getDocs(unitsRef);
-      return unitsSnapshot.docs.map(unitDoc => ({
-        courseId: sem.courseId,
-        courseName: sem.courseName,
-        semesterId: sem.semesterId,
-        semesterName: sem.semesterName,
-        unitId: unitDoc.id,
-        unitName: unitDoc.data().name || unitDoc.id
-      }));
-    });
-
-    const unitsList = await Promise.all(unitsPromises);
-    const flatUnits = unitsList.flat();
-
-    const docsPromises = flatUnits.map(async (unit) => {
-      const docsRef = collection(db, `RESOURCES_STUDYPEDIA/${unit.courseId}/semesters/${unit.semesterId}/courseunits/${unit.unitId}/documents`);
-      const docsSnapshot = await getDocs(docsRef);
-      return docsSnapshot.docs.map(doc => {
-        const docData = doc.data();
-        return {
-          id: doc.id,
-          ...docData,
-          createdAtDate: convertTimestamp(docData.createdAt),
-          status: docData.status || 'free',
-          courseId: unit.courseId,
-          semesterId: unit.semesterId,
-          unitId: unit.unitId,
-          courseName: unit.courseName,
-          semesterName: unit.semesterName,
-          unitName: unit.unitName
-        };
-      });
-    });
-
-    const docsResults = await Promise.all(docsPromises);
-    const unitDocs = docsResults.flat();
-
-    const semDocsPromises = flatSemesters.map(async (sem) => {
-      const semDocsRef = collection(db, `RESOURCES_STUDYPEDIA/${sem.courseId}/semesters/${sem.semesterId}/documents`);
-      const semDocsSnapshot = await getDocs(semDocsRef);
-      return semDocsSnapshot.docs.map(doc => {
-        const docData = doc.data();
-        return {
-          id: doc.id,
-          ...docData,
-          createdAtDate: convertTimestamp(docData.createdAt),
-          status: docData.status || 'free',
-          courseId: sem.courseId,
-          semesterId: sem.semesterId,
-          unitId: null,
-          courseName: sem.courseName,
-          semesterName: sem.semesterName,
-          unitName: null
-        };
-      });
-    });
-
-    const semDocsResults = await Promise.all(semDocsPromises);
-    const semDocs = semDocsResults.flat();
-
-    allDocuments.push(...unitDocs, ...semDocs);
-
-    allDocuments.sort((a, b) => {
-      if (a.time === 'latest' && b.time !== 'latest') return -1;
-      if (a.time !== 'latest' && b.time === 'latest') return 1;
-      const dateA = a.createdAtDate || new Date(0);
-      const dateB = b.createdAtDate || new Date(0);
-      return dateB - dateA;
-    });
-
-    // Count every document discovered in Firestore before applying maxItems.
-    // This prevents the dashboard from reporting counts based on only the latest 50 files.
-    const courseCounts = allDocuments.reduce((counts, item) => {
-      const key = item.courseId || item.courseName || 'Other';
-      const label = item.courseName || item.courseId || 'Other';
-      if (!counts[key]) counts[key] = { courseId: key, courseName: label, count: 0 };
-      counts[key].count += 1;
-      return counts;
-    }, {});
-
-    const result = {
-      success: true,
-      data: allDocuments.slice(0, maxItems),
-      courseCounts: Object.values(courseCounts).sort((a, b) => b.count - a.count),
-      totalDocuments: allDocuments.length
-    };
-    return result;
+    return await fetchResourceIndexFromApi(maxItems, forceRefresh);
   } catch (error) {
-    console.error('Error fetching all documents:', error);
-    return { success: false, error: error.message, data: [] };
+    console.error('Error fetching resource index from D1:', error);
+    return { success: false, error: error?.message || 'Resource index unavailable', data: [] };
   }
 };
 
@@ -737,7 +609,7 @@ export const fetchCourseUnits = async (courseId, semesterId, forceRefresh = fals
 // Get documents only for the selected course unit.
 export const fetchDocuments = async (courseId, semesterId, unitId) => {
   try {
-    if (!db || !courseId || !semesterId || !unitId) {
+    if (!courseId || !semesterId || !unitId) {
       return { success: false, error: 'Course ID, Semester ID, and Unit ID required', data: [] };
     }
 
