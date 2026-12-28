@@ -75,6 +75,27 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 4. Continue compatibility review across PRs #85, #86 and #87; keep all three drafts until validation is complete.
 5. Keep production unchanged pending explicit approval.
 
+## 2026-12-28 — Live Cloudflare CDN configuration audit
+
+### Live configuration inspected (read-only)
+- Account: existing Cloudflare account used by MediDocs.
+- Worker `medidocs-storage-gateway` exists and has its `workers.dev` subdomain enabled.
+- Worker bindings include the existing R2 bucket `medidocs-files`, D1 database, and Backblaze B2 credentials/configuration.
+- R2 bucket `medidocs-files` has **no custom domains attached** (`domains/custom` returned an empty list).
+- R2 managed `r2.dev` domain is **disabled**.
+- Worker script settings show no custom domain or route binding in the returned settings.
+- Cloudflare account zone listing returned no zones, so no custom hostname/zone was available to configure or inspect.
+- Current Worker source sends `Cache-Control: private, no-store` on R2 object responses. This intentionally prevents shared CDN caching and is suitable for private documents, but it is not a public asset CDN cache policy.
+- Therefore, the storage Worker is deployed at the Cloudflare edge, but MediDocs' custom-domain CDN delivery and cache behavior are **not wired up**.
+
+### Safety and next steps
+1. Keep private medical/study documents behind authenticated Worker delivery; do not make the entire R2 bucket public just to enable CDN.
+2. Decide on a hostname under a domain controlled by MediDocs (e.g. a dedicated files subdomain) and add/verify that domain in Cloudflare DNS before attaching it to R2 or routing a Worker.
+3. Separate public assets from private documents. Only public, immutable assets should receive shared edge caching; private document routes must remain authenticated and use private/no-store or an explicitly designed private cache strategy.
+4. For a private-document CDN, design authenticated edge caching with user authorization before cache lookup, tenant/user-safe cache keys, short TTLs, and purge/invalidation. Do not cache private objects publicly.
+5. After hostname ownership and architecture are confirmed, configure the custom domain/Worker route, cache rules, TLS, and test headers/cache status end-to-end.
+6. No DNS records, custom domains, R2 public access, cache rules, Worker routes, production secrets, or production data were changed during this audit.
+
 ## Firestore → D1 application migration (separate workstream)
 
 - Target architecture: Cloudflare D1 replaces Firestore; Firebase Authentication is retained.
