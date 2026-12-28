@@ -328,6 +328,10 @@ app.put('/api/profile', async (req, res) => {
     const existing = current?.document?.data || {};
     const input = req.body || {};
     const patch = {};
+    if (input.activationNoticeRead === true && existing.activationNotice && typeof existing.activationNotice === 'object') {
+      patch.activationNotice = { ...existing.activationNotice, read: true };
+      patch.activationNoticeReadAt = new Date().toISOString();
+    }
     if (typeof input.name === 'string') patch.name = input.name.trim().slice(0, 100);
     if (typeof input.phone === 'string') patch.phone = input.phone.trim().slice(0, 40);
     if (typeof input.photoURL === 'string') {
