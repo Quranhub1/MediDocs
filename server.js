@@ -2269,6 +2269,7 @@ app.post('/api/activity/document-progress', async (req, res) => {
       courseName: String(req.body?.courseName || '').slice(0, 160),
       seconds
     });
+    dailyReportCache.data = null;
     return res.json({ success: true });
   } catch (error) {
     console.warn('[ACTIVITY] D1 document progress write skipped:', error?.message || error);
