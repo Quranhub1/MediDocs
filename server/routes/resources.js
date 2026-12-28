@@ -116,7 +116,7 @@ module.exports = function registerResourceRoutes(app, d1Client) {
       const parts = resourcePath.split('/');
       if (parts[0] !== 'RESOURCES_STUDYPEDIA' ||
           parts.length % 2 !== 1 ||
-          parts.some((part) => !/^[A-Za-z0-9._~-]{1,180}$/.test(part) || part === '.' || part === '..')) {
+          parts.some((part) => !part || part.length > 180 || part === '.' || part === '..' || /[\\u0000-\\u001f]/.test(part))) {
         return res.status(400).json({ success: false, error: 'Invalid resource collection path', data: [] });
       }
       const collectionName = parts[parts.length - 1];
