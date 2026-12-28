@@ -559,6 +559,77 @@ async function handle(request, env) {
       return json({ success: true });
     }
 
+    if (url.pathname === "/v1/study/review") {
+      const userId = String(body.userId || "");
+      const itemId = String(body.itemId || "");
+      const rating = String(body.rating || "");
+      const courseKey = String(body.courseKey || "General");
+      const metadata = isPlainObject(body.metadata) ? body.metadata : {};
+      if (!/^[A-Za-z0-9:_-]{1,160}$/.test(userId) ||
+          !/^[A-Za-z0-9._~%-]{1,180}$/.test(itemId) || itemId === "." || itemId === ".." ||
+          !["again", "hard", "easy"].includes(rating) ||
+          !/^[A-Za-z0-9_-]{1,120}$/.test(courseKey) ||
+          JSON.stringify(metadata).length > 20000) {
+        return json({ success: false, error: "Invalid learning review payload" }, 400);
+      }
+      const now = Date.now();
+      const nowIso = new Date(now).toISOString();
+      const reviewPath = "users/" + userId + "/learningReviews/" + itemId;
+      const studyPath = "userStudyData/" + userId;
+      const previousRow = await env.MEDIDOCS_DB.prepare(
+        "SELECT data_json FROM firestore_documents WHERE path = ?1 LIMIT 1"
+      ).bind(reviewPath).first();
+      let previous = {};
+      try { previous = JSON.parse(previousRow?.data_json || "{}"); } catch { previous = {}; }
+      const previousInterval = Math.max(1, Math.round(Number(previous.interval) || 1));
+      const interval = rating === "again" ? 1 : rating === "hard" ? previousInterval : Math.max(2, Math.round(previousInterval * 2.5));
+      const repetitions = rating === "again" ? 0 : (Number(previous.repetitions) || 0) + 1;
+      const nextReviewDate = new Date(now);
+      nextReviewDate.setDate(nextReviewDate.getDate() + interval);
+      const hasCorrect = typeof metadata.correct === "boolean";
+      const correct = hasCorrect ? metadata.correct : null;
+      const review = {
+        itemId,
+        rating,
+        interval,
+        repetitions,
+        nextReview: nextReviewDate.toISOString(),
+        correct,
+        course: metadata.course || previous.course || null,
+        ...metadata,
+        reviewedAt: nowIso,
+        updatedAt: nowIso
+      };
+      const initialStudy = JSON.stringify({ learningStatsByCourse: {} });
+      const insertStudy = env.MEDIDOCS_DB.prepare(
+        "INSERT INTO firestore_documents (path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms, migrated_at_ms) " +
+        "VALUES (?1, 'userStudyData', ?2, '', ?3, ?4, ?4, ?4) ON CONFLICT(path) DO NOTHING"
+      ).bind(studyPath, userId, initialStudy, now);
+      const writeReview = env.MEDIDOCS_DB.prepare(
+        "INSERT INTO firestore_documents (path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms, migrated_at_ms) " +
+        "VALUES (?1, 'learningReviews', ?2, ?3, ?4, ?5, ?5, ?5) " +
+        "ON CONFLICT(path) DO UPDATE SET data_json = excluded.data_json, updated_at_ms = excluded.updated_at_ms"
+      ).bind(reviewPath, itemId, "users/" + userId, JSON.stringify(review), now);
+      const coursePath = '$.learningStatsByCourse."' + courseKey + '"';
+      const attemptsPath = coursePath + ".attempts";
+      const correctPath = coursePath + ".correct";
+      const updateStats = env.MEDIDOCS_DB.prepare(
+        "UPDATE firestore_documents SET data_json = json_set(" +
+        "json_insert(json_set(data_json, '$.learningStatsByCourse', json(COALESCE(json_extract(data_json, '$.learningStatsByCourse'), '{}'))), " +
+        "?1, json_object('attempts', 0, 'correct', 0)), " +
+        "?2, COALESCE(json_extract(data_json, ?2), 0) + ?4, " +
+        "?3, COALESCE(json_extract(data_json, ?3), 0) + ?5, '$.updatedAt', ?6), updated_at_ms = ?7 " +
+        "WHERE path = ?8"
+      ).bind(coursePath, attemptsPath, correctPath, hasCorrect ? 1 : 0, correct === true ? 1 : 0, nowIso, now, studyPath);
+      await env.MEDIDOCS_DB.batch([insertStudy, writeReview, updateStats]);
+      const updatedStudy = await env.MEDIDOCS_DB.prepare(
+        "SELECT data_json FROM firestore_documents WHERE path = ?1 LIMIT 1"
+      ).bind(studyPath).first();
+      let learningStatsByCourse = {};
+      try { learningStatsByCourse = JSON.parse(updatedStudy?.data_json || "{}").learningStatsByCourse || {}; } catch { learningStatsByCourse = {}; }
+      return json({ success: true, interval, nextReview: nextReviewDate.toISOString(), correct, learningStatsByCourse });
+    }
+
     if (url.pathname === "/v1/documents/write") {
       const parts = documentParts(body.path);
       if (!isPlainObject(body.data)) return json({ success: false, error: "Document data must be an object" }, 400);
