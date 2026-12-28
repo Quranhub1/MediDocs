@@ -356,14 +356,15 @@ async function finalizePendingDelete(env,row,reason) {
 }
 async function deleteDynamicObject(env,key) {
   const row=await env.MEDIDOCS_STORAGE_DB.prepare(
-    "SELECT o.*,b.bucket_name,b.endpoint,b.region,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready'"
+    "SELECT o.*,b.bucket_name,b.endpoint,b.region,b.inventory_scan_id,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready'"
   ).bind(key).first();
   if(!row) return json({success:false,error:"Ready object not found in storage ledger."},404);
   if(row.account_status!=="active") return json({success:false,error:"Storage account is not active; deletion was not started."},409);
+  if(row.inventory_scan_id) return json({success:false,error:"Provider inventory is in progress; deletion is paused until the scan completes."},409);
   if(row.provider==="backblaze-b2") return json({success:false,error:"Backblaze buckets are versioned. Deletion is disabled until every stored version can be safely removed and reconciled."},409);
   const previousVersion=row.updated_at;
   const locked=await env.MEDIDOCS_STORAGE_DB.prepare(
-    "UPDATE medidocs_storage_objects SET state='pending',pending_operation='delete',pending_previous_updated_at=updated_at,updated_at=? WHERE id=? AND state='ready'"
+    "UPDATE medidocs_storage_objects SET state='pending',pending_operation='delete',pending_previous_updated_at=updated_at,updated_at=? WHERE id=? AND state='ready' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=medidocs_storage_objects.bucket_id AND inventory_scan_id IS NULL)"
   ).bind(new Date().toISOString(),row.id).run();
   if(Number(locked?.meta?.changes||0)!==1) return json({success:false,error:"Object changed before deletion could start. Refresh its state."},409);
   row.pending_previous_updated_at=previousVersion;
@@ -574,8 +575,8 @@ async function inventoryBucket(request,env) {
     if(Number(pending?.count||0)>0||Number(row.reserved_bytes||0)>0) return json({success:false,error:"Resolve pending uploads and reservations before starting provider inventory."},409);
     const scanId=makeId(), now=new Date().toISOString();
     const started=await env.MEDIDOCS_STORAGE_DB.prepare(
-      "UPDATE medidocs_storage_buckets SET inventory_status='pending',inventory_object_count=0,inventory_bytes=0,inventory_checked_at=NULL,inventory_reason='Provider inventory scan in progress',inventory_scan_id=?,inventory_scan_cursor=NULL,inventory_scan_object_count=0,inventory_scan_bytes=0,inventory_scan_started_at=?,updated_at=? WHERE id=? AND enabled=1 AND reserved_bytes=0"
-    ).bind(scanId,now,now,bucketId).run();
+      "UPDATE medidocs_storage_buckets SET inventory_status='pending',inventory_object_count=0,inventory_bytes=0,inventory_checked_at=NULL,inventory_reason='Provider inventory scan in progress',inventory_scan_id=?,inventory_scan_cursor=NULL,inventory_scan_object_count=0,inventory_scan_bytes=0,inventory_scan_started_at=?,updated_at=? WHERE id=? AND enabled=1 AND reserved_bytes=0 AND NOT EXISTS (SELECT 1 FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending')"
+    ).bind(scanId,now,now,bucketId,bucketId).run();
     if(Number(started?.meta?.changes||0)!==1) return json({success:false,error:"Bucket changed before inventory scan could start. Refresh registry state."},409);
     row={...row,inventory_scan_id:scanId,inventory_scan_cursor:null,inventory_scan_object_count:0,inventory_scan_bytes:0};
   } else if(!body.scanId||body.scanId!==row.inventory_scan_id) {
