@@ -260,3 +260,68 @@ test("ambiguous R2 upload failure keeps object pending and retains capacity rese
   assert.equal(restored, false);
   assert.equal(reservationReleased, false);
 });
+
+test("admin reconciliation finalizes a provider object that matches pending metadata", async () => {
+  const priorVersion = "2026-12-28T10:00:00.000Z";
+  const pending = {
+    id: "pending-1",
+    object_key: "documents/public/reconciled.pdf",
+    provider: "cloudflare-r2",
+    account_id: "account-1",
+    bucket_id: "r2-main",
+    size_bytes: 7,
+    pending_size_bytes: 11,
+    pending_content_type: "application/pdf",
+    pending_visibility: "public",
+    pending_reserved_bytes: 4,
+    pending_previous_updated_at: priorVersion,
+    state: "pending",
+    bucket_name: "medidocs-files"
+  };
+  const batches = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return { async first() { return sql.includes("WHERE o.id=? AND o.state='pending'") ? pending : null; } };
+        }
+      };
+    },
+    async batch(statements) { batches.push(statements); }
+  };
+  const env = {
+    MEDIDOCS_STORAGE_SECRET: "test-secret",
+    MEDIDOCS_STORAGE_DB: db,
+    MEDIDOCS_R2: { async head(key) { assert.equal(key,pending.object_key); return { size: 11, httpEtag: '"new-etag"' }; } }
+  };
+  const response = await worker.fetch(new Request("https://gateway.invalid/v1/admin/reconciliation", {
+    method: "POST",
+    headers: { authorization: "Bearer test-secret", "content-type": "application/json" },
+    body: JSON.stringify({ objectId: "pending-1", action: "finalize" })
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).action, "finalized");
+  assert.equal(batches.length, 1);
+  assert.match(batches[0][0].sql, /pending_size_bytes=NULL/);
+  assert.match(batches[0][1].sql, /reserved_bytes=MAX\(0,reserved_bytes-\?\)/);
+});
+
+test("admin reconciliation refuses same-size overwrite finalization without explicit confirmation", async () => {
+  const pending = {
+    id: "pending-2", object_key: "documents/public/same-size.pdf", provider: "cloudflare-r2",
+    account_id: "account-1", bucket_id: "r2-main", size_bytes: 11, pending_size_bytes: 11,
+    pending_content_type: "application/pdf", pending_visibility: "public", pending_reserved_bytes: 0,
+    pending_previous_updated_at: "2026-12-28T10:00:00.000Z", state: "pending"
+  };
+  const db = {
+    prepare(sql) { return { bind() { return { async first() { return pending; } }; } }; },
+    async batch() { throw new Error("same-size ambiguity must not be finalized automatically"); }
+  };
+  const env = { MEDIDOCS_STORAGE_SECRET: "test-secret", MEDIDOCS_STORAGE_DB: db, MEDIDOCS_R2: { async head() { return { size: 11 }; } } };
+  const response = await worker.fetch(new Request("https://gateway.invalid/v1/admin/reconciliation", {
+    method: "POST", headers: { authorization: "Bearer test-secret", "content-type": "application/json" },
+    body: JSON.stringify({ objectId: "pending-2", action: "finalize" })
+  }), env);
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /Same-size overwrite/);
+});
