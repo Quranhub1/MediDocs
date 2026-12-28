@@ -906,3 +906,27 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Production D1 resource index and hierarchy now read imported data first; D1 responses are marked partial and the Firebase listeners remain the fallback when a collection is absent or the gateway fails. Public index/source URLs are sanitized; document content continues through the authenticated MediDocs endpoint and Firestore access checks.
 - A direct live HTTP request to the Render API could not be completed from the available browser/web connection in this session. Deployment/build/startup are verified, but a browser-level response showing `source=cloudflare-d1` and an actual signed-in document open is still pending.
 - R2/CDN content delivery is not yet active: the production R2 bucket remains empty, and storage-ledger schema/inventory plus binary migration are still pending. No protected document was made public. This remains the next production storage phase.
+
+
+## 2026-12-28 — Production storage-ledger readiness re-audit
+
+### Live production inspection (read-only)
+- Re-read the repository storage runbook, migrations 0003–0008, and the merged storage-gateway implementation on `migration/cloudflare-d1`.
+- Confirmed PR #87 is merged into the integration branch `migration/cloudflare-d1` (merge commit `ab1cc85d6039d5580223a45bbad896aa1cb0fa2e`). This does **not** mean its storage Worker or schema is deployed to production.
+- Queried production D1 `medidocs-production` through the existing Cloudflare connection. Its current tables are only `firestore_documents`, `medidocs_database_meta`, `medidocs_migration_state`, and the legacy `medidocs_storage_usage` (plus Cloudflare's internal table). None of the new ledger tables from migrations 0003–0008 exist.
+- Listed production R2 bucket `medidocs-files`: zero objects returned.
+- Reconfirmed the existing Render production service's latest deployment is still live on commit `6f3acc9acd099628b097bc262649af1f2ad7387e` (PR #89). No new Render service or Worker was created.
+- The storage gateway runbook confirms migrations 0003–0008 are prerequisites for the multi-account ledger, inventory scanner, reconciliation, and version accounting. Inventory must remain fail-closed until provider-side inventory is completed and exactly reconciled; do not set inventory to verified manually.
+- Existing R2 bucket is empty, but B2 inventory still must be scanned and reconciled. The current legacy usage counter is not sufficient evidence to enable allocations or begin bulk binary migration.
+
+### Production impact
+- This was a read-only audit. No D1 writes/migrations, R2/B2 object operations, Worker deployment, Render deployment, secret changes, or DNS changes were performed.
+- Production app remains on the D1-first resource-read bridge with Firestore fallback. Full Firestore export remains incomplete; storage binary migration has not started.
+
+### Next safe actions
+1. Apply migrations 0003–0008 to production D1 in order only after explicit production-schema approval; they are additive, but alter the production schema and seed the initial R2/B2 account registry.
+2. Deploy the reviewed storage Worker implementation to the existing `medidocs-storage-gateway` only after schema compatibility is confirmed; preserve all existing secret bindings and R2/D1 bindings.
+3. Run the authenticated paginated R2 and B2 inventory scans. Keep buckets unavailable until exact provider-vs-ledger reconciliation passes; resolve any pre-existing B2 versions without bypassing the version ledger.
+4. Only after inventory is verified, migrate eligible binaries with checksums and metadata reconciliation. Keep private documents private and preserve MediDocs subscription/free-view authorization.
+5. Resume the Firestore export from its existing checkpoint after quota reset; never reset or delete the checkpoint.
+6. Verify signed-in production document opening and protected CDN behavior before claiming end-to-end completion.
