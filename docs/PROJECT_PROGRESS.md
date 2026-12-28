@@ -705,3 +705,14 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - At the time of this log update, GitHub's workflow-run lookup returned no push runs for the latest workflow commit; do not report the final integrated-branch CI as passed until fresh runs are visible and completed successfully.
 - No production D1 migration or mutation, Worker deployment, Render deployment, provider inventory scan, provider object mutation, DNS change, or secret change was performed.
 - Next: verify both workflows start and pass on the integration branch; provision a genuinely isolated staging D1 database and staging Worker configuration before any migration or provider tests; then run the controlled R2/B2 and CDN test matrix against staging only.
+
+
+
+## 2026-12-28 — Integrated-branch CI execution
+
+- The workflow trigger updates are active. GitHub Actions now starts both workflows on pushes to `migration/cloudflare-d1`.
+- Latest integrated-branch head at this check: `61d82e134a3e0431855e7ce5bc9bb82bfca79375`.
+- General CI run `52361244906` (run 878): dependency installation and ESLint completed successfully; production build was still running at the last check.
+- Storage feature checks run `52361244882` (run 330): dependency installation, server syntax, Worker syntax, and the complete Worker test suite completed successfully; production build was still running at the last check.
+- Earlier workflow runs on the intermediate workflow commits `a0d0ec3fe098d2d5c95d16fdcb935e1cae79a965` and `d612405add9fec9e34b28dd774da6055e1dfe396` were also observed in progress. Final branch validation is not yet marked complete.
+- Production remains untouched. Staging remains blocked on provisioning isolated D1/R2/Worker resources and configuring staging-only credentials; no production resource will be repurposed as staging.
