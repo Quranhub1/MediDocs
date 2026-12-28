@@ -17,6 +17,8 @@ function setup(overrides = {}) {
     updated_at: "2026-12-28T12:00:00.000Z",
     visibility: "public",
     state: "ready",
+    bucket_enabled: 1,
+    account_status: "active",
     bucket_name: "medidocs-files",
     endpoint: null,
     region: null,
@@ -34,7 +36,7 @@ function setup(overrides = {}) {
               lookups++;
               if (!sql.includes("visibility='public'")) return null;
               if (args[0] !== row.object_key || args[1] !== row.updated_at) return null;
-              return row.visibility === "public" && row.state === "ready" ? row : null;
+              return row.visibility === "public" && row.state === "ready" && row.bucket_enabled === 1 && row.account_status === "active" ? row : null;
             }
           };
         }
@@ -125,4 +127,14 @@ test("range requests bypass the shared edge cache", async () => {
   assert.equal(response.headers.get("x-medidocs-cache"), "BYPASS");
   assert.equal(stats().cacheEntries, 0);
   assert.equal(stats().reads, 1);
+});
+
+test("paused accounts and disabled buckets cannot serve public CDN assets", async () => {
+  for (const change of [{ account_status: "paused" }, { bucket_enabled: 0 }]) {
+    const { env, row, stats } = setup();
+    Object.assign(row, change);
+    const response = await worker.fetch(new Request(assetUrl), env);
+    assert.equal(response.status, 404);
+    assert.equal(stats().cacheMatches, 0);
+  }
 });
