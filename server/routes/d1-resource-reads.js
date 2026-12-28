@@ -1,4 +1,3 @@
-'use strict';
 const { sanitizeResourceDocument } = require('../resource-sanitizer');
 const PAGE_SIZE = 1000;
 const SCAN_LIMIT = 20000;
