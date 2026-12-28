@@ -641,3 +641,50 @@ test("provider inventory resumes paginated R2 scans without double-counting page
   assert.equal(secondData.verified,true);
   assert.deepEqual(secondData.provider,{objectCount:2,bytes:12});
 });
+
+
+test("Backblaze inventory paginates all stored object versions before verification", async () => {
+  const bucket={id:"b2-primary-bucket",account_id:"account-b2",provider:"backblaze-b2",bucket_name:"medidocs-archive",endpoint:"https://s3.us-east-005.backblazeb2.com",region:"us-east-005",enabled:1,capacity_bytes:9500000000,used_bytes:12,reserved_bytes:0,inventory_scan_id:null,inventory_scan_cursor:null,inventory_scan_object_count:0,inventory_scan_bytes:0,account_status:"active"};
+  const db={
+    prepare(sql) {
+      return {bind(...args) {return {
+        sql,args,
+        async first() {
+          if(sql.includes("SELECT b.*")) return {...bucket};
+          if(sql.includes("SELECT COUNT(*) AS count FROM medidocs_storage_objects")) return {count:0};
+          if(sql.includes("SELECT COUNT(*) AS object_count")) return {object_count:2,bytes:12,pending_count:0};
+          return null;
+        },
+        async run() {
+          if(sql.includes("UPDATE medidocs_storage_buckets SET inventory_status='pending'")) {bucket.inventory_scan_id=args[0];bucket.inventory_scan_cursor=null;bucket.inventory_scan_object_count=0;bucket.inventory_scan_bytes=0;}
+          else if(sql.includes("UPDATE medidocs_storage_buckets SET inventory_scan_cursor=?")) {bucket.inventory_scan_cursor=args[0];bucket.inventory_scan_object_count=args[1];bucket.inventory_scan_bytes=args[2];}
+          return {meta:{changes:1}};
+        }
+      };}};
+    },
+    async batch() {return [{meta:{changes:1}},{meta:{changes:1}}];}
+  };
+  const env={MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",B2_KEY_ID:"test-key-id",B2_APPLICATION_KEY:"test-application-key"};
+  const originalFetch=globalThis.fetch;
+  const queries=[];
+  const xmlPages=[
+    "<ListVersionsResult><IsTruncated>true</IsTruncated><Version><Key>documents/a.pdf</Key><VersionId>v1</VersionId><Size>7</Size></Version><NextKeyMarker>documents/a.pdf</NextKeyMarker><NextVersionIdMarker>v1</NextVersionIdMarker></ListVersionsResult>",
+    "<ListVersionsResult><IsTruncated>false</IsTruncated><Version><Key>documents/b.pdf</Key><VersionId>v2</VersionId><Size>5</Size></Version></ListVersionsResult>"
+  ];
+  globalThis.fetch=async target=>{queries.push(new URL(target).search);return new Response(xmlPages.shift(),{status:200});};
+  try {
+    const start=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({bucketId:"b2-primary-bucket",action:"start"})}),env);
+    const startData=await start.json();
+    assert.equal(startData.complete,false);
+    const finish=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({bucketId:"b2-primary-bucket",action:"continue",scanId:startData.scanId})}),env);
+    const finishData=await finish.json();
+    assert.equal(finishData.complete,true);
+    assert.equal(finishData.verified,true);
+    assert.deepEqual(finishData.provider,{objectCount:2,bytes:12});
+    assert.match(queries[0],/versions=/);
+    assert.match(queries[1],/key-marker=/);
+    assert.match(queries[1],/version-id-marker=/);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
