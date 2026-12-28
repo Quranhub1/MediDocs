@@ -908,3 +908,9 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Firebase Authentication and the existing Firebase Storage path remain enabled. Firestore-backed profiles, payments, admin operations and other non-catalogue features have not been removed in this scoped change.
 - Production Render environment audit confirmed the D1 URL and secret variable names are present (values were not accessed). Live requests are still returning `401 Unauthorized`; this credential mismatch must be resolved before deploying the D1-only catalogue, otherwise course/document reads will fail closed rather than falling back to Firestore.
 - Added/updated route regression coverage for empty D1 collections and gateway errors. CI and full browser E2E verification are pending. No production deployment, environment-variable change, secret read/write, D1 mutation, Firestore mutation, payment action, or customer-data change was performed.
+
+### Follow-up validation note
+- Removed the now-unused Firestore collection-group/cache helper from the latest-document catalogue path and simplified the all-documents loader to return the D1 index result directly.
+- Opened draft PR #90 against `main`: https://github.com/Quranhub1/MediDocs/pull/90. Latest branch commit at this note is `34d4944aa50b6c2d75c525494af2fc6aaa473969`.
+- GitHub Actions CI run #910 was observed running against the preceding commit `7f7beb071ab3236f712bf4f83aee3865c9571e0b`; the latest cleanup commit still needs CI validation.
+- PR #90 is intentionally not merged or deployed. Production remains on the existing deployment until D1 authorization returns successful live responses.
