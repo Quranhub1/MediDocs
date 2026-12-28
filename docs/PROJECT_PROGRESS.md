@@ -1098,3 +1098,10 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 ### 2026-12-29 — Follow-up PR #91 test correction
 - Rechecked the PR #91 CI run after the prior test fix. The first correction fixed the privileged-field profile test, but the invalid-profile-fields test still used `routes.post(...)` even though the harness stores handlers in a Map. Corrected that remaining lookup to `routes.get('POST /api/user-data/profile')` in commit `c76ba3f1b8dbe817344496811bdcc5c69d6c7056`.
 - The new head is awaiting a fresh CI run; the previous failed run is stale and does not validate this commit. PR #90 remains unmerged because production D1 authorization/read verification is still outstanding. No production deployment or data mutation was performed.
+
+
+### 2026-12-29 — PR validation follow-up
+- PR #91 latest code correction was validated by CI run `52394455636` on head `46e718aa7691a79a1083999d09bd2e1a873b8dd7`: all 17 resource projection tests passed, R2 migration runner syntax check passed, lint passed, production build passed, and build-output verification passed.
+- PR #90 CI run `52384162732` on head `2c4a0edf1360ad72c62c536cc0644dc5766cad93` is also successful.
+- Both PRs remain draft and unmerged. PR #90's production D1-only catalogue cutover remains blocked by the lack of a verified successful authenticated production D1 read and incomplete export coverage. PR #91's own merge conditions also require data-preservation/backfill verification and signed-in end-to-end checks for user data. CI success alone does not satisfy those conditions.
+- Render production service `srv-d6stefia214c73c8co3g` was rechecked: it still deploys from `main`. Logs contain earlier D1 `Unauthorized` fallback messages on 2026-12-28; no later D1 request was present in the inspected post-deploy window, so the credential fix is not verified by logs. No merge, production deployment, or data mutation was performed.
