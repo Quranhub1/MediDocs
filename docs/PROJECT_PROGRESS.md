@@ -22,6 +22,8 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 
 - `512adbd648fc75c744770258f414dba445988af9` — initial overwrite-accounting and pending-state changes.
 - `1fc567f8cbd430e00fcf179b5c426b1b07ad66e9` — metadata and capacity finalization moved into a D1 batch.
+- `dc6eab1e70d165c4f1785a39c76d82e433ad52cf` — fixed the ESLint warning blocking CI.
+- `d0e25c042c63bb0a8eea5eb80dd87603a2120c9d` — made object event logging atomic with object metadata and capacity finalization.
 
 ### Fixes made in the feature branch
 - Calculate capacity delta against the existing object's recorded size, rather than charging the full replacement size on every overwrite.
@@ -60,9 +62,9 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 
 ### Verification
 - Previous CI run `52322990496` failed only because ESLint reported one unnecessary escape in `server.js`; the source correction is committed.
-- New CI run `52324791743` (general CI) has passed dependency installation and lint; production build was still running at the last inspection.
-- New storage workflow run `52324791961` has passed dependency installation and both JavaScript syntax checks; production build was still running at the last inspection.
-- New push-triggered storage workflow run `52324790320` was also started; final status not yet confirmed.
+- New CI run `52324791743` (general CI) — **PASS**: dependency installation, ESLint with zero warnings, production build, and build-output verification.
+- New storage workflow run `52324791961` — **PASS**: dependency installation, server.js syntax, Worker syntax, and production build.
+- Push-triggered storage workflow run `52324790320` was also started; the pull-request storage run above is the confirmed passing validation.
 - PR #87 remains open, draft, unmerged. Latest head at this checkpoint: `d0e25c042c63bb0a8eea5eb80dd87603a2120c9d`.
 - No production Worker deployment, D1 migration, production data change, or Render deployment was performed.
 
