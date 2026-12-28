@@ -2287,138 +2287,123 @@ const isValidReportSecret = (provided) => {
   return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 };
 
+const parseReportDate = (value) => {
+  if (!value) return null;
+  if (typeof value === 'object') {
+    const seconds = Number(value.seconds ?? value._seconds);
+    if (Number.isFinite(seconds)) return new Date(seconds * 1000);
+  }
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
 app.get('/api/daily-report-data', async (req, res) => {
   try {
     const reportSecret = req.headers['x-report-secret'];
     if (!isValidReportSecret(reportSecret)) {
       if (!(await authenticateAdminRequest(req, res))) return;
     }
-    if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available' });
-
-    // This report is an administrative dashboard snapshot, not a live feed.
-    // Reuse the previous result to avoid repeatedly downloading every user
-    // and payment document whenever an administrator refreshes the page.
     if (dailyReportCache.data && Date.now() - dailyReportCache.cachedAt < ADMIN_REPORT_CACHE_MS) {
       return res.json({ ...dailyReportCache.data, cached: true });
     }
 
     const now = new Date();
     const previous24Hours = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const date = new Intl.DateTimeFormat('en-UG', { timeZone: 'Africa/Kampala', year: 'numeric', month: 'long', day: 'numeric' }).format(now);
-    // Aggregate counts and bounded date-range queries avoid downloading the
-    // complete users and payments collections for a dashboard snapshot.
-    const usersRef = adminDb.collection('users');
-    const paymentsRef = adminDb.collection('payments');
-    const count = async (query) => {
-      const result = await query.count().get();
-      return Number(result.data()?.count) || 0;
-    };
-    const countWithFallback = async (indexedQuery, fallbackQuery, predicate) => {
-      try {
-        return await count(indexedQuery);
-      } catch (indexError) {
-        // Keep the report functional when a composite index has not yet been
-        // created: scan only the single-field filtered subset, never all users.
-        const snapshot = await fallbackQuery.get();
-        return snapshot.docs.filter((item) => predicate(item.data() || {})).length;
+    const date = new Intl.DateTimeFormat('en-UG', {
+      timeZone: 'Africa/Kampala', year: 'numeric', month: 'long', day: 'numeric'
+    }).format(now);
+
+    const listAll = async (collectionName, maxRows = 20000) => {
+      const rows = [];
+      for (let offset = 0; offset < maxRows; offset += 1000) {
+        const result = await d1Client.listDocuments(collectionName, '', 1000, offset);
+        const page = result.documents || [];
+        rows.push(...page);
+        if (page.length < 1000) break;
       }
+      return rows;
     };
-    const recentPaymentsQuery = paymentsRef
-      .where('createdAt', '>=', previous24Hours)
-      .where('createdAt', '<=', now);
-    const [
-      totalUsers,
-      newUsers,
-      activeSubscriptions,
-      permanentAdmins,
-      expiredSubscriptions,
-      bannedAccounts,
-      recentPaymentsSnapshot
-    ] = await Promise.all([
-      count(usersRef),
-      count(usersRef.where('createdAt', '>=', previous24Hours).where('createdAt', '<=', now)),
-      countWithFallback(
-        usersRef.where('subscriptionStatus', '==', 'active').where('subscriptionApproved', '==', true),
-        usersRef.where('subscriptionStatus', '==', 'active'),
-        (user) => user.subscriptionApproved === true
-      ),
-      countWithFallback(
-        usersRef.where('role', '==', 'admin').where('accessLevel', '==', 'permanent'),
-        usersRef.where('role', '==', 'admin'),
-        (user) => user.accessLevel === 'permanent'
-      ),
-      countWithFallback(
-        usersRef.where('subscriptionExpiry', '<=', now).where('subscriptionApproved', '==', true),
-        usersRef.where('subscriptionExpiry', '<=', now),
-        (user) => user.subscriptionApproved === true
-      ),
-      count(usersRef.where('banned', '==', true)),
-      recentPaymentsQuery.get()
+
+    const [userRows, paymentRows, sessionRows, documentResult] = await Promise.all([
+      listAll('users'),
+      listAll('payments'),
+      d1Client.listDocuments('userActivitySessions', '', 1000),
+      d1Client.queryDocuments('documents', '', [
+        { field: 'lastReadAt', op: '>=', value: previous24Hours.toISOString() }
+      ], 500, 0)
     ]);
-    const activityStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const [sessionSnapshot, documentActivitySnapshot] = await Promise.all([
-      adminDb.collection('userActivitySessions')
-        .where('startedAt', '>=', activityStart)
-        .where('startedAt', '<=', now)
-        .orderBy('startedAt', 'desc')
-        .limit(100)
-        .get(),
-      adminDb.collectionGroup('documents')
-        .where('lastReadAt', '>=', activityStart)
-        .where('lastReadAt', '<=', now)
-        .limit(500)
-        .get()
-    ]);
-    const sessions = sessionSnapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-    // Identity and subscription fields are snapshotted at session start. Reuse
-    // them here instead of issuing up to 500 additional user-profile reads.
-    const activityProfiles = new Map(sessions.map((session) => [session.uid, {
-      name: session.name || 'Unknown user',
-      email: session.email || '',
-      subscription: session.subscription || 'free',
-      subscriptionStatus: session.subscriptionStatus || 'inactive',
-      subscriptionApproved: session.subscriptionApproved === true,
-      subscriptionExpiry: session.subscriptionExpiry || null
-    }]));
+
+    const users = userRows.map((item) => ({ id: item.id, ...(item.data || {}) }));
+    const payments = paymentRows.map((item) => ({ id: item.id, ...(item.data || {}) }));
+    const newUsers = users.filter((user) => {
+      const created = parseReportDate(user.createdAt);
+      return created && created >= previous24Hours && created <= now;
+    }).length;
+    const permanentAdmins = users.filter((user) => user.role === 'admin' && user.accessLevel === 'permanent').length;
+    const activeSubscriptions = users.filter((user) => {
+      const expiry = parseReportDate(user.subscriptionExpiry);
+      return user.subscriptionApproved === true &&
+        user.subscriptionStatus === 'active' &&
+        (!expiry || expiry > now);
+    }).length;
+    const expiredSubscriptions = users.filter((user) => {
+      const expiry = parseReportDate(user.subscriptionExpiry);
+      return user.subscriptionApproved === true && expiry && expiry <= now;
+    }).length;
+    const bannedAccounts = users.filter((user) => user.banned === true).length;
+    const recentPayments = payments.filter((payment) => {
+      const created = parseReportDate(payment.createdAt);
+      return created && created >= previous24Hours && created <= now;
+    });
+
+    const sessions = (sessionRows.documents || []).map((item) => ({ id: item.id, ...(item.data || {}) }))
+      .filter((session) => {
+        const started = parseReportDate(session.startedAt);
+        return started && started >= previous24Hours && started <= now;
+      })
+      .sort((a, b) => (parseReportDate(b.startedAt)?.getTime() || 0) - (parseReportDate(a.startedAt)?.getTime() || 0))
+      .slice(0, 100);
+
     const documentsBySession = new Map();
-    documentActivitySnapshot.docs.forEach((item) => {
-      const sessionId = item.ref.parent.parent?.id;
+    (documentResult.documents || []).forEach((item) => {
+      if (!String(item.parentPath || '').startsWith('userActivitySessions/')) return;
+      const sessionId = String(item.parentPath).split('/').pop();
       if (!sessionId) return;
       if (!documentsBySession.has(sessionId)) documentsBySession.set(sessionId, []);
-      const data = item.data() || {};
+      const data = item.data || {};
       documentsBySession.get(sessionId).push({
         title: data.title || 'Untitled document',
         courseName: data.courseName || '',
         seconds: Number(data.seconds) || 0,
-        lastReadAt: data.lastReadAt?.toDate?.()?.toISOString?.() || null
+        lastReadAt: parseReportDate(data.lastReadAt)?.toISOString() || null
       });
     });
+
     const userActivity = sessions.map((session) => {
       const sessionDocs = documentsBySession.get(session.id) || [];
-      const started = session.startedAt?.toDate?.() || null;
-      const ended = session.endedAt?.toDate?.() || null;
-      const lastSeen = session.lastSeenAt?.toDate?.() || null;
+      const started = parseReportDate(session.startedAt);
+      const ended = parseReportDate(session.endedAt);
+      const lastSeen = parseReportDate(session.lastSeenAt);
       const isRecentlyActive = lastSeen && (now.getTime() - lastSeen.getTime()) <= 90 * 1000;
-      const profile = activityProfiles.get(session.uid) || {};
-      const expiry = profile.subscriptionExpiry?.toDate?.() || (profile.subscriptionExpiry ? new Date(profile.subscriptionExpiry) : null);
+      const expiry = parseReportDate(session.subscriptionExpiry);
       return {
-        name: session.name || profile.name || 'Unknown user',
-        email: session.email || profile.email || '',
-        loginTime: started?.toISOString?.() || null,
-        logoutTime: ended?.toISOString?.() || null,
-        lastSeenTime: lastSeen?.toISOString?.() || null,
+        name: session.name || 'Unknown user',
+        email: session.email || '',
+        loginTime: started?.toISOString() || null,
+        logoutTime: ended?.toISOString() || null,
+        lastSeenTime: lastSeen?.toISOString() || null,
         activeSeconds: Number(session.activeSeconds) || 0,
         status: ended ? 'ended' : (isRecentlyActive ? 'active' : 'inactive / tab closed or idle'),
-        subscription: profile.subscriptionPlan || profile.subscription || 'free',
-        subscriptionStatus: profile.subscriptionStatus || (profile.subscriptionApproved ? 'active' : 'inactive'),
-        subscriptionApproved: profile.subscriptionApproved === true,
-        subscriptionExpiry: expiry && !Number.isNaN(expiry.getTime()) ? expiry.toISOString() : null,
+        subscription: session.subscription || 'free',
+        subscriptionStatus: session.subscriptionStatus || (session.subscriptionApproved ? 'active' : 'inactive'),
+        subscriptionApproved: session.subscriptionApproved === true,
+        subscriptionExpiry: expiry?.toISOString() || null,
         documentsRead: sessionDocs,
         documentsReadCount: sessionDocs.length,
         documentReadingSeconds: sessionDocs.reduce((sum, item) => sum + item.seconds, 0)
       };
     });
-    const recentPayments = recentPaymentsSnapshot.docs.map((item) => item.data() || {});
+
     const paymentsReceived = recentPayments.length;
     const approvedPayments = recentPayments.filter((payment) =>
       payment.status === 'approved' || payment.status === 'success'
@@ -2427,29 +2412,38 @@ app.get('/api/daily-report-data', async (req, res) => {
     const totalActiveSubscriptions = activeSubscriptions + permanentAdmins;
     const memory = process.memoryUsage();
     const payload = {
-      success: true, date, period: 'Last 24 hours', newUsers, totalUsers,
-      activeSubscriptions: totalActiveSubscriptions, expiredSubscriptions, bannedAccounts,
+      success: true,
+      date,
+      period: 'Last 24 hours',
+      newUsers,
+      totalUsers: users.length,
+      activeSubscriptions: totalActiveSubscriptions,
+      expiredSubscriptions,
+      bannedAccounts,
       userActivity,
       activeUsers: new Set(userActivity.map((item) => item.email || item.name)).size,
       totalTrackedActiveSeconds: userActivity.reduce((sum, item) => sum + item.activeSeconds, 0),
-      paymentsReceived, approvedPayments, declinedPayments,
+      paymentsReceived,
+      approvedPayments,
+      declinedPayments,
       application: {
-        uptimeSeconds: Math.round(process.uptime()), nodeVersion: process.version,
+        uptimeSeconds: Math.round(process.uptime()),
+        nodeVersion: process.version,
         memoryRssMb: Number((memory.rss / 1024 / 1024).toFixed(1)),
         heapUsedMb: Number((memory.heapUsed / 1024 / 1024).toFixed(1))
       },
-      httpRequests: 'Not tracked', p95Latency: 'Not tracked', cpuUsage: 'Not tracked',
+      httpRequests: 'Not tracked',
+      p95Latency: 'Not tracked',
+      cpuUsage: 'Not tracked',
       memoryUsage: `${(memory.rss / 1024 / 1024).toFixed(1)} MB RSS`
     };
     dailyReportCache.data = payload;
     dailyReportCache.cachedAt = Date.now();
     return res.json(payload);
   } catch (error) {
-    console.error('Daily report data error:', error);
-    if (dailyReportCache.data) {
-      return res.json({ ...dailyReportCache.data, cached: true, stale: true });
-    }
-    return res.status(500).json({ success: false, error: 'Unable to generate daily report data' });
+    console.error('D1 daily report data error:', error);
+    if (dailyReportCache.data) return res.json({ ...dailyReportCache.data, cached: true, stale: true });
+    return res.status(503).json({ success: false, error: 'Unable to generate daily report data' });
   }
 });
 
