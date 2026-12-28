@@ -597,7 +597,8 @@ test("provider inventory verifies an R2 bucket only when the complete listing ma
   assert.deepEqual(data.provider,{objectCount:1,bytes:7});
   assert.deepEqual(data.ledger,{objectCount:1,bytes:7,pendingCount:0});
   assert.match(statements[0].sql,/inventory_status/);
-  assert.match(statements[1].sql,/bucket\.inventory\.verified/);
+  assert.match(statements[1].sql,/inventory_status=\?/);
+  assert.match(statements[2].sql,/INSERT INTO medidocs_storage_events/);
 });
 
 test("provider inventory leaves an R2 bucket stale when provider bytes do not match D1", async () => {
