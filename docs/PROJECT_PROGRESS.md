@@ -212,3 +212,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - CI for this new commit is pending inspection; do not treat the new change as validated until its Actions runs finish.
 - PR #85/#86 status was queried for stack review; no merge or deployment was performed. No production Worker, D1, bucket, secrets, Render service, or DNS settings were changed.
 - Next: verify CI for `23ce1334ac48913d3d7b64aff1ea9e54653aca92`; add a regression test for failed overwrite restoring the old public URL; complete schema/stack compatibility review before considering PR readiness.
+
+## 2026-12-28 — Failed-overwrite CDN regression test
+
+- Added a regression test to `workers/medidocs-storage-gateway/worker.test.mjs` that simulates an R2 overwrite failure and asserts that the previous `updated_at` version is restored, preserving the existing public asset URL.
+- Test commit: `73a886e2f124d2c212ec316a962132245f0679fc`.
+- Worker rollback fix remains in commit `23ce1334ac48913d3d7b64aff1ea9e54653aca92`.
+- CI for the worker fix was still running at the last poll (general CI run `52328758636`; storage feature checks run `52328758535`). The regression-test commit will trigger another validation cycle; results must be checked before declaring this branch green.
+- PR stack remains draft and unmerged: #85 → #86 → #87. PR #85 and #86 are each currently reported mergeable, but all three require review together. No production deploy, D1 migration, storage mutation, or secret change was performed.
+- Next: verify both workflows on the latest head; inspect the new regression test result and resolve any failure; then continue full storage failure/reconciliation review.
