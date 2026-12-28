@@ -425,17 +425,18 @@ async function handle(request, env) {
       const nowIso = new Date(now).toISOString();
       const path = "userStudyData/" + userId;
       const dailyPath = '$.dailyStudySeconds."' + dateKey + '"';
-      const lastDateExpr = "COALESCE(date(json_extract(data_json, '$.lastStudyDate')), " +
+      const lastDateExpr = "COALESCE(json_extract(data_json, '$.lastStudyDateKey'), date(json_extract(data_json, '$.lastStudyDate')), " +
         "date(CAST(json_extract(data_json, '$.lastStudyDate.seconds') AS INTEGER), 'unixepoch'), " +
         "date(CAST(json_extract(data_json, '$.lastStudyDate._seconds') AS INTEGER), 'unixepoch'))";
-      const streakExpr = "CASE WHEN " + lastDateExpr + " = date(?9) " +
+      const streakExpr = "CASE WHEN " + lastDateExpr + " = date(?10) " +
         "THEN MAX(COALESCE(json_extract(data_json, '$.currentStreak'), 0), 1) " +
-        "WHEN " + lastDateExpr + " = date(?9, '-1 day') " +
+        "WHEN " + lastDateExpr + " = date(?10, '-1 day') " +
         "THEN COALESCE(json_extract(data_json, '$.currentStreak'), 0) + 1 ELSE 1 END";
       const initial = {
         currentStreak: 1,
         longestStreak: 1,
         lastStudyDate: nowIso,
+        lastStudyDateKey: dateKey,
         lastStudyAt: nowIso,
         totalStudyTime: wholeMinutes,
         totalStudySeconds: seconds,
@@ -453,9 +454,9 @@ async function handle(request, env) {
         "'$.totalStudyTime', COALESCE(json_extract(data_json, '$.totalStudyTime'), 0) + ?7, " +
         "'$.currentStreak', " + streakExpr + ", " +
         "'$.longestStreak', MAX(COALESCE(json_extract(data_json, '$.longestStreak'), 0), " + streakExpr + "), " +
-        "'$.lastStudyDate', ?9, '$.lastStudyAt', ?9, '$.studyStatus', ?8, '$.updatedAt', ?9), " +
+        "'$.lastStudyDate', ?9, '$.lastStudyDateKey', ?10, '$.lastStudyAt', ?9, '$.studyStatus', ?8, '$.updatedAt', ?9), " +
         "updated_at_ms = ?4"
-      ).bind(path, userId, JSON.stringify(initial), now, dailyPath, seconds, wholeMinutes, status, nowIso);
+      ).bind(path, userId, JSON.stringify(initial), now, dailyPath, seconds, wholeMinutes, status, nowIso, dateKey);
       await statement.run();
       return json({ success: true });
     }
