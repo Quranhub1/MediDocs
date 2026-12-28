@@ -106,6 +106,23 @@ module.exports = function registerUserActivityRoutes(app, d1Client, authenticate
     }
   });
 
+  app.get('/api/user/payments', async (req, res) => {
+    try {
+      const actor = await getActor(req, res);
+      if (!actor) return;
+      const result = await d1Client.listDocuments('payments', '', 1000);
+      const data = (result.documents || [])
+        .filter((item) => String(item.data?.userId || '') === actor.uid)
+        .map((item) => ({ id: item.id, ...(item.data || {}) }))
+        .sort((a, b) => parseTime(b.createdAt) - parseTime(a.createdAt))
+        .slice(0, 20);
+      return res.json({ success: true, data });
+    } catch (error) {
+      console.error('[USER_ACTIVITY] Payment history read failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'Unable to load payment history', data: [] });
+    }
+  });
+
   app.get('/api/user/recent-searches', async (req, res) => {
     try {
       const actor = await getActor(req, res);
