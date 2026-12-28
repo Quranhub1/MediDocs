@@ -171,10 +171,6 @@ async function selectBuckets(env, bytes, requestedBucketId) {
   const result=requestedBucketId ? await stmt.bind(requestedBucketId,bytes).all() : await stmt.bind(bytes).all();
   return result.results || [];
 }
-async function reserveBucket(env,bucket,bytes) {
-  return env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=reserved_bytes+?,updated_at=? WHERE id=? AND enabled=1 AND used_bytes+reserved_bytes+?<=capacity_bytes RETURNING id")
-    .bind(bytes,new Date().toISOString(),bucket.id,bytes).first();
-}
 async function finishBucket(env,bucket,reservedBytes,usageDelta) {
   const now=new Date().toISOString();
   await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=?")
@@ -304,6 +300,25 @@ async function publicAsset(request,env,url) {
   return response;
 }
 
+async function beginPendingUpload(env,existing,bucket,key,bytes,request,visibility,objectId,oldSize) {
+  const now=new Date().toISOString();
+  const contentType=request.headers.get("content-type")||"application/octet-stream";
+  const reservedBytes=Math.max(0,bytes.byteLength-oldSize);
+  const pendingStatement=existing
+    ? env.MEDIDOCS_STORAGE_DB.prepare(
+        "UPDATE medidocs_storage_objects SET state='pending',pending_previous_updated_at=updated_at,pending_size_bytes=?,pending_content_type=?,pending_visibility=?,pending_reserved_bytes=?,updated_at=? WHERE id=? AND object_key=? AND state='ready' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=? AND enabled=1 AND used_bytes+reserved_bytes+?<=capacity_bytes)"
+      ).bind(bytes.byteLength,contentType,visibility,reservedBytes,now,existing.id,key,bucket.id,reservedBytes)
+    : env.MEDIDOCS_STORAGE_DB.prepare(
+        "INSERT INTO medidocs_storage_objects(id,provider,account_id,bucket_id,object_key,size_bytes,content_type,visibility,state,created_at,updated_at,pending_size_bytes,pending_content_type,pending_visibility,pending_reserved_bytes,pending_previous_updated_at) SELECT ?,?,?,?,?,0,?,'private','pending',?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=? AND enabled=1 AND used_bytes+reserved_bytes+?<=capacity_bytes)"
+      ).bind(objectId,bucket.provider,bucket.account_id,bucket.id,key,contentType,now,now,bytes.byteLength,contentType,visibility,reservedBytes,bucket.id,reservedBytes);
+  const results=await env.MEDIDOCS_STORAGE_DB.batch([
+    pendingStatement,
+    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=reserved_bytes+?,updated_at=? WHERE id=? AND changes()=1")
+      .bind(reservedBytes,now,bucket.id)
+  ]);
+  return Number(results?.[0]?.meta?.changes||0)===1 && Number(results?.[1]?.meta?.changes||0)===1;
+}
+
 async function dynamicObject(request,env,url) {
   const key=validKey(url.searchParams.get("key"));
   if(!key) return json({success:false,error:"A valid documents/ object key is required."},400);
@@ -327,30 +342,20 @@ async function dynamicObject(request,env,url) {
     const objectId=existing?.id||makeId();
     let locked=false;
     for(const bucket of buckets) {
-      if(existing) {
-        const lock=await env.MEDIDOCS_STORAGE_DB.prepare(
-          "UPDATE medidocs_storage_objects SET state='pending',pending_previous_updated_at=updated_at,pending_size_bytes=?,pending_content_type=?,pending_visibility=?,pending_reserved_bytes=?,updated_at=? WHERE object_key=? AND state='ready'"
-        ).bind(bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",url.searchParams.get("visibility")==="public"?"public":"private",reserveBytes,new Date().toISOString(),key).run();
-        if(!(lock.meta?.changes>0)) return json({success:false,error:"This object changed during the upload. Retry the request."},409);
-        locked=true;
-      } else {
-        try {
-          await env.MEDIDOCS_STORAGE_DB.prepare(
-            "INSERT INTO medidocs_storage_objects(id,provider,account_id,bucket_id,object_key,size_bytes,content_type,visibility,state,created_at,updated_at,pending_size_bytes,pending_content_type,pending_visibility,pending_reserved_bytes,pending_previous_updated_at) VALUES(?,?,?,?,?,0,?,'private','pending',?,?,?,?,?,?,NULL)"
-          ).bind(objectId,bucket.provider,bucket.account_id,bucket.id,key,request.headers.get("content-type")||"application/octet-stream",new Date().toISOString(),new Date().toISOString(),bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",url.searchParams.get("visibility")==="public"?"public":"private",reserveBytes).run();
-          locked=true;
-        } catch {
-          return json({success:false,error:"An upload for this object has already started. Retry shortly."},409);
-        }
+      let began;
+      try {
+        began=await beginPendingUpload(env,existing,bucket,key,bytes,request,url.searchParams.get("visibility")==="public"?"public":"private",objectId,oldSize);
+      } catch(error) {
+        // The D1 batch is atomic: pending metadata and its reservation either
+        // both committed or neither did. Do not guess after a lost response.
+        return json({success:false,error:"Unable to confirm the upload reservation state. Retry this same object key; do not use a different key.",objectId,reconciliationRequired:true},503);
       }
-
-      if(!await reserveBucket(env,bucket,reserveBytes)) {
-        if(existing) await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE object_key=? AND state='pending'").bind(existing.updated_at,key).run();
-        else await env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE object_key=? AND state='pending'").bind(key).run();
-        locked=false;
+      if(!began) {
+        if(existing) return json({success:false,error:"This object changed or its bucket capacity was reserved concurrently. Retry the request."},409);
         attempts.push(bucket.bucket_name+": capacity was concurrently reserved.");
         continue;
       }
+      locked=true;
 
       let uploaded=false;
       let providerOutcomeAmbiguous=false;
