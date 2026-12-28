@@ -383,3 +383,14 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - All three PRs remain open, draft, unmerged and currently reported mergeable. Merge order remains #85 → #86 → #87.
 - No production Worker deployment, D1 migration, D1 data mutation, provider object operation, bucket change, secret change, Render deployment, DNS change, or CDN configuration change was performed. Migration 0004 remains unapplied.
 - Next: confirm latest CI runs; if green, continue final review of reconciliation rollback and concurrency paths, then keep the stack awaiting explicit merge/deployment approval.
+
+
+### Final validation update — 2026-12-28
+- PR #85 corrected merge-ref general CI run `52348289223` (run #791) — **PASS**: lint, production build and build-output verification.
+- PR #86 latest general CI run `52333456208` (run #785) — **PASS**.
+- PR #87 latest code merge-ref storage workflow `52348430037` (run #148) — **PASS**: Worker syntax, all 16 Worker tests (including atomic reservation and ambiguous D1 response cases), and production build.
+- PR #87 latest code merge-ref general CI `52348430038` (run #792) — **PASS**: lint, production build and build-output verification.
+- PR #87 push-triggered storage workflow `52348422773` (run #147) — **PASS**.
+- The latest PR #87 branch head is `9769307e5be4bcfd10b3f99ce76bd34a9f081dcb`; this is a progress-log-only commit after the validated code head `cf0f740da429caaa167a826b788734b899823d08`. The source code is unchanged by that documentation commit.
+- PR #85, #86 and #87 are all open, draft, unmerged and currently reported mergeable. Correct merge order remains #85 → #86 → #87.
+- No production resources or data were changed. Keep the stack unmerged and do not deploy/apply migrations until explicit approval.
