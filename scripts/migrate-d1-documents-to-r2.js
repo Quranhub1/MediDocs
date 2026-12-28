@@ -183,7 +183,10 @@ async function main() {
     for (const document of documents) {
       processed += 1;
       counters.scanned += 1;
-      if (!/^RESOURCES_STUDYPEDIA\/[^/]+\/semesters\/[^/]+\/courseunits\/[^/]+\/documents\/[^/]+$/.test(String(document.path || ''))) {\n        counters.blockedOrUnsupported += 1;\n        continue;\n      }\n      const data = document.data && typeof document.data === 'object' ? document.data : {};
+      if (!/^RESOURCES_STUDYPEDIA\/[^/]+\/semesters\/[^/]+\/courseunits\/[^/]+\/documents\/[^/]+$/.test(String(document.path || ''))) {
+        counters.blockedOrUnsupported += 1;
+        continue;
+      }\n      const data = document.data && typeof document.data === 'object' ? document.data : {};
       if (data.storageKey && data.storageProvider === 'r2') {
         counters.alreadyStored += 1;
         continue;
