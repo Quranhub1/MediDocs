@@ -914,3 +914,10 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Opened draft PR #90 against `main`: https://github.com/Quranhub1/MediDocs/pull/90. Latest branch commit at this note is `34d4944aa50b6c2d75c525494af2fc6aaa473969`.
 - GitHub Actions CI run #910 was observed running against the preceding commit `7f7beb071ab3236f712bf4f83aee3865c9571e0b`; the latest cleanup commit still needs CI validation.
 - PR #90 is intentionally not merged or deployed. Production remains on the existing deployment until D1 authorization returns successful live responses.
+
+### 2026-12-28 — D1 gateway credential connection audit
+- Confirmed Render production has `MEDIDOCS_D1_API_URL` and `MEDIDOCS_D1_API_SECRET` configured (names only; secret values remain hidden).
+- Confirmed the deployed `medidocs-d1-gateway` Worker has a secret binding named `MEDIDOCS_D1_SECRET` and the production D1 binding `MEDIDOCS_DB`.
+- Confirmed the app sends `Authorization: Bearer <MEDIDOCS_D1_API_SECRET>`; the Worker validates the Bearer token against `MEDIDOCS_D1_SECRET`. The header protocol and variable names are compatible; the observed 401 means the stored secret values do not match, or the prior logs predate the latest variable update.
+- A synchronized secret rotation was not performed: secret values are not readable through either provider, and the attempted cross-provider write was blocked by the credential safety boundary. No secret value was exposed.
+- Next: set the same value in Render `MEDIDOCS_D1_API_SECRET` and Cloudflare Worker secret `MEDIDOCS_D1_SECRET`, then redeploy both services and run a signed production D1 read. Do not deploy the D1-only catalogue PR until this check returns 200.
