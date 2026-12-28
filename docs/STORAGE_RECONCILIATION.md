@@ -107,3 +107,21 @@ Authenticated object deletion is available through `DELETE /v2/object?key=<objec
 - Migration `0006_storage_delete_reconciliation.sql` adds `pending_operation`; apply it after migrations 0003–0005 and before deploying code that handles delete operations.
 
 Backblaze B2 version-history cleanup is not implemented. Its inventory scanner counts all stored object versions and leaves the bucket stale if version count/bytes do not match the single-version D1 registry. Do not manually reduce the B2 usage counter or delete versions until a version-aware lifecycle and recovery workflow exists.
+
+
+## Backblaze B2 version ledger (migration 0007)
+
+Backblaze B2 is versioned. The logical row in `medidocs_storage_objects` represents the current MediDocs object, not the complete set of physical provider versions. Migration `0007_storage_object_versions.sql` introduces `medidocs_storage_object_versions` so each retained provider version can be represented by its exact provider version ID, key, size, latest-version flag, delete-marker flag, and lifecycle state.
+
+Accounting rules for the version ledger:
+
+- Every retained non-delete-marker version contributes its full `size_bytes` to bucket usage, including noncurrent versions.
+- Delete markers are tracked as zero-byte metadata and do not contribute to stored object bytes.
+- A version is identified by the tuple `(bucket_id, object_key, provider_version_id)`; a key alone is never a safe deletion target.
+- A version enters `pending_delete` before a version-specific provider deletion. Its bytes remain charged until the provider confirms that exact version ID is permanently absent and D1 finalization succeeds.
+- Ambiguous provider outcomes retain the pending row and its bytes for reconciliation.
+- A logical current-object row may reference the latest non-delete-marker version. Historical versions remain in the version ledger independently.
+
+Migration 0007 creates the schema only; it does not import provider versions, change existing usage counters, enable B2 overwrites, or enable B2 deletion. Existing B2 buckets remain fail-closed until a complete version inventory is reconciled by exact key/version ID, version count, delete-marker metadata, and byte totals. Aggregate count/byte equality alone is insufficient because different version sets can have identical totals.
+
+The next implementation stage must add paginated per-version inventory staging and exact-set comparison, safe version-specific deletion and reconciliation, and atomic B2 upload finalization that records the returned provider version ID. Until those operations and their regression tests are complete, B2 overwrites and deletes must continue returning HTTP 409. Do not apply migration 0007 to production without separate approval.
