@@ -428,9 +428,9 @@ async function handle(request, env) {
       const lastDateExpr = "COALESCE(date(json_extract(data_json, '$.lastStudyDate')), " +
         "date(CAST(json_extract(data_json, '$.lastStudyDate.seconds') AS INTEGER), 'unixepoch'), " +
         "date(CAST(json_extract(data_json, '$.lastStudyDate._seconds') AS INTEGER), 'unixepoch'))";
-      const streakExpr = "CASE WHEN " + lastDateExpr + " = date(?1) " +
+      const streakExpr = "CASE WHEN " + lastDateExpr + " = date(?9) " +
         "THEN MAX(COALESCE(json_extract(data_json, '$.currentStreak'), 0), 1) " +
-        "WHEN " + lastDateExpr + " = date(?1, '-1 day') " +
+        "WHEN " + lastDateExpr + " = date(?9, '-1 day') " +
         "THEN COALESCE(json_extract(data_json, '$.currentStreak'), 0) + 1 ELSE 1 END";
       const initial = {
         currentStreak: 1,
@@ -453,9 +453,9 @@ async function handle(request, env) {
         "'$.totalStudyTime', COALESCE(json_extract(data_json, '$.totalStudyTime'), 0) + ?7, " +
         "'$.currentStreak', " + streakExpr + ", " +
         "'$.longestStreak', MAX(COALESCE(json_extract(data_json, '$.longestStreak'), 0), " + streakExpr + "), " +
-        "'$.lastStudyDate', ?1, '$.lastStudyAt', ?1, '$.studyStatus', ?8, '$.updatedAt', ?1), " +
+        "'$.lastStudyDate', ?9, '$.lastStudyAt', ?9, '$.studyStatus', ?8, '$.updatedAt', ?9), " +
         "updated_at_ms = ?4"
-      ).bind(path, userId, JSON.stringify(initial), now, dailyPath, seconds, wholeMinutes, status);
+      ).bind(path, userId, JSON.stringify(initial), now, dailyPath, seconds, wholeMinutes, status, nowIso);
       await statement.run();
       return json({ success: true });
     }
