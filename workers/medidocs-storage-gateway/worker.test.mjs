@@ -291,6 +291,7 @@ test("new upload does not call the provider when the atomic D1 reservation loses
   assert.equal(providerCalls,0);
   assert.match(selectionSql,/inventory_status='verified'/);
   assert.match(batchStatements[0].sql,/inventory_status='verified'/);
+  assert.match(batchStatements[0].sql,/inventory_status='verified'/);
   assert.match(batchStatements[0].sql,/WHERE EXISTS/);
   assert.match(batchStatements[1].sql,/changes\(\)=1/);
 });
