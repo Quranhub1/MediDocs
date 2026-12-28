@@ -92,3 +92,17 @@ Starting a scan sets inventory status to `pending`, which blocks new allocation 
 This scanner verifies provider inventory against the current D1 registry; it does not import unregistered legacy objects. A mismatch therefore requires operator investigation and a controlled metadata import or provider cleanup before a new scan. Do not mark a bucket verified by manually editing its counters.
 
 External provider writes/deletes and console-side object changes can make an inventory snapshot stale. Keep such mutations disabled during normal operation and repeat reconciliation before resuming allocation.
+
+
+## Object deletion
+
+Authenticated object deletion is available through `DELETE /v2/object?key=<object-key>` using the storage Bearer secret. The gateway first changes the D1 object to `state='pending'` with `pending_operation='delete'`, then calls the provider. It does not release bucket usage before provider deletion is confirmed.
+
+- A confirmed R2 delete or successful B2 DELETE removes the D1 object row, decrements bucket `used_bytes`, and writes the deletion audit event in one D1 batch.
+- A definite B2 4xx rejection restores the D1 row to `ready`; a missing B2 object (404) is treated as already deleted.
+- A provider transport error or 5xx leaves the object pending and preserves the previous usage counter. Do not retry under a different key.
+- For an ambiguous deletion, inspect `GET /v1/admin/reconciliation`. Provider HEAD determines the safe action: use `finalize` only when the object is absent; use `rollback` only when the object is still present. The endpoint refuses an action that contradicts provider state.
+- If D1 finalization fails after provider deletion, keep the pending row and reconcile it. The capacity counter is reduced only when the pending row is atomically removed.
+- Migration `0006_storage_delete_reconciliation.sql` adds `pending_operation`; apply it after migrations 0003–0005 and before deploying code that handles delete operations.
+
+Deletion does not erase older Backblaze object versions. B2 version-history cleanup is a separate retention operation and must not be conflated with deleting the current object version.
