@@ -848,3 +848,31 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The live Render service still deploys `main`, and the existing PR #88 is a draft targeting `migration/cloudflare-d1`; its latest head `69b0cdbab03e67b5e3bc7d74b5862f353df06911` has no reported GitHub Actions runs or commit statuses. No Render preview environment is enabled. Render environment-variable names include the existing D1 and storage gateway settings, but secret values are not readable through the connected audit tools and were not requested from the user.
 - End-to-end staging cannot be truthfully completed from current state: there are no R2 document objects to fetch, the staging D1 has no migrated document catalogue, and there is no staging web service configured to use the staging Worker and staging database. No production service, database, Worker, secret, object, or DNS record was changed. Do not claim website-to-D1 document opening or CDN cache HIT verification until those prerequisites are completed.
 - Safe next implementation sequence: finish the Firestore export; prepare an isolated staging document database/schema and copy/reconcile catalogue metadata; build a private signed CDN delivery path that preserves D1 document authorization and free-view enforcement; migrate eligible file binaries into R2 through the existing authenticated storage gateway; complete provider inventory verification; then deploy a staging app using the existing Render/Firebase configuration without exposing credentials and run browser-level catalogue, document-open, and CDN MISS/HIT tests. Keep production unchanged until all checks pass.
+
+
+## 2026-12-28 — Production-target correction and live-state verification
+
+### Target confirmed
+- The requested target is the existing **production** MediDocs deployment, not a staging rollout.
+- Production application: `https://medidocs.onrender.com`, Render service `srv-d6stefia214c73c8co3g`, deploy branch `main`.
+- Render confirms automatic deploys from `main`; pull-request previews are disabled. Latest live deployment remains commit `1460028dcfdad04ab64726f3f6951567bc1b2dd8`.
+- No staging service or staging database is being proposed as the target for this work.
+
+### Production state rechecked (read-only)
+- Render production environment contains D1 gateway variable names, but the live `main` application source still initializes and reads Firestore. Presence of environment-variable names is not proof of D1 integration.
+- PR #88 (`migration/d1-resource-read-api`) remains draft/open, based on `migration/cloudflare-d1`, not `main`; head `69b0cdbab03e67b5e3bc7d74b5862f353df06911`. No workflow runs or commit statuses were returned for that head at this check.
+- Production D1 `medidocs-production` currently contains 8,153 rows in `firestore_documents`. Collection counts include 6,395 `documents`, 1,243 `courseunits`, 222 `semesters`, and 40 `users`.
+- The production Firestore export checkpoint still reports `rowsCopied=8152` and `completed=false`; its saved cursor still contains queued document subcollections. The D1 catalogue is therefore not a complete replacement for live Firestore.
+- Production storage Worker `medidocs-storage-gateway` is bound to the existing `medidocs-files` R2 bucket and production D1. Its configured bindings were inspected without reading secret values. Previous live bucket audit found no document binaries in the production R2 bucket.
+- The production app must not be switched to D1 until the Firestore export is completed and reconciled, document binaries have a verified storage path, and protected document access/free-view rules pass end-to-end checks.
+
+### Production-safe next sequence
+1. Resume the existing Firestore-to-production-D1 export from its saved checkpoint after the Firestore quota window resets; never reset the checkpoint.
+2. Reconcile source and destination counts/content, with special focus on nested document subcollections and access-related user/payment records.
+3. Move eligible document binaries into the existing production R2 bucket through the authenticated storage gateway; verify object inventory and metadata before changing read paths.
+4. Complete the D1 application cutover and protected CDN delivery design on the production target, preserving Firebase Authentication, subscription authorization, and free-view enforcement.
+5. Run production smoke tests and verify CDN cache behavior only after the above prerequisites pass. Keep Firestore intact for rollback until explicit cutover approval.
+
+### Production impact
+- This session performed read-only production inspection only. No production app deploy, D1 write, Firestore write, R2 upload/delete, Worker deployment, secret change, or DNS change was made.
+- Progress record committed on `migration/cloudflare-d1`; production remains on `main` and unchanged.
