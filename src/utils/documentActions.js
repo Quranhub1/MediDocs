@@ -131,7 +131,8 @@ export const getDocumentFullPath = (doc) => {
 export const getDocumentContentUrl = (doc, options = {}) => {
   const url = getDocumentUrl(doc);
   const documentPath = getDocumentFullPath(doc);
-  if (!url || !isCloudDocumentUrl(url) || !documentPath) return null;
+  const requiresProxy = doc?.requiresAuthenticatedContent === true || isCloudDocumentUrl(url);
+  if (!requiresProxy || !documentPath) return null;
 
   const params = new URLSearchParams();
   params.set('documentPath', documentPath);
@@ -144,33 +145,35 @@ export const getDocumentContentUrl = (doc, options = {}) => {
 // Never navigate the browser to the source URL or create another window.
 export const readOnline = (doc) => {
   const url = getDocumentUrl(doc);
+  const requiresProxy = doc?.requiresAuthenticatedContent === true || isCloudDocumentUrl(url);
   console.info('[DocumentActions] readOnline', {
     id: doc?.id || null,
     title: doc?.title || null,
-    url,
-    provider: isCloudDocumentUrl(url) ? getDocumentHostName(url) : 'direct'
+    authenticatedProxy: requiresProxy
   });
-  if (!url) {
+  if (!url && !requiresProxy) {
     window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
       detail: { action: 'read', message: 'No read online link available for this document.' }
     }));
     return;
   }
-  window.dispatchEvent(new CustomEvent('medidocs:read-document', { detail: { ...doc, fileUrl: url } }));
+  window.dispatchEvent(new CustomEvent('medidocs:read-document', {
+    detail: { ...doc, ...(url ? { fileUrl: url } : {}) }
+  }));
 };
 
 // Download through the MediDocs server for public cloud-drive shares.
 // Direct file URLs use fetch with a same-window iframe fallback for CORS-restricted hosts.
 export const downloadDocument = async (doc) => {
   const url = getDocumentUrl(doc);
+  const requiresProxy = doc?.requiresAuthenticatedContent === true || isCloudDocumentUrl(url);
   console.info('[DocumentActions] download', {
     id: doc?.id || null,
     title: doc?.title || null,
-    url,
-    provider: isCloudDocumentUrl(url) ? getDocumentHostName(url) : 'direct'
+    authenticatedProxy: requiresProxy
   });
 
-  if (!url) {
+  if (!url && !requiresProxy) {
     window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
       detail: { action: 'download', message: 'No download link available for this document.' }
     }));
@@ -181,7 +184,7 @@ export const downloadDocument = async (doc) => {
   const fileName = getDocumentFileName(normalizedDoc);
   const cloudDownloadUrl = getDocumentContentUrl(normalizedDoc, { download: true });
 
-  if (isCloudDocumentUrl(url)) {
+  if (requiresProxy) {
     if (!cloudDownloadUrl || !auth?.currentUser || auth.currentUser.isAnonymous) {
       window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
         detail: { action: 'download', message: 'Sign in with a registered MediDocs account to download this document.' }
@@ -191,7 +194,7 @@ export const downloadDocument = async (doc) => {
     // Pre-open a tab during the click gesture. If Icedrive refuses to mint a
     // direct file URL, reuse this tab for its own share page instead of leaving
     // the user with a broken MediDocs 502 response.
-    const icedriveFallbackTab = getDocumentHostName(url) === 'icedrive.net'
+    const icedriveFallbackTab = url && getDocumentHostName(url) === 'icedrive.net'
       ? window.open('about:blank', '_blank')
       : null;
     try {
