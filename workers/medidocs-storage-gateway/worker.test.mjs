@@ -593,7 +593,7 @@ function inventorySetup(providerObjects, ledger={count:1,bytes:7,pending:0}) {
 }
 
 test("provider inventory verifies an R2 bucket only when the complete listing matches D1", async () => {
-  const {env,statements}=inventorySetup([{key:"documents/a.pdf",size:7}]);
+  const {env,statements}=inventorySetup([{objects:[{key:"documents/a.pdf",size:7}],truncated:false}]);
   const response=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({bucketId:"r2-main",action:"start"})}),env);
   const data=await response.json();
   assert.equal(response.status,200);
@@ -607,7 +607,7 @@ test("provider inventory verifies an R2 bucket only when the complete listing ma
 });
 
 test("provider inventory leaves an R2 bucket stale when provider bytes do not match D1", async () => {
-  const {env}=inventorySetup([{key:"documents/a.pdf",size:7},{key:"legacy/extra.bin",size:5}]);
+  const {env}=inventorySetup([{objects:[{key:"documents/a.pdf",size:7},{key:"legacy/extra.bin",size:5}],truncated:false}]);
   const response=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({bucketId:"r2-main",action:"start"})}),env);
   const data=await response.json();
   assert.equal(response.status,200);
@@ -619,7 +619,7 @@ test("provider inventory leaves an R2 bucket stale when provider bytes do not ma
 });
 
 test("provider inventory requires authentication", async () => {
-  const {env}=inventorySetup([{key:"documents/a.pdf",size:7}]);
+  const {env}=inventorySetup([{objects:[{key:"documents/a.pdf",size:7}],truncated:false}]);
   const response=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({bucketId:"r2-main",action:"start"})}),env);
   assert.equal(response.status,401);
 });
@@ -675,7 +675,7 @@ test("Backblaze inventory paginates all stored object versions before verificati
   try {
     const start=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({bucketId:"b2-primary-bucket",action:"start"})}),env);
     const startData=await start.json();
-    assert.equal(startData.complete,false);
+    assert.equal(startData.complete,false,JSON.stringify(startData));
     const finish=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({bucketId:"b2-primary-bucket",action:"continue",scanId:startData.scanId})}),env);
     const finishData=await finish.json();
     assert.equal(finishData.complete,true);
