@@ -460,3 +460,14 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Next: implement provider inventory enumeration for R2 and B2 with pagination, then an authenticated reconciliation workflow that records a complete snapshot atomically. Do not trust a manual zero counter as proof of emptiness.
 - Review deletion behavior and add a safe delete lifecycle that updates provider state, object registry, bucket usage, and audit events consistently.
 - Production remains unchanged; do not apply migrations or deploy without explicit approval.
+
+
+## 2026-12-28 — Inventory guard CI correction
+
+- Inspected storage feature run 187 (52350472940): Worker syntax checks passed, but the test suite exposed that the atomic D1 reservation SQL for a new object did not include the verified-inventory predicate. The bucket-selection query was guarded, but the final transactional recheck was not.
+- Corrected both new-object and overwrite pending-row SQL statements to require inventory_status='verified' inside the same D1 reservation batch.
+- Strengthened the capacity-race regression test to assert the inventory predicate on the atomic insert statement.
+- Commits: fce2a8fa5d49ebf4bfd382f0eb9853797f1391de (both pending-row SQL guards); 43a8632924a83c28a65dc505d48142cb8b7cd90e (test assertion).
+- General CI run 810 (52350472968) passed lint, production build and output verification. Storage run 187 failed only at test 9 due to the missing insert predicate; remaining 16 tests passed. The two SQL reservation paths are now guarded, but a successful rerun has not yet been observed.
+- No production migration or deployment was performed. No provider objects or secrets were changed.
+- Next: obtain a fresh passing storage test run, then design deletion as an explicit pending operation with provider-outcome reconciliation. Do not mark an object deleted or release capacity until provider deletion is confirmed.
