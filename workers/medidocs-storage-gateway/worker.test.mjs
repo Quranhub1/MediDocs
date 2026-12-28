@@ -180,8 +180,8 @@ test("pre-provider overwrite failure restores the prior version and releases its
   assert.equal(restoredVersion,priorVersion);
   assert.equal(rollbackStatements.length,3);
   assert.match(rollbackStatements[0].sql,/state='pending'/);
-  assert.match(rollbackStatements[1].sql,/changes\\(\\)=1/);
-  assert.match(rollbackStatements[2].sql,/changes\\(\\)=1/);
+  assert.match(rollbackStatements[1].sql,/changes\(\)=1/);
+  assert.match(rollbackStatements[2].sql,/changes\(\)=1/);
 });
 
 test("ambiguous R2 upload failure keeps object pending and retains capacity reservation", async () => {
@@ -391,7 +391,7 @@ test("admin reconciliation reports a concurrent state change instead of false su
   assert.equal(response.status,409);
   assert.match((await response.json()).error,/changed during reconciliation/);
   assert.match(statements[0].sql,/EXISTS/);
-  assert.match(statements[1].sql,/changes\\(\\)=1/);
+  assert.match(statements[1].sql,/changes\(\)=1/);
 });
 
 test("admin reconciliation refuses same-size overwrite finalization without explicit confirmation", async () => {
