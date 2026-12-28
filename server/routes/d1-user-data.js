@@ -122,7 +122,7 @@ module.exports = function registerD1UserDataRoutes(app, { adminAuth, d1Client })
       const result = await d1Client.listDocuments(collection, 'users/' + actor.uid, 100, 0);
       const data = (result.documents || []).map((item) => ({ id: item.id, ...(item.data || {}) }))
         .sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0))
-        .slice(0, collection === 'bookmarks' ? 100 : 10);
+        .slice(0, collection === 'recentSearches' ? 10 : 100);
       return res.json({ success: true, source: 'cloudflare-d1', data });
     } catch (error) {
       console.error('[D1_USER_DATA] Read failed:', error?.message || error);
