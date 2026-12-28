@@ -61,9 +61,17 @@ const convertTimestamp = (timestamp) => {
   if (timestamp && typeof timestamp.toDate === 'function') {
     return timestamp.toDate();
   }
-  if (typeof timestamp === 'string') {
-    const date = new Date(timestamp);
+  if (typeof timestamp === 'string' || typeof timestamp === 'number') {
+    const numeric = typeof timestamp === 'number' ? (timestamp < 1e12 ? timestamp * 1000 : timestamp) : timestamp;
+    const date = new Date(numeric);
     return isNaN(date.getTime()) ? null : date;
+  }
+  if (timestamp && typeof timestamp === 'object') {
+    const seconds = Number(timestamp.seconds ?? timestamp._seconds);
+    if (Number.isFinite(seconds)) {
+      const date = new Date(seconds * 1000);
+      return isNaN(date.getTime()) ? null : date;
+    }
   }
   return null;
 };
