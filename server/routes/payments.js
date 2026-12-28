@@ -44,6 +44,10 @@ module.exports = function registerPaymentRoutes(app, d1Client, options) {
       }
       if (!plan) return res.status(400).json({ success: false, error: 'Select a valid subscription plan.' });
 
+      const existingPayment = await d1Client.getDocument('payments/' + reference);
+      if (existingPayment?.document) {
+        return res.status(409).json({ success: false, error: 'This transaction ID has already been submitted. Check the ID or contact support if you believe this is an error.' });
+      }
       const now = new Date().toISOString();
       const payment = {
         userId: actor.uid,
@@ -136,8 +140,12 @@ module.exports = function registerPaymentRoutes(app, d1Client, options) {
       };
       await d1Client.approvePayment({ paymentId, userId, activationId, paymentPatch, userPatch });
       if (writeAdminAuditLog) {
-        await writeAdminAuditLog(actor, 'payment.approved', 'payment', paymentId, req, { userId, plan: planKey });
-        await writeAdminAuditLog(actor, 'subscription.activated', 'user', userId, req, { plan: planKey });
+        try {
+          await writeAdminAuditLog(actor, 'payment.approved', 'payment', paymentId, req, { userId, plan: planKey });
+          await writeAdminAuditLog(actor, 'subscription.activated', 'user', userId, req, { plan: planKey });
+        } catch (auditError) {
+          console.error('[PAYMENTS] Approval succeeded but audit logging failed:', auditError?.message || auditError);
+        }
       }
       return res.json({ success: true });
     } catch (error) {
@@ -173,7 +181,11 @@ module.exports = function registerPaymentRoutes(app, d1Client, options) {
         }
       });
       if (writeAdminAuditLog) {
-        await writeAdminAuditLog(actor, 'payment.declined', 'payment', paymentId, req);
+        try {
+          await writeAdminAuditLog(actor, 'payment.declined', 'payment', paymentId, req);
+        } catch (auditError) {
+          console.error('[PAYMENTS] Decline succeeded but audit logging failed:', auditError?.message || auditError);
+        }
       }
       return res.json({ success: true });
     } catch (error) {
