@@ -1,5 +1,3 @@
-'use strict';
-
 const API_URL = String(process.env.MEDIDOCS_D1_API_URL || '').replace(/\/$/, '');
 const API_SECRET = process.env.MEDIDOCS_D1_API_SECRET || '';
 
