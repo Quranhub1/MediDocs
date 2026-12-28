@@ -752,7 +752,7 @@ async function inventoryBucket(request,env) {
     ).bind(makeId(),matched?"bucket.inventory.verified":"bucket.inventory.mismatch",row.account_id,bucketId,0,JSON.stringify(details),now)
   ]);
   if(Number(results?.[0]?.meta?.changes||0)!==1) return json({success:false,error:"Inventory scan was superseded before finalization. Refresh bucket state."},409);
-  return json({success:true,complete:true,verified:matched,scanId:row.inventory_scan_id,provider:{objectCount:totalCount,bytes:totalBytes},ledger,reason});
+  return json({success:true,complete:true,verified:matched,scanId:row.inventory_scan_id,provider:{objectCount:totalCount,bytes:totalBytes},ledger:row.provider==="backblaze-b2"?ledger:{objectCount:Number(ledger?.object_count||0),bytes:Number(ledger?.bytes||0),pendingCount:Number(ledger?.pending_count||0)},reason});
 }
 
 async function reconcilePending(request,env) {
