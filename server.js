@@ -2651,38 +2651,30 @@ const expiringSubscriptionsCache = { data: null, cachedAt: 0 };
 
 app.get('/api/subscriptions/expiring', generalLimiter, async (req, res) => {
   try {
-    if (!(await authenticateAdminRequest(req, res))) return;
-    if (!adminDb) return res.status(503).json({ success: false, error: 'Admin SDK not initialized' });
-
-    // Avoid a full users-collection scan on every admin dashboard visit.
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
     if (expiringSubscriptionsCache.data && Date.now() - expiringSubscriptionsCache.cachedAt < ADMIN_REPORT_CACHE_MS) {
       return res.json({ success: true, data: expiringSubscriptionsCache.data, cached: true });
     }
-
     const now = new Date();
-    const fiveDaysFromNow = new Date(now);
-    fiveDaysFromNow.setDate(fiveDaysFromNow.getDate() + 5);
-    // Use indexed equality + range filters instead of reading every user account.
-    // Firestore may request a composite index for subscriptionApproved + subscriptionExpiry.
-    const snapshot = await adminDb.collection('users')
-      .where('subscriptionApproved', '==', true)
-      .where('subscriptionExpiry', '>', now)
-      .where('subscriptionExpiry', '<=', fiveDaysFromNow)
-      .orderBy('subscriptionExpiry', 'asc')
-      .limit(200)
-      .get();
-    const expiringUsers = snapshot.docs
-      .map(userDoc => ({ id: userDoc.id, ...userDoc.data() }))
-      .filter(user => !(user.role === 'admin' && user.accessLevel === 'permanent'));
+    const horizon = new Date(now.getTime() + 5 * 24 * 60 * 60 * 1000);
+    const result = await d1Client.queryDocuments('users', '', [
+      { field: 'subscriptionApproved', op: '==', value: true },
+      { field: 'subscriptionExpiry', op: '>', value: now.toISOString() },
+      { field: 'subscriptionExpiry', op: '<=', value: horizon.toISOString() }
+    ], 200);
+    const expiringUsers = (result.documents || [])
+      .map((item) => ({ id: item.id, ...(item.data || {}) }))
+      .filter((user) => !(user.role === 'admin' && user.accessLevel === 'permanent'));
     expiringSubscriptionsCache.data = expiringUsers;
     expiringSubscriptionsCache.cachedAt = Date.now();
     return res.json({ success: true, data: expiringUsers });
   } catch (error) {
-    console.error('Error fetching expiring subscriptions:', error);
+    console.error('D1 expiring subscription query failed:', error);
     if (expiringSubscriptionsCache.data) {
       return res.json({ success: true, data: expiringSubscriptionsCache.data, cached: true, stale: true });
     }
-    return res.status(500).json({ success: false, error: 'Unable to fetch expiring subscriptions' });
+    return res.status(503).json({ success: false, error: 'Unable to fetch expiring subscriptions' });
   }
 });
 
