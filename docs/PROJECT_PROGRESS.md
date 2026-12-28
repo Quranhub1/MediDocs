@@ -343,3 +343,16 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Migration 0004 remains unapplied in production.
 - Next: obtain fresh general CI for corrected PR #85/#86 merge refs; verify the new PR #87 registration test on its latest merge ref; inspect the full D1 reconciliation concurrency and rollback tests; only then consider a review-ready stack.
 - Keep all PRs in draft. Do not merge, deploy, or apply production migrations without explicit approval.
+
+
+### Final checkpoint — 2026-12-28
+- Fixed the remaining PR #87 merge conflict with the updated PR #86 base by aligning the filename sanitizer in `server.js` with the parent branch implementation. PR #87 is now reported mergeable.
+- PR #87 latest implementation head: `03dbcd904176a64c51cc6f80a83b14aa365e1ce6`.
+- Latest PR #87 validation on that head:
+  - Storage feature run `52333777714` — **PASS**: Worker syntax, complete Worker test suite (including the new atomic registration test), and production build.
+  - General CI run `52333777769` — **PASS**: ESLint with zero warnings, production build, and build-output verification.
+  - Push-triggered storage run `52333770419` — **PASS**: Worker syntax, complete Worker test suite, and production build.
+- The latest combined PR #87 checks include the corrected parent-branch source. The earlier standalone PR #85/#86 CI failures were on stale merge refs; fresh standalone general CI runs for their newest merge refs have not been confirmed separately.
+- PR #85, #86, and #87 remain open, draft, unmerged; each is currently reported mergeable. Correct merge order remains #85 → #86 → #87.
+- No production Worker deployment, D1 migration, D1 data mutation, bucket mutation, secret change, Render deployment, DNS change, or provider object operation was performed. Migration 0004 remains unapplied.
+- Next: if continuing, perform a final code/security review of the complete PR stack, then request explicit approval before merging or deploying. For deployment, apply migrations 0003 then 0004 in a controlled window, deploy Worker, verify private reads and public CDN MISS/HIT, then update Render only after Worker readiness is confirmed.
