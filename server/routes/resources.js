@@ -1,6 +1,7 @@
 const RESOURCE_CACHE_MS = 5 * 60 * 1000;
 const RESOURCE_PAGE_SIZE = 1000;
 const RESOURCE_SCAN_LIMIT = 20000;
+const { sanitizeResourceDocument } = require('../resource-sanitizer');
 
 const asData = (item) => ({ id: item.id, ...(item.data || {}), fullPath: item.path });
 
@@ -60,11 +61,10 @@ module.exports = function registerResourceRoutes(app, d1Client) {
       const course = courseByPath.get('RESOURCES_STUDYPEDIA/' + courseId);
       const semester = semesterByPath.get('RESOURCES_STUDYPEDIA/' + courseId + '/semesters/' + semesterId);
       const unit = unitId ? unitByPath.get('RESOURCES_STUDYPEDIA/' + courseId + '/semesters/' + semesterId + '/courseunits/' + unitId) : null;
-      const data = item.data || {};
+      const safeDocument = sanitizeResourceDocument(item);
+      const data = safeDocument;
       return {
-        id: item.id,
-        ...data,
-        fullPath: item.path,
+        ...safeDocument,
         status: data.status || 'free',
         courseId,
         semesterId,
@@ -147,7 +147,9 @@ module.exports = function registerResourceRoutes(app, d1Client) {
       const limit = Math.max(1, Math.min(1000, Number(req.query.limit) || 1000));
       const offset = Math.max(0, Math.min(10000000, Number(req.query.offset) || 0));
       const result = await d1Client.listDocuments(collectionName, parentPath, limit, offset);
-      const data = (result.documents || []).map(asData);
+      const data = collectionName === 'documents'
+        ? (result.documents || []).map(sanitizeResourceDocument)
+        : (result.documents || []).map(asData);
       return res.json({ success: true, data, count: data.length, capped: data.length === limit });
     } catch (error) {
       console.error('[RESOURCES] D1 collection read failed:', error?.message || error);
