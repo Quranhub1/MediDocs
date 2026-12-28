@@ -60,7 +60,7 @@ async function signAndFetch(request, env, key, bytes) {
     "authorization":"AWS4-HMAC-SHA256 Credential="+env.B2_KEY_ID+"/"+scope+", SignedHeaders="+signed+", Signature="+sig});
   if(method==="PUT") headers.set("content-type",request.headers.get("content-type")||"application/octet-stream");
   const range=request.headers.get("range"); if(range&&method==="GET") headers.set("range",range);
-  return fetch(target,{method,headers,...(method==="PUT"?{body:bytes}:{})});
+  try { return await fetch(target,{method,headers,...(method==="PUT"?{body:bytes}:{})}); } catch(error) { const ambiguous=new Error(error?.message||"Backblaze network request failed."); ambiguous.providerOutcomeAmbiguous=true; throw ambiguous; }
 }
 
 async function uploadToB2(request, env, key, bytes) {
@@ -76,7 +76,7 @@ async function uploadToR2(request, env, key, bytes) {
   if (!object) throw new Error("Cloudflare R2 did not confirm the upload.");
   return {provider:"r2",key,size:object.size,etag:object.httpEtag||object.etag||""};
 }
-async function getFromR2(request, env, key) {
+async function getFromR2(request, env, key, cacheControl="private, no-store") {
   let object;
   try {
     object = await env.MEDIDOCS_R2.get(key, request.headers.get("range") ? {range:request.headers} : {});
@@ -88,7 +88,7 @@ async function getFromR2(request, env, key) {
     throw error;
   }
   if (!object || !object.body) return json({success:false,error:"Object not found in Cloudflare R2."},404);
-  const headers = new Headers({"cache-control":"private, no-store","x-storage-provider":"r2","accept-ranges":"bytes"});
+  const headers = new Headers({"cache-control":cacheControl,"x-storage-provider":"r2","accept-ranges":"bytes"});
   object.writeHttpMetadata(headers);
   if (object.httpEtag) headers.set("etag",object.httpEtag);
   if (object.range) {
@@ -128,7 +128,7 @@ async function listRegistry(env) {
     "SELECT id,provider,label,account_email,status,priority,created_at,last_verified_at FROM medidocs_storage_accounts ORDER BY priority,created_at"
   ).all();
   const buckets = await env.MEDIDOCS_STORAGE_DB.prepare(
-    "SELECT id,account_id,bucket_name,endpoint,region,capacity_bytes,used_bytes,reserved_bytes,enabled,priority FROM medidocs_storage_buckets ORDER BY priority,created_at"
+    "SELECT id,account_id,bucket_name,endpoint,region,capacity_bytes,used_bytes,reserved_bytes,inventory_status,inventory_object_count,inventory_bytes,inventory_checked_at,inventory_reason,enabled,priority FROM medidocs_storage_buckets ORDER BY priority,created_at"
   ).all();
   return {accounts:accounts.results||[],buckets:buckets.results||[]};
 }
@@ -165,20 +165,27 @@ async function registerAccount(request,env) {
 }
 async function selectBuckets(env, bytes, requestedBucketId) {
   const query=requestedBucketId
-    ? "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND b.enabled=1 AND a.status='active' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes"
-    : "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.enabled=1 AND a.status='active' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes ORDER BY b.priority,a.priority,b.used_bytes*1.0/MAX(b.capacity_bytes,1),b.created_at";
+    ? "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes"
+    : "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes ORDER BY b.priority,a.priority,b.used_bytes*1.0/MAX(b.capacity_bytes,1),b.created_at";
   const stmt=env.MEDIDOCS_STORAGE_DB.prepare(query);
   const result=requestedBucketId ? await stmt.bind(requestedBucketId,bytes).all() : await stmt.bind(bytes).all();
   return result.results || [];
 }
-async function reserveBucket(env,bucket,bytes) {
-  return env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=reserved_bytes+?,updated_at=? WHERE id=? AND enabled=1 AND used_bytes+reserved_bytes+?<=capacity_bytes RETURNING id")
-    .bind(bytes,new Date().toISOString(),bucket.id,bytes).first();
-}
-async function finishBucket(env,bucket,bytes,success) {
+async function rollbackPendingUpload(env,existing,bucket,key,objectId,reservedBytes,previousUpdatedAt) {
   const now=new Date().toISOString();
-  await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=used_bytes+?,updated_at=? WHERE id=?")
-    .bind(bytes,success?bytes:0,now,bucket.id).run();
+  const transition=existing
+    ? env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE id=? AND object_key=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+        .bind(previousUpdatedAt,objectId,key,bucket.id)
+    : env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE id=? AND object_key=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+        .bind(objectId,key,bucket.id);
+  const results=await env.MEDIDOCS_STORAGE_DB.batch([
+    transition,
+    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),updated_at=? WHERE id=? AND changes()=1")
+      .bind(reservedBytes,now,bucket.id),
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
+      .bind(makeId(),"object.upload.rejected",bucket.account_id,bucket.id,objectId,0,JSON.stringify({key,reason:"provider_rejected_before_acceptance"}),now)
+  ]);
+  return Number(results?.[0]?.meta?.changes||0)===1 && Number(results?.[1]?.meta?.changes||0)===1;
 }
 async function dynamicB2Fetch(method,bucket,key,credentials,body,range,queryString="") {
   const request=new Request("https://gateway.invalid/"+key,{method,headers:{"content-type":"application/octet-stream",...(range?{range}: {})}});
@@ -201,7 +208,7 @@ async function dynamicB2Fetch(method,bucket,key,credentials,body,range,queryStri
   const headers=new Headers({"x-amz-date":amz,"x-amz-content-sha256":payload,"authorization":"AWS4-HMAC-SHA256 Credential="+credentials.keyId+"/"+scope+", SignedHeaders="+signed+", Signature="+sig});
   if(method==="PUT") headers.set("content-type",request.headers.get("content-type")||"application/octet-stream");
   if(range&&method==="GET") headers.set("range",range);
-  return fetch(target,{method,headers,...(method==="PUT"?{body}:{})});
+  try { return await fetch(target,{method,headers,...(method==="PUT"?{body}:{})}); } catch(error) { if(method!=="PUT") throw error; const ambiguous=new Error(error?.message||"Backblaze network request failed."); ambiguous.providerOutcomeAmbiguous=true; throw ambiguous; }
 }
 
 async function verifyAccount(env,accountId) {
@@ -213,7 +220,7 @@ async function verifyAccount(env,accountId) {
       await env.MEDIDOCS_R2.head("__medidocs_storage_health_check__");
     } else {
       const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) :
-        (row.id==="b2-primary-account"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+        (row.id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
       if(!credentials) throw new Error("Storage credentials are unavailable.");
       const response=await dynamicB2Fetch("GET",row,"",credentials,null,null,"list-type=2&max-keys=1");
       if(!response.ok) throw new Error("Bucket verification returned HTTP "+response.status+". Check the key's bucket scope and list permission.");
@@ -227,58 +234,630 @@ async function verifyAccount(env,accountId) {
   }
 }
 
+async function publicAsset(request,env,url) {
+  if(request.method==="OPTIONS") return new Response(null,{status:204,headers:{
+    "access-control-allow-origin":"*",
+    "access-control-allow-methods":"GET, HEAD, OPTIONS",
+    "access-control-allow-headers":"Range, If-None-Match, If-Modified-Since",
+    "access-control-max-age":"86400"
+  }});
+  if(!["GET","HEAD"].includes(request.method)) return json({success:false,error:"Method not allowed."},405);
+  const key=validKey(url.searchParams.get("key"));
+  const version=String(url.searchParams.get("v")||"");
+  if(!key||!version||version.length>64) return json({success:false,error:"A valid object key and version are required."},400);
+
+  // Check authorization state in D1 before every cache lookup. A visibility
+  // downgrade or object replacement therefore blocks old cached URLs too.
+  const row=await env.MEDIDOCS_STORAGE_DB.prepare(
+    "SELECT o.object_key,o.provider,o.bucket_id,o.size_bytes,o.content_type,o.etag,o.updated_at,o.visibility,o.state,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready' AND o.visibility='public' AND o.updated_at=? AND b.enabled=1 AND a.status='active' LIMIT 1"
+  ).bind(key,version).first();
+  if(!row) return json({success:false,error:"Public asset not found."},404);
+
+  const isRange=Boolean(request.headers.get("range"));
+  const cache=globalThis.caches?.default;
+  const cacheUrl=new URL(request.url);
+  cacheUrl.search="";
+  cacheUrl.searchParams.set("key",key);
+  cacheUrl.searchParams.set("v",version);
+  const cacheKey=new Request(cacheUrl.toString(),{method:"GET"});
+  let cacheAvailable=Boolean(cache);
+  if(request.method==="GET"&&!isRange&&cacheAvailable) {
+    try {
+      const cached=await cache.match(cacheKey);
+      if(cached) {
+        const headers=new Headers(cached.headers);
+        headers.set("x-medidocs-cache","HIT");
+        return new Response(cached.body,{status:cached.status,statusText:cached.statusText,headers});
+      }
+    } catch {
+      // Cache failures must not make an otherwise readable public object unavailable.
+      cacheAvailable=false;
+    }
+  }
+
+  let upstream;
+  const cacheControl="public, max-age=60, s-maxage=300";
+  if(row.provider==="cloudflare-r2") {
+    if(request.method==="HEAD") {
+      const object=await env.MEDIDOCS_R2.head(key);
+      if(!object) return json({success:false,error:"Public asset not found."},404);
+      const headers=new Headers({"cache-control":cacheControl,"content-type":row.content_type||"application/octet-stream","content-length":String(object.size),"etag":object.httpEtag||row.etag||"","access-control-allow-origin":"*","x-medidocs-cache":"BYPASS"});
+      return new Response(null,{status:200,headers});
+    }
+    upstream=await getFromR2(request,env,key,cacheControl);
+  } else {
+    const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) :
+      (row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+    if(!credentials) return json({success:false,error:"Storage account credentials are unavailable."},503);
+    const response=await dynamicB2Fetch(request.method,row,key,credentials,null,request.headers.get("range"));
+    if(!response.ok) return json({success:false,error:"Public asset read failed."},response.status===404?404:502);
+    const headers=new Headers({"cache-control":cacheControl,"content-type":response.headers.get("content-type")||row.content_type||"application/octet-stream","access-control-allow-origin":"*","x-medidocs-cache":"BYPASS"});
+    for(const h of ["content-length","content-range","accept-ranges","etag","last-modified"]) {const v=response.headers.get(h);if(v)headers.set(h,v);}
+    upstream=new Response(request.method==="HEAD"?null:response.body,{status:response.status,headers});
+  }
+  if(upstream.status>=400) return upstream;
+  const responseHeaders=new Headers(upstream.headers);
+  responseHeaders.set("cache-control",cacheControl);
+  responseHeaders.set("access-control-allow-origin","*");
+  responseHeaders.set("x-medidocs-cache",request.method==="GET"&&!isRange&&cacheAvailable?"MISS":"BYPASS");
+  const response=new Response(request.method==="HEAD"?null:upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:responseHeaders});
+  if(request.method==="GET"&&!isRange&&cacheAvailable&&response.status===200) {
+    try {
+      await cache.put(cacheKey,response.clone());
+    } catch {
+      response.headers.set("x-medidocs-cache","BYPASS");
+    }
+  }
+  return response;
+}
+
+async function beginPendingUpload(env,existing,bucket,key,bytes,request,visibility,objectId,oldSize) {
+  const now=new Date().toISOString();
+  const contentType=request.headers.get("content-type")||"application/octet-stream";
+  const reservedBytes=Math.max(0,bytes.byteLength-oldSize);
+  const pendingStatement=existing
+    ? env.MEDIDOCS_STORAGE_DB.prepare(
+        "UPDATE medidocs_storage_objects SET state='pending',pending_previous_updated_at=updated_at,pending_size_bytes=?,pending_content_type=?,pending_visibility=?,pending_reserved_bytes=?,updated_at=? WHERE id=? AND object_key=? AND state='ready' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes)"
+      ).bind(bytes.byteLength,contentType,visibility,reservedBytes,now,existing.id,key,bucket.id,reservedBytes)
+    : env.MEDIDOCS_STORAGE_DB.prepare(
+        "INSERT INTO medidocs_storage_objects(id,provider,account_id,bucket_id,object_key,size_bytes,content_type,visibility,state,created_at,updated_at,pending_size_bytes,pending_content_type,pending_visibility,pending_reserved_bytes,pending_previous_updated_at) SELECT ?,?,?,?,?,0,?,'private','pending',?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes)"
+      ).bind(objectId,bucket.provider,bucket.account_id,bucket.id,key,contentType,now,now,bytes.byteLength,contentType,visibility,reservedBytes,bucket.id,reservedBytes);
+  const results=await env.MEDIDOCS_STORAGE_DB.batch([
+    pendingStatement,
+    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=reserved_bytes+?,updated_at=? WHERE id=? AND changes()=1")
+      .bind(reservedBytes,now,bucket.id)
+  ]);
+  return Number(results?.[0]?.meta?.changes||0)===1 && Number(results?.[1]?.meta?.changes||0)===1;
+}
+
+
+async function rollbackPendingDelete(env,row,reason) {
+  const now=new Date().toISOString();
+  const results=await env.MEDIDOCS_STORAGE_DB.batch([
+    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',pending_operation='upload',pending_previous_updated_at=NULL,updated_at=? WHERE id=? AND state='pending' AND pending_operation='delete' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+      .bind(row.pending_previous_updated_at||row.updated_at, row.id,row.bucket_id),
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
+      .bind(makeId(),"object.delete.rejected",row.account_id,row.bucket_id,row.id,0,JSON.stringify({key:row.object_key,reason}),now)
+  ]);
+  return Number(results?.[0]?.meta?.changes||0)===1;
+}
+async function finalizePendingDelete(env,row,reason) {
+  const now=new Date().toISOString();
+  const size=Number(row.size_bytes||0);
+  const results=await env.MEDIDOCS_STORAGE_DB.batch([
+    env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE id=? AND state='pending' AND pending_operation='delete' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+      .bind(row.id,row.bucket_id),
+    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET used_bytes=MAX(0,used_bytes-?),updated_at=? WHERE id=? AND changes()=1")
+      .bind(size,now,row.bucket_id),
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
+      .bind(makeId(),"object.deleted",row.account_id,row.bucket_id,row.id,-size,JSON.stringify({key:row.object_key,sizeBytes:size,reason}),now)
+  ]);
+  return Number(results?.[0]?.meta?.changes||0)===1 && Number(results?.[1]?.meta?.changes||0)===1;
+}
+async function deleteDynamicObject(env,key,providerVersionId=null) {
+  const row=await env.MEDIDOCS_STORAGE_DB.prepare(
+    "SELECT o.*,b.bucket_name,b.endpoint,b.region,b.inventory_scan_id,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready'"
+  ).bind(key).first();
+  if(!row) return json({success:false,error:"Ready object not found in storage ledger."},404);
+  if(row.account_status!=="active") return json({success:false,error:"Storage account is not active; deletion was not started."},409);
+  if(row.inventory_scan_id) return json({success:false,error:"Provider inventory is in progress; deletion is paused until the scan completes."},409);
+  if(row.provider==="backblaze-b2") return providerVersionId?deleteB2Version(env,row,key,providerVersionId):json({success:false,error:"Backblaze buckets are versioned. Supply an exact noncurrent provider versionId; name-only deletion is disabled."},409);
+  const previousVersion=row.updated_at;
+  const locked=await env.MEDIDOCS_STORAGE_DB.prepare(
+    "UPDATE medidocs_storage_objects SET state='pending',pending_operation='delete',pending_previous_updated_at=updated_at,updated_at=? WHERE id=? AND state='ready' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=medidocs_storage_objects.bucket_id AND inventory_scan_id IS NULL)"
+  ).bind(new Date().toISOString(),row.id).run();
+  if(Number(locked?.meta?.changes||0)!==1) return json({success:false,error:"Object changed before deletion could start. Refresh its state."},409);
+  row.pending_previous_updated_at=previousVersion;
+  try {
+    if(row.provider==="cloudflare-r2") {
+      if(!env.MEDIDOCS_R2) throw new Error("Cloudflare R2 binding is unavailable.");
+      await env.MEDIDOCS_R2.delete(key);
+    } else {
+      const credentials=row.credential_ciphertext?await decryptCredentials(env,row.credential_ciphertext,row.credential_iv):
+        (row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+      if(!credentials) {
+        const restored=await rollbackPendingDelete(env,row,"credentials_unavailable");
+        return json({success:false,error:"Storage credentials are unavailable; deletion was not sent.",reconciled:restored},503);
+      }
+      let response;
+      try { response=await dynamicB2Fetch("DELETE",row,key,credentials,null,null); }
+      catch(error) { return json({success:false,error:"The provider delete outcome is ambiguous; object remains pending for reconciliation.",objectId:row.id,reconciliationRequired:true},503); }
+      if(response.status!==404&&!response.ok) {
+        if(response.status>=500) return json({success:false,error:"The provider delete outcome is ambiguous; object remains pending for reconciliation.",objectId:row.id,reconciliationRequired:true},503);
+        const restored=await rollbackPendingDelete(env,row,"provider_rejected_http_"+response.status);
+        return json({success:false,error:"Provider rejected deletion with HTTP "+response.status+".",reconciled:restored},502);
+      }
+    }
+  } catch(error) {
+    return json({success:false,error:"The provider delete outcome is ambiguous; object remains pending for reconciliation.",objectId:row.id,reconciliationRequired:true},503);
+  }
+  const finalized=await finalizePendingDelete(env,row,"provider_delete_confirmed");
+  if(!finalized) return json({success:false,error:"Provider deletion was confirmed, but D1 finalization could not be confirmed. Reconcile this pending object.",objectId:row.id,reconciliationRequired:true},503);
+  return json({success:true,deleted:true,objectId:row.id,key,sizeBytes:Number(row.size_bytes||0)});
+}
+
+
+async function finalizeB2VersionDelete(env,row,reason) {
+  const now=new Date().toISOString();
+  const results=await env.MEDIDOCS_STORAGE_DB.batch([
+    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_object_versions SET state='deleted',updated_at=? WHERE id=? AND state='pending_delete' AND is_latest=0").bind(now,row.id),
+    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET used_bytes=MAX(0,used_bytes-?),updated_at=? WHERE id=? AND changes()=1").bind(Number(row.size_bytes||0),now,row.bucket_id),
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1").bind(makeId(),"object.version.deleted",row.account_id,row.bucket_id,row.object_id||null,-Number(row.size_bytes||0),JSON.stringify({key:row.object_key,providerVersionId:row.provider_version_id,reason}),now)
+  ]);
+  return Number(results?.[0]?.meta?.changes||0)===1&&Number(results?.[1]?.meta?.changes||0)===1&&Number(results?.[2]?.meta?.changes||0)===1;
+}
+async function rollbackB2VersionDelete(env,row,reason) {
+  const now=new Date().toISOString();
+  const results=await env.MEDIDOCS_STORAGE_DB.batch([
+    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_object_versions SET state='ready',updated_at=? WHERE id=? AND state='pending_delete' AND is_latest=0").bind(now,row.id),
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1").bind(makeId(),"object.version.delete_rejected",row.account_id,row.bucket_id,row.object_id||null,0,JSON.stringify({key:row.object_key,providerVersionId:row.provider_version_id,reason}),now)
+  ]);
+  return Number(results?.[0]?.meta?.changes||0)===1;
+}
+async function deleteB2Version(env,logicalRow,key,providerVersionId) {
+  if(!providerVersionId||providerVersionId.length>1024) return json({success:false,error:"A valid exact provider versionId is required."},400);
+  const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT v.*,b.bucket_name,b.endpoint,b.region,b.inventory_scan_id,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_object_versions v JOIN medidocs_storage_buckets b ON b.id=v.bucket_id JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE v.bucket_id=? AND v.object_key=? AND v.provider_version_id=? AND v.state='ready'").bind(logicalRow.bucket_id,key,providerVersionId).first();
+  if(!row) return json({success:false,error:"Ready provider version not found in the version ledger."},404);
+  if(row.account_status!=="active") return json({success:false,error:"Storage account is not active."},409);
+  if(row.inventory_scan_id) return json({success:false,error:"Provider inventory is in progress; version deletion is paused."},409);
+  if(Number(row.is_latest)===1) return json({success:false,error:"The latest B2 version cannot be deleted through historical-version cleanup."},409);
+  let credentials;
+  try {
+    credentials=row.credential_ciphertext?await decryptCredentials(env,row.credential_ciphertext,row.credential_iv):(row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+  } catch {
+    return json({success:false,error:"Backblaze credentials could not be decrypted; deletion was not sent."},503);
+  }
+  if(!credentials) return json({success:false,error:"Backblaze credentials are unavailable; deletion was not sent."},503);
+  const locked=await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_object_versions SET state='pending_delete',updated_at=? WHERE id=? AND state='ready' AND is_latest=0 AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=? AND inventory_scan_id IS NULL)").bind(new Date().toISOString(),row.id,row.bucket_id).run();
+  if(Number(locked?.meta?.changes||0)!==1) return json({success:false,error:"Provider version changed before deletion could start. Refresh its state."},409);
+  let response;
+  try { response=await dynamicB2Fetch("DELETE",row,key,credentials,null,null,"versionId="+encodeURIComponent(providerVersionId)); }
+  catch { return json({success:false,error:"The exact-version delete outcome is ambiguous; version bytes remain charged and require reconciliation.",versionRecordId:row.id,reconciliationRequired:true},503); }
+  if(response.status!==404&&!response.ok) {
+    if(response.status>=500) return json({success:false,error:"The exact-version delete outcome is ambiguous; version bytes remain charged and require reconciliation.",versionRecordId:row.id,reconciliationRequired:true},503);
+    const restored=await rollbackB2VersionDelete(env,row,"provider_rejected_http_"+response.status);
+    return json({success:false,error:"Backblaze rejected exact-version deletion with HTTP "+response.status+".",reconciled:restored},502);
+  }
+  const finalized=await finalizeB2VersionDelete(env,row,"provider_delete_confirmed");
+  if(!finalized) return json({success:false,error:"Provider version deletion was confirmed, but D1 accounting could not be finalized. Reconcile this version.",versionRecordId:row.id,reconciliationRequired:true},503);
+  return json({success:true,deleted:true,versionRecordId:row.id,providerVersionId,sizeBytes:Number(row.size_bytes||0)});
+}
+async function reconcileB2VersionDelete(request,env) {
+  if(request.method==="GET") {
+    const rows=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT id,bucket_id,object_id,object_key,provider_version_id,size_bytes,updated_at FROM medidocs_storage_object_versions WHERE state='pending_delete' ORDER BY updated_at LIMIT 200").all();
+    return json({success:true,pendingVersions:rows.results||[]});
+  }
+  if(request.method!=="POST") return json({success:false,error:"Method not allowed."},405);
+  const body=await request.json(),id=String(body.versionRecordId||"");
+  if(!id) return json({success:false,error:"versionRecordId is required."},400);
+  const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT v.*,b.bucket_name,b.endpoint,b.region,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_object_versions v JOIN medidocs_storage_buckets b ON b.id=v.bucket_id JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE v.id=? AND v.state='pending_delete' AND v.is_latest=0").bind(id).first();
+  if(!row) return json({success:false,error:"Pending historical version deletion not found."},404);
+  const credentials=row.credential_ciphertext?await decryptCredentials(env,row.credential_ciphertext,row.credential_iv):(row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+  if(!credentials) return json({success:false,error:"Backblaze credentials are unavailable; pending state and bytes are unchanged."},503);
+  let head;
+  try { head=await dynamicB2Fetch("HEAD",row,row.object_key,credentials,null,null,"versionId="+encodeURIComponent(row.provider_version_id)); }
+  catch { return json({success:false,error:"Provider version state is ambiguous; pending state and bytes are unchanged."},503); }
+  if(head.status===404) {
+    const finalized=await finalizeB2VersionDelete(env,row,"reconciliation_head_absent");
+    return finalized?json({success:true,action:"delete_finalized",versionRecordId:id}):json({success:false,error:"Concurrent version state change; refresh pending version list."},409);
+  }
+  if(head.ok) {
+    const restored=await rollbackB2VersionDelete(env,row,"reconciliation_head_present");
+    return restored?json({success:true,action:"delete_rolled_back",versionRecordId:id}):json({success:false,error:"Concurrent version state change; refresh pending version list."},409);
+  }
+  return json({success:false,error:"Provider HEAD did not establish whether the exact version exists; pending state and bytes are unchanged.",providerStatus:head.status},503);
+}
+
 async function dynamicObject(request,env,url) {
-  const key=validKey(url.searchParams.get("key")); if(!key) return json({success:false,error:"A valid documents/ object key is required."},400);
+  const key=validKey(url.searchParams.get("key"));
+  if(!key) return json({success:false,error:"A valid documents/ object key is required."},400);
   if(request.method==="PUT") {
     const length=Number(request.headers.get("content-length")||0);
     if(length>MAX_BYTES) return json({success:false,error:"Maximum upload size is 25 MiB."},413);
     const bytes=await request.arrayBuffer();
     if(!bytes.byteLength||bytes.byteLength>MAX_BYTES) return json({success:false,error:"Upload must be non-empty and no larger than 25 MiB."},413);
-    const buckets=await selectBuckets(env,bytes.byteLength,url.searchParams.get("bucketId"));
-    if(!buckets.length) return json({success:false,error:"No enabled registered bucket has sufficient free capacity."},507);
+
+    const existing=await env.MEDIDOCS_STORAGE_DB.prepare(
+      "SELECT id,provider,account_id,bucket_id,size_bytes,state,updated_at FROM medidocs_storage_objects WHERE object_key=? LIMIT 1"
+    ).bind(key).first();
+    if(existing?.state==="pending") return json({success:false,error:"This object is already being updated. Retry shortly."},409);
+    if(existing?.provider==="backblaze-b2") return json({success:false,error:"Backblaze objects are versioned. Overwrite is disabled until prior versions can be safely retired and accounted for."},409);
+    const oldSize=Number(existing?.size_bytes||0);
+    const usageDelta=bytes.byteLength-oldSize;
+    const reserveBytes=Math.max(0,usageDelta);
+    const buckets=await selectBuckets(env,reserveBytes,existing?.bucket_id||url.searchParams.get("bucketId"));
+    if(!buckets.length) return json({success:false,error:"No enabled registered bucket has sufficient free capacity for this upload."},507);
+
     const attempts=[];
+    const objectId=existing?.id||makeId();
+    let locked=false;
     for(const bucket of buckets) {
-      if(!await reserveBucket(env,bucket,bytes.byteLength)) { attempts.push(bucket.bucket_name+": capacity was concurrently reserved."); continue; }
+      let began;
+      try {
+        began=await beginPendingUpload(env,existing,bucket,key,bytes,request,url.searchParams.get("visibility")==="public"?"public":"private",objectId,oldSize);
+      } catch(error) {
+        // The D1 batch is atomic: pending metadata and its reservation either
+        // both committed or neither did. Read the object state to distinguish a
+        // uniqueness race from a committed batch whose response was lost.
+        let current=null;
+        try {
+          current=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT state FROM medidocs_storage_objects WHERE object_key=? LIMIT 1").bind(key).first();
+        } catch {}
+        if(current&&current.state!=="pending") return json({success:false,error:"An upload for this object already started or completed. Check its current version before retrying."},409);
+        return json({success:false,error:"Unable to confirm the upload reservation state. Check this same object key before retrying; do not use a different key.",objectId,reconciliationRequired:Boolean(current)},503);
+      }
+      if(!began) {
+        if(existing) return json({success:false,error:"This object changed or its bucket capacity was reserved concurrently. Retry the request."},409);
+        attempts.push(bucket.bucket_name+": capacity was concurrently reserved.");
+        continue;
+      }
+      locked=true;
+
+      let uploaded=false;
+      let providerOutcomeAmbiguous=false;
       try {
         let result;
         if(bucket.provider==="cloudflare-r2") {
+          if(!env.MEDIDOCS_R2) throw new Error("Cloudflare R2 binding is unavailable.");
+          // R2 put failures can occur after the provider accepted the object.
+          providerOutcomeAmbiguous=true;
           const object=await env.MEDIDOCS_R2.put(key,bytes,{httpMetadata:{contentType:request.headers.get("content-type")||"application/octet-stream"}});
           if(!object) throw new Error("R2 did not confirm the upload.");
           result={etag:object.httpEtag||object.etag||""};
         } else {
-          const credentials=bucket.credential_ciphertext ? await decryptCredentials(env,bucket.credential_ciphertext,bucket.credential_iv) : (bucket.id==="b2-primary-bucket" && env.B2_KEY_ID && env.B2_APPLICATION_KEY ? {keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY} : null);
+          const credentials=bucket.credential_ciphertext ? await decryptCredentials(env,bucket.credential_ciphertext,bucket.credential_iv) :
+            (bucket.id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
           if(!credentials) throw new Error("Storage account credentials are unavailable.");
+          providerOutcomeAmbiguous=true;
           const upstream=await dynamicB2Fetch("PUT",bucket,key,credentials,bytes);
-          if(!upstream.ok) throw new Error("B2 upload returned HTTP "+upstream.status);
-          result={etag:upstream.headers.get("etag")||""};
+          if(!upstream.ok) {
+            providerOutcomeAmbiguous=upstream.status>=500;
+            throw new Error("B2 upload returned HTTP "+upstream.status);
+          }
+          const providerVersionId=upstream.headers.get("x-amz-version-id");
+          if(!providerVersionId) throw new Error("B2 accepted the upload but did not return x-amz-version-id; version-ledger reconciliation is required.");
+          result={etag:upstream.headers.get("etag")||"",providerVersionId};
+          providerOutcomeAmbiguous=false;
         }
-        const now=new Date().toISOString(), objectId=makeId();
-        await env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_objects(id,provider,account_id,bucket_id,object_key,size_bytes,content_type,etag,visibility,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'ready',?,?)")
-          .bind(objectId,bucket.provider,bucket.account_id,bucket.id,key,bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",result.etag,url.searchParams.get("visibility")==="public"?"public":"private",now,now).run();
-        await finishBucket(env,bucket,bytes.byteLength,true);
-        await env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) VALUES(?,?,?,?,?,?,?,?)")
-          .bind(makeId(),"object.uploaded",bucket.account_id,bucket.id,objectId,bytes.byteLength,JSON.stringify({key}),now).run();
-        return json({success:true,provider:bucket.provider,accountId:bucket.account_id,bucketId:bucket.id,key,size:bytes.byteLength,etag:result.etag,objectId},201);
+        uploaded=true;
+
+        const now=new Date().toISOString();
+        const finalizeStatements=[
+          env.MEDIDOCS_STORAGE_DB.prepare(
+            "UPDATE medidocs_storage_objects SET provider=?,account_id=?,bucket_id=?,size_bytes=?,content_type=?,etag=?,visibility=?,state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE object_key=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)"
+          ).bind(bucket.provider,bucket.account_id,bucket.id,bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",result.etag,url.searchParams.get("visibility")==="public"?"public":"private",now,key,bucket.id),
+          env.MEDIDOCS_STORAGE_DB.prepare(
+            "UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=? AND changes()=1"
+          ).bind(reserveBytes,usageDelta,now,bucket.id),
+          env.MEDIDOCS_STORAGE_DB.prepare(
+            "INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1"
+          ).bind(makeId(),existing?"object.overwritten":"object.uploaded",bucket.account_id,bucket.id,objectId,usageDelta,JSON.stringify({key,previousSizeBytes:oldSize,newSizeBytes:bytes.byteLength}),now)
+        ];
+        if(bucket.provider==="backblaze-b2") finalizeStatements.push(
+          env.MEDIDOCS_STORAGE_DB.prepare(
+            "INSERT INTO medidocs_storage_object_versions(id,bucket_id,object_id,object_key,provider_version_id,size_bytes,etag,is_latest,is_delete_marker,last_modified,state,created_at,updated_at) SELECT ?,?,?,?,?,?,?,1,0,NULL,'ready',?,? WHERE changes()=1"
+          ).bind(makeId(),bucket.id,objectId,key,result.providerVersionId,bytes.byteLength,result.etag||null,now,now)
+        );
+        const finalized=await env.MEDIDOCS_STORAGE_DB.batch(finalizeStatements);
+        if(Number(finalized?.[0]?.meta?.changes||0)!==1||Number(finalized?.[1]?.meta?.changes||0)!==1||(bucket.provider==="backblaze-b2"&&Number(finalized?.[3]?.meta?.changes||0)!==1)) return json({success:false,error:"The provider accepted the upload, but another operation changed its pending state or version-ledger finalization. Recheck this object before retrying.",objectId,reconciliationRequired:true},503);
+        const isPublic=url.searchParams.get("visibility")==="public";
+        const assetUrl=new URL("/v2/public-assets",url.origin);
+        assetUrl.searchParams.set("key",key);
+        assetUrl.searchParams.set("v",now);
+        return json({success:true,provider:bucket.provider,accountId:bucket.account_id,bucketId:bucket.id,key,size:bytes.byteLength,etag:result.etag,...(result.providerVersionId?{providerVersionId:result.providerVersionId}:{}),objectId,overwritten:Boolean(existing),version:now,...(isPublic?{publicUrl:assetUrl.toString()}: {})},existing?200:201);
       } catch(error) {
-        await finishBucket(env,bucket,bytes.byteLength,false);
+        // If the provider accepted the object but D1 failed, leave the pending
+        // record and reservation intact for reconciliation rather than lying
+        // about capacity or making the object appear readable prematurely.
+        if(uploaded||providerOutcomeAmbiguous||error?.providerOutcomeAmbiguous) return json({success:false,error:"The provider may have accepted this upload; the object remains pending and its reservation is retained for reconciliation. Do not retry with a different key.",objectId,reconciliationRequired:true},503);
+        try {
+          const rolledBack=await rollbackPendingUpload(env,existing,bucket,key,objectId,reserveBytes,existing?.updated_at);
+          if(!rolledBack) return json({success:false,error:"The provider rejected the upload, but another operation changed its pending state. Check reconciliation before retrying.",objectId},409);
+        } catch {
+          return json({success:false,error:"The provider rejected the upload, but D1 cleanup could not be confirmed. Inspect this object in reconciliation before retrying.",objectId,reconciliationRequired:true},503);
+        }
+        locked=false;
         attempts.push(bucket.bucket_name+": "+(error?.message||"upload failed"));
+        if(existing) break;
       }
     }
+    if(locked) return json({success:false,error:"The object remains pending and requires storage reconciliation.",objectId},503);
     return json({success:false,error:"Upload failed on all eligible storage buckets.",details:attempts},507);
   }
+  if(request.method==="DELETE") return deleteDynamicObject(env,key,url.searchParams.get("versionId"));
   if(request.method==="GET") {
-    const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT o.*,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv,a.provider AS account_provider FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready'").bind(key).first();
+    const row=await env.MEDIDOCS_STORAGE_DB.prepare(
+      "SELECT o.*,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv,a.provider AS account_provider FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready'"
+    ).bind(key).first();
     if(!row) return json({success:false,error:"Object not found in storage ledger."},404);
     if(row.provider==="cloudflare-r2") return getFromR2(request,env,key);
-    const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) : (row.bucket_id==="b2-primary-bucket" && env.B2_KEY_ID && env.B2_APPLICATION_KEY ? {keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY} : null);
+    const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) :
+      (row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
     if(!credentials) return json({success:false,error:"Storage account credentials are unavailable."},503);
-    const upstream=await dynamicB2Fetch("GET",row, key,credentials,null,request.headers.get("range"));
+    const upstream=await dynamicB2Fetch("GET",row,key,credentials,null,request.headers.get("range"));
     if(!upstream.ok) return json({success:false,error:"Backblaze read returned HTTP "+upstream.status},upstream.status===404?404:502);
-    const headers=new Headers({"cache-control":row.visibility==="public"?"public, max-age=3600":"private, no-store","content-type":upstream.headers.get("content-type")||row.content_type});
+    const headers=new Headers({"cache-control":"private, no-store","content-type":upstream.headers.get("content-type")||row.content_type});
     for(const h of ["content-length","content-range","accept-ranges","etag","last-modified"]) {const v=upstream.headers.get(h);if(v)headers.set(h,v);}
     return new Response(upstream.body,{status:upstream.status,headers});
   }
   return json({success:false,error:"Method not allowed."},405);
+}
+
+
+
+function decodeXml(value) {
+  return String(value||"").replace(/&#x([0-9a-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16)))
+    .replace(/&#([0-9]+);/g,(_,n)=>String.fromCodePoint(Number(n)))
+    .replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,"&");
+}
+function xmlValue(xml,name) {
+  const match=String(xml||"").match(new RegExp("<"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)</"+name+">","i"));
+  return match?decodeXml(match[1].trim()):"";
+}
+async function providerInventoryPage(env,bucket,credentials,cursor) {
+  if(bucket.provider==="cloudflare-r2") {
+    if(!env.MEDIDOCS_R2) throw new Error("R2 binding is unavailable.");
+    const page=await env.MEDIDOCS_R2.list({limit:1000,...(cursor?{cursor}: {})});
+    const objects=page.objects||[];
+    const bytes=objects.reduce((sum,item)=>sum+Number(item.size||0),0);
+    if(page.truncated&&!page.cursor) throw new Error("R2 returned an incomplete inventory pagination cursor.");
+    if(!Number.isSafeInteger(bytes)||bytes<0) throw new Error("R2 returned invalid object sizes during inventory.");
+    return {count:objects.length,bytes,truncated:Boolean(page.truncated),cursor:page.truncated?page.cursor:null};
+  }
+  const marker=cursor?JSON.parse(cursor):{};
+  const parts=["max-keys=1000","versions="];
+  if(marker.keyMarker) parts.push("key-marker="+encodeURIComponent(marker.keyMarker));
+  if(marker.versionIdMarker) parts.push("version-id-marker="+encodeURIComponent(marker.versionIdMarker));
+  parts.sort((a,b)=>a.split("=")[0].localeCompare(b.split("=")[0]));
+  const response=await dynamicB2Fetch("GET",bucket,"",credentials,null,null,parts.join("&"));
+  if(!response.ok) throw new Error("Backblaze version inventory returned HTTP "+response.status+".");
+  const xml=await response.text();
+  const entries=[];
+  for(const match of xml.matchAll(/<(Version|DeleteMarker)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi)) {
+    const body=match[2];
+    const isDeleteMarker=match[1].toLowerCase()==="deletemarker";
+    const key=xmlValue(body,"Key");
+    const versionId=xmlValue(body,"VersionId");
+    if(!key||!versionId) throw new Error("Backblaze returned a version entry without an object key or version ID.");
+    const size=isDeleteMarker?0:Number(xmlValue(body,"Size"));
+    if(!Number.isSafeInteger(size)||size<0) throw new Error("Backblaze returned an invalid version size.");
+    entries.push({key,versionId,size,etag:xmlValue(body,"ETag").replace(/^"|"$/g,""),isLatest:xmlValue(body,"IsLatest").toLowerCase()==="true",isDeleteMarker,lastModified:xmlValue(body,"LastModified")||null});
+  }
+  const count=entries.length;
+  const bytes=entries.reduce((sum,item)=>sum+item.size,0);
+  const truncated=xmlValue(xml,"IsTruncated").toLowerCase()==="true";
+  const nextKey=xmlValue(xml,"NextKeyMarker");
+  const nextVersion=xmlValue(xml,"NextVersionIdMarker");
+  if(truncated&&(!nextKey||!nextVersion)) throw new Error("Backblaze returned an incomplete version pagination cursor.");
+  return {count,bytes,entries,truncated,cursor:truncated?JSON.stringify({keyMarker:nextKey,versionIdMarker:nextVersion}):null};
+}
+async function inventoryBucket(request,env) {
+  if(request.method!=="POST") return json({success:false,error:"Method not allowed."},405);
+  const body=await request.json();
+  const bucketId=String(body.bucketId||"");
+  const action=String(body.action||"");
+  if(!bucketId||!["start","continue"].includes(action)) return json({success:false,error:"bucketId and action (start or continue) are required."},400);
+  let row=await env.MEDIDOCS_STORAGE_DB.prepare(
+    "SELECT b.*,a.provider,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=?"
+  ).bind(bucketId).first();
+  if(!row) return json({success:false,error:"Storage bucket not found."},404);
+  if(row.account_status!=="active"||!row.enabled) return json({success:false,error:"Only enabled buckets on active accounts can be inventoried."},409);
+  if(action==="start") {
+    const pending=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT (SELECT COUNT(*) FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending')+(SELECT COUNT(*) FROM medidocs_storage_object_versions WHERE bucket_id=? AND state='pending_delete') AS count").bind(bucketId,bucketId).first();
+    if(Number(pending?.count||0)>0||Number(row.reserved_bytes||0)>0) return json({success:false,error:"Resolve pending uploads and reservations before starting provider inventory."},409);
+    const scanId=makeId(), now=new Date().toISOString();
+    const started=await env.MEDIDOCS_STORAGE_DB.prepare(
+      "UPDATE medidocs_storage_buckets SET inventory_status='pending',inventory_object_count=0,inventory_bytes=0,inventory_checked_at=NULL,inventory_reason='Provider inventory scan in progress',inventory_scan_id=?,inventory_scan_cursor=NULL,inventory_scan_object_count=0,inventory_scan_bytes=0,inventory_scan_started_at=?,updated_at=? WHERE id=? AND enabled=1 AND reserved_bytes=0 AND NOT EXISTS (SELECT 1 FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending') AND NOT EXISTS (SELECT 1 FROM medidocs_storage_object_versions WHERE bucket_id=? AND state='pending_delete')"
+    ).bind(scanId,now,now,bucketId,bucketId,bucketId).run();
+    if(Number(started?.meta?.changes||0)!==1) return json({success:false,error:"Bucket changed before inventory scan could start. Refresh registry state."},409);
+    row={...row,inventory_scan_id:scanId,inventory_scan_cursor:null,inventory_scan_object_count:0,inventory_scan_bytes:0};
+  } else if(!body.scanId||body.scanId!==row.inventory_scan_id) {
+    return json({success:false,error:"Inventory scan ID is stale or no scan is active. Refresh the bucket and start a new scan."},409);
+  }
+  let credentials=null;
+  if(row.provider==="backblaze-b2") {
+    credentials=row.credential_ciphertext?await decryptCredentials(env,row.credential_ciphertext,row.credential_iv):
+      (row.id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+    if(!credentials) return json({success:false,error:"Backblaze credentials are unavailable for inventory."},503);
+  }
+  let page;
+  try { page=await providerInventoryPage(env,row,credentials,row.inventory_scan_cursor); }
+  catch(error) { return json({success:false,error:error?.message||"Provider inventory page failed.",scanId:row.inventory_scan_id,retryable:true},502); }
+  const totalCount=Number(row.inventory_scan_object_count||0)+page.count;
+  const totalBytes=Number(row.inventory_scan_bytes||0)+page.bytes;
+  if(!Number.isSafeInteger(totalCount)||!Number.isSafeInteger(totalBytes)||totalCount<0||totalBytes<0) return json({success:false,error:"Provider inventory totals exceeded safe accounting limits; bucket remains unavailable."},409);
+  const now=new Date().toISOString();
+  if(page.truncated) {
+    const statements=[];
+    if(row.provider==="backblaze-b2") {
+      for(let offset=0;offset<page.entries.length;offset+=80) {
+        const chunk=page.entries.slice(offset,offset+80);
+        const values=chunk.map(()=>"(?,?,?,?,?,?,?,?,?)").join(",");
+        const args=[];
+        for(const entry of chunk) args.push(row.inventory_scan_id,bucketId,entry.key,entry.versionId,entry.size,entry.etag||null,entry.isLatest?1:0,entry.isDeleteMarker?1:0,entry.lastModified);
+        statements.push(env.MEDIDOCS_STORAGE_DB.prepare(
+          "INSERT INTO medidocs_storage_version_inventory(scan_id,bucket_id,object_key,provider_version_id,size_bytes,etag,is_latest,is_delete_marker,last_modified) VALUES "+values+" ON CONFLICT(scan_id,bucket_id,object_key,provider_version_id) DO NOTHING"
+        ).bind(...args));
+      }
+    }
+    statements.push(env.MEDIDOCS_STORAGE_DB.prepare(
+      "UPDATE medidocs_storage_buckets SET inventory_scan_cursor=?,inventory_scan_object_count=?,inventory_scan_bytes=?,inventory_reason='Provider inventory scan in progress',updated_at=? WHERE id=? AND inventory_scan_id=? AND inventory_scan_cursor IS ?"
+    ).bind(page.cursor,totalCount,totalBytes,now,bucketId,row.inventory_scan_id,row.inventory_scan_cursor??null));
+    const results=await env.MEDIDOCS_STORAGE_DB.batch(statements);
+    const cursorResult=results?.[results.length-1];
+    if(Number(cursorResult?.meta?.changes||0)!==1) return json({success:false,error:"Inventory page was superseded by another scan request. Refresh state."},409);
+    return json({success:true,complete:false,scanId:row.inventory_scan_id,pageObjects:page.count,totalObjects:totalCount,totalBytes,nextAction:"continue"});
+  }
+  let finalCursor=row.inventory_scan_cursor??null;
+  if(row.provider==="backblaze-b2") {
+    const statements=[];
+    for(let offset=0;offset<page.entries.length;offset+=80) {
+      const chunk=page.entries.slice(offset,offset+80);
+      const values=chunk.map(()=>"(?,?,?,?,?,?,?,?,?)").join(",");
+      const args=[];
+      for(const entry of chunk) args.push(row.inventory_scan_id,bucketId,entry.key,entry.versionId,entry.size,entry.etag||null,entry.isLatest?1:0,entry.isDeleteMarker?1:0,entry.lastModified);
+      statements.push(env.MEDIDOCS_STORAGE_DB.prepare(
+        "INSERT INTO medidocs_storage_version_inventory(scan_id,bucket_id,object_key,provider_version_id,size_bytes,etag,is_latest,is_delete_marker,last_modified) VALUES "+values+" ON CONFLICT(scan_id,bucket_id,object_key,provider_version_id) DO NOTHING"
+      ).bind(...args));
+    }
+    finalCursor="__finalizing__";
+    statements.push(env.MEDIDOCS_STORAGE_DB.prepare(
+      "UPDATE medidocs_storage_buckets SET inventory_scan_cursor=?,inventory_scan_object_count=?,inventory_scan_bytes=?,updated_at=? WHERE id=? AND inventory_scan_id=? AND inventory_scan_cursor IS ?"
+    ).bind(finalCursor,totalCount,totalBytes,now,bucketId,row.inventory_scan_id,row.inventory_scan_cursor??null));
+    const staged=await env.MEDIDOCS_STORAGE_DB.batch(statements);
+    if(Number(staged?.[staged.length-1]?.meta?.changes||0)!==1) return json({success:false,error:"Final inventory page was superseded by another scan request. Refresh state."},409);
+  }
+  let ledger,matched,reason,details;
+  if(row.provider==="backblaze-b2") {
+    const exact=await env.MEDIDOCS_STORAGE_DB.prepare(
+      "SELECT (SELECT COUNT(*) FROM medidocs_storage_version_inventory WHERE scan_id=? AND bucket_id=?) AS provider_count,(SELECT COALESCE(SUM(size_bytes),0) FROM medidocs_storage_version_inventory WHERE scan_id=? AND bucket_id=?) AS provider_bytes,(SELECT COUNT(*) FROM medidocs_storage_object_versions WHERE bucket_id=? AND state IN ('ready','pending_delete')) AS ledger_count,(SELECT COALESCE(SUM(size_bytes),0) FROM medidocs_storage_object_versions WHERE bucket_id=? AND state IN ('ready','pending_delete')) AS ledger_bytes,(SELECT COUNT(*) FROM medidocs_storage_version_inventory p LEFT JOIN medidocs_storage_object_versions l ON l.bucket_id=p.bucket_id AND l.object_key=p.object_key AND l.provider_version_id=p.provider_version_id AND l.state IN ('ready','pending_delete') WHERE p.scan_id=? AND p.bucket_id=? AND (l.provider_version_id IS NULL OR l.size_bytes<>p.size_bytes OR l.is_delete_marker<>p.is_delete_marker)) AS provider_only_or_different,(SELECT COUNT(*) FROM medidocs_storage_object_versions l LEFT JOIN medidocs_storage_version_inventory p ON p.scan_id=? AND p.bucket_id=l.bucket_id AND p.object_key=l.object_key AND p.provider_version_id=l.provider_version_id WHERE l.bucket_id=? AND l.state IN ('ready','pending_delete') AND p.provider_version_id IS NULL) AS ledger_only"
+    ).bind(row.inventory_scan_id,bucketId,row.inventory_scan_id,bucketId,bucketId,bucketId,row.inventory_scan_id,bucketId,row.inventory_scan_id,bucketId).first();
+    ledger={object_count:Number(exact?.ledger_count||0),bytes:Number(exact?.ledger_bytes||0),pending_count:0};
+    const providerCount=Number(exact?.provider_count||0),providerBytes=Number(exact?.provider_bytes||0);
+    const pending=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT COUNT(*) AS count FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending'").bind(bucketId).first();
+    const pendingCount=Number(pending?.count||0);
+    matched=pendingCount===0&&providerCount===ledger.object_count&&providerBytes===ledger.bytes&&Number(exact?.provider_only_or_different||0)===0&&Number(exact?.ledger_only||0)===0&&providerCount===totalCount&&providerBytes===totalBytes;
+    reason=matched?"Provider version inventory exactly matches the durable B2 version ledger.":`B2 version inventory mismatch: provider versions=${providerCount}, bytes=${providerBytes}; ledger versions=${ledger.object_count}, bytes=${ledger.bytes}; provider-only/different=${Number(exact?.provider_only_or_different||0)}, ledger-only=${Number(exact?.ledger_only||0)}, pending=${pendingCount}.`;
+    details={provider:"backblaze-b2",objectCount:providerCount,bytes:providerBytes,ledgerObjectCount:ledger.object_count,ledgerBytes:ledger.bytes,providerOnlyOrDifferent:Number(exact?.provider_only_or_different||0),ledgerOnly:Number(exact?.ledger_only||0),pendingCount};
+  } else {
+    ledger=await env.MEDIDOCS_STORAGE_DB.prepare(
+      "SELECT COUNT(*) AS object_count,COALESCE(SUM(size_bytes),0) AS bytes,SUM(CASE WHEN state='pending' THEN 1 ELSE 0 END) AS pending_count FROM medidocs_storage_objects WHERE bucket_id=? AND state IN ('ready','pending')"
+    ).bind(bucketId).first();
+    const ledgerCount=Number(ledger?.object_count||0),ledgerBytes=Number(ledger?.bytes||0),pendingCount=Number(ledger?.pending_count||0);
+    matched=pendingCount===0&&totalCount===ledgerCount&&totalBytes===ledgerBytes;
+    reason=matched?"Provider inventory matches ready D1 object registry.":`Inventory mismatch: provider objects=${totalCount}, bytes=${totalBytes}; D1 objects=${ledgerCount}, bytes=${ledgerBytes}, pending=${pendingCount}.`;
+    details={provider:row.provider,objectCount:totalCount,bytes:totalBytes,ledgerObjectCount:ledgerCount,ledgerBytes,pendingCount};
+  }
+  const results=await env.MEDIDOCS_STORAGE_DB.batch([
+    env.MEDIDOCS_STORAGE_DB.prepare(
+      "UPDATE medidocs_storage_buckets SET inventory_status=?,inventory_object_count=?,inventory_bytes=?,inventory_checked_at=?,inventory_reason=?,inventory_scan_id=NULL,inventory_scan_cursor=NULL,inventory_scan_object_count=?,inventory_scan_bytes=?,inventory_scan_started_at=NULL,updated_at=? WHERE id=? AND inventory_scan_id=? AND inventory_scan_cursor IS ?"
+    ).bind(matched?"verified":"stale",totalCount,totalBytes,now,reason,totalCount,totalBytes,now,bucketId,row.inventory_scan_id,finalCursor),
+    env.MEDIDOCS_STORAGE_DB.prepare(
+      "INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,? WHERE changes()=1"
+    ).bind(makeId(),matched?"bucket.inventory.verified":"bucket.inventory.mismatch",row.account_id,bucketId,0,JSON.stringify(details),now)
+  ]);
+  if(Number(results?.[0]?.meta?.changes||0)!==1) return json({success:false,error:"Inventory scan was superseded before finalization. Refresh bucket state."},409);
+  return json({success:true,complete:true,verified:matched,scanId:row.inventory_scan_id,provider:{objectCount:totalCount,bytes:totalBytes},ledger:row.provider==="backblaze-b2"?ledger:{objectCount:Number(ledger?.object_count||0),bytes:Number(ledger?.bytes||0),pendingCount:Number(ledger?.pending_count||0)},reason});
+}
+
+async function reconcilePending(request,env) {
+  if(request.method==="GET") {
+    const rows=await env.MEDIDOCS_STORAGE_DB.prepare(
+      "SELECT o.id,o.object_key,o.provider,o.account_id,o.bucket_id,o.size_bytes,o.pending_operation,o.pending_size_bytes,o.pending_content_type,o.pending_visibility,o.pending_reserved_bytes,o.pending_previous_updated_at,o.updated_at,b.bucket_name FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id WHERE o.state='pending' ORDER BY o.updated_at"
+    ).all();
+    return json({success:true,pending:rows.results||[]});
+  }
+  if(request.method!=="POST") return json({success:false,error:"Method not allowed."},405);
+  const body=await request.json();
+  const objectId=String(body.objectId||"");
+  const action=String(body.action||"");
+  if(!objectId||!["finalize","rollback"].includes(action)) return json({success:false,error:"objectId and action (finalize or rollback) are required."},400);
+  const row=await env.MEDIDOCS_STORAGE_DB.prepare(
+    "SELECT o.*,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.id=? AND o.state='pending'"
+  ).bind(objectId).first();
+  if(!row) return json({success:false,error:"Pending object not found."},404);
+
+  let providerExists=false, providerSize=null, providerEtag="";
+  if(row.provider==="cloudflare-r2") {
+    const head=await env.MEDIDOCS_R2.head(row.object_key);
+    if(head) { providerExists=true; providerSize=Number(head.size); providerEtag=head.httpEtag||head.etag||""; }
+  } else {
+    const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) :
+      (row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+    if(!credentials) return json({success:false,error:"Storage account credentials are unavailable for reconciliation."},503);
+    const head=await dynamicB2Fetch("HEAD",row, row.object_key,credentials,null);
+    if(head.status===404) providerExists=false;
+    else if(!head.ok) return json({success:false,error:"Provider HEAD check returned HTTP "+head.status+"; pending state was retained."},502);
+    else { providerExists=true; providerSize=Number(head.headers.get("content-length")||0); providerEtag=head.headers.get("etag")||""; }
+  }
+
+  if(row.pending_operation==="delete") {
+    if(action==="finalize") {
+      if(providerExists) return json({success:false,error:"Provider still contains the object; deletion cannot be finalized. Use rollback to restore the ready ledger row."},409);
+      const finalized=await finalizePendingDelete(env,row,"reconciled_provider_object_absent");
+      if(!finalized) return json({success:false,error:"Pending deletion changed during reconciliation; refresh the pending-object list."},409);
+      return json({success:true,action:"delete_finalized",objectId,sizeBytes:Number(row.size_bytes||0)});
+    }
+    if(!providerExists) return json({success:false,error:"Provider object is absent; deletion cannot be rolled back to a ready object."},409);
+    const restored=await rollbackPendingDelete(env,row,"reconciled_provider_object_present");
+    if(!restored) return json({success:false,error:"Pending deletion changed during reconciliation; refresh the pending-object list."},409);
+    return json({success:true,action:"delete_rolled_back",objectId});
+  }
+
+  const oldSize=Number(row.size_bytes||0);
+  const intendedSize=Number(row.pending_size_bytes);
+  const reserved=Number(row.pending_reserved_bytes||0);
+  if(!Number.isSafeInteger(intendedSize)||intendedSize<=0) return json({success:false,error:"Pending upload metadata is incomplete; manual investigation is required."},409);
+
+  if(action==="finalize") {
+    if(!providerExists||providerSize!==intendedSize) return json({success:false,error:"Provider object does not match the pending upload size; pending state was retained.",providerExists,providerSize,intendedSize},409);
+    if(oldSize===intendedSize&&(!body.confirmSameSizeOverwrite||String(body.reason||"").trim().length<12)) return json({success:false,error:"Same-size overwrite cannot be distinguished by HEAD metadata alone. Verify the provider object, then retry with confirmSameSizeOverwrite=true and a reason of at least 12 characters.",providerSize,intendedSize},409);
+    const now=new Date().toISOString();
+    const visibility=row.pending_visibility==="public"?"public":"private";
+    const results=await env.MEDIDOCS_STORAGE_DB.batch([
+      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET size_bytes=?,content_type=?,etag=?,visibility=?,state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE id=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+        .bind(intendedSize,row.pending_content_type||"application/octet-stream",providerEtag,visibility,now,objectId,row.bucket_id),
+      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=? AND changes()=1")
+        .bind(reserved,intendedSize-oldSize,now,row.bucket_id),
+      env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
+        .bind(makeId(),"object.upload.reconciled",row.account_id,row.bucket_id,objectId,intendedSize-oldSize,JSON.stringify({key:row.object_key,providerSize,action:"finalize",operatorReason:String(body.reason||"").trim()||null,confirmedSameSizeOverwrite:oldSize===intendedSize}),now)
+    ]);
+    if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1) return json({success:false,error:"Pending object changed during reconciliation; no reservation was released. Refresh the pending-object list."},409);
+    return json({success:true,action:"finalized",objectId,size:intendedSize,visibility,version:now});
+  }
+
+  if(!providerExists) {
+    if(oldSize>0) return json({success:false,error:"Existing provider object is missing; automatic rollback is unsafe. Pending state was retained."},409);
+  } else if(oldSize>0&&providerSize===oldSize&&providerSize!==intendedSize) {
+    // The provider still has the previous object, so the overwrite did not take effect.
+  } else if(oldSize===intendedSize&&providerSize===oldSize&&body.confirmProviderRejected===true&&String(body.reason||"").trim().length>=12) {
+    // Same-size writes cannot be distinguished by size; require explicit operator attestation.
+  } else {
+    return json({success:false,error:"Provider object state is ambiguous; rollback was refused and pending state was retained.",providerExists,providerSize,oldSize,intendedSize},409);
+  }
+
+  const now=new Date().toISOString();
+  if(oldSize>0) {
+    if(!row.pending_previous_updated_at) return json({success:false,error:"Previous object version metadata is missing; rollback was refused."},409);
+    const results=await env.MEDIDOCS_STORAGE_DB.batch([
+      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE id=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+        .bind(row.pending_previous_updated_at,objectId,row.bucket_id),
+      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),updated_at=? WHERE id=? AND changes()=1")
+        .bind(reserved,now,row.bucket_id),
+      env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
+        .bind(makeId(),"object.upload.reconciled_rollback",row.account_id,row.bucket_id,objectId,0,JSON.stringify({key:row.object_key,providerSize,action:"rollback",operatorReason:String(body.reason||"").trim()||null,confirmedProviderRejected:body.confirmProviderRejected===true}),now)
+    ]);
+    if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1) return json({success:false,error:"Pending object changed during reconciliation; no reservation was released. Refresh the pending-object list."},409);
+  } else {
+    const results=await env.MEDIDOCS_STORAGE_DB.batch([
+      env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE id=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)").bind(objectId,row.bucket_id),
+      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),updated_at=? WHERE id=? AND changes()=1").bind(reserved,now,row.bucket_id),
+      env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
+        .bind(makeId(),"object.upload.reconciled_rollback",row.account_id,row.bucket_id,objectId,0,JSON.stringify({key:row.object_key,providerSize,action:"rollback"}),now)
+    ]);
+    if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1) return json({success:false,error:"Pending object changed during reconciliation; no reservation was released. Refresh the pending-object list."},409);
+  }
+  return json({success:true,action:"rolled_back",objectId});
 }
 
 export default {
@@ -292,6 +871,21 @@ export default {
       serviceAuthenticationConfigured:!!env.MEDIDOCS_STORAGE_SECRET,
       credentialVaultConfigured:!!env.MEDIDOCS_STORAGE_VAULT_KEY
     });
+    if(url.pathname==="/v1/admin/inventory") {
+      const auth=request.headers.get("authorization")||"";
+      if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
+      try { return await inventoryBucket(request,env); } catch(e) { return json({success:false,error:e?.message||"Provider inventory failed."},502); }
+    }
+    if(url.pathname==="/v1/admin/version-deletion") {
+      const auth=request.headers.get("authorization")||"";
+      if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
+      try { return await reconcileB2VersionDelete(request,env); } catch(e) { return json({success:false,error:e?.message||"B2 version deletion reconciliation failed."},502); }
+    }
+    if(url.pathname==="/v1/admin/reconciliation") {
+      const auth=request.headers.get("authorization")||"";
+      if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
+      try { return await reconcilePending(request,env); } catch(e) { return json({success:false,error:e?.message||"Storage reconciliation failed."},502); }
+    }
     if(url.pathname==="/v1/admin/registry"&&request.method==="GET") {
       const auth=request.headers.get("authorization")||"";
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
@@ -307,6 +901,9 @@ export default {
       const auth=request.headers.get("authorization")||"";
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
       try { return await registerAccount(request,env); } catch(e) { return json({success:false,error:e?.message||"Account registration failed."},400); }
+    }
+    if(url.pathname==="/v2/public-assets") {
+      try { return await publicAsset(request,env,url); } catch(e) { return json({success:false,error:e?.message||"Public asset delivery failed."},502); }
     }
     if(url.pathname==="/v2/object") {
       const auth=request.headers.get("authorization")||"";

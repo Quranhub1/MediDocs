@@ -4,14 +4,17 @@ on:
   push:
     branches:
       - feature/multi-account-storage-ledger
+      - feature/storage-hardening
   pull_request:
     branches:
       - migration/cloudflare-d1
+      - feature/backblaze-b2-storage
+      - feature/multi-account-storage-ledger
     paths:
       - 'server.js'
       - 'src/components/AdminDashboard.js'
       - 'workers/medidocs-storage-gateway/**'
-      - 'migrations/d1/0003_multi_account_storage.sql'
+      - 'migrations/d1/**'
       - 'package.json'
       - 'package-lock.json'
 
@@ -27,4 +30,5 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: node --check server.js
       - run: node --check workers/medidocs-storage-gateway/worker.js
+      - run: node --test workers/medidocs-storage-gateway/worker.test.mjs
       - run: npm run build
