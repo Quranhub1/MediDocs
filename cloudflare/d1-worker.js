@@ -114,10 +114,14 @@ async function handle(request, env) {
         clauses.push("json_extract(data_json, " + pathParameter + ") " + sqlOperator + " ?" + params.length);
       }
       const limit = Math.max(1, Math.min(1000, Number(body.limit) || 100));
+      const offset = Math.max(0, Math.min(10000000, Number(body.offset) || 0));
       params.push(limit);
+      const limitParameter = params.length;
+      params.push(offset);
+      const offsetParameter = params.length;
       const rows = await env.MEDIDOCS_DB.prepare(
         "SELECT path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms FROM firestore_documents WHERE " +
-        clauses.join(" AND ") + " ORDER BY document_id ASC LIMIT ?" + params.length
+        clauses.join(" AND ") + " ORDER BY path ASC LIMIT ?" + limitParameter + " OFFSET ?" + offsetParameter
       ).bind(...params).all();
       return json({ success: true, documents: (rows.results || []).map(parseRow), count: rows.results?.length || 0 });
     }
