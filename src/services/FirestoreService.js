@@ -59,32 +59,67 @@ const convertTimestamp = (timestamp) => {
   return null;
 };
 
+const fetchResourceCollection = async (resourcePath) => {
+  const params = new URLSearchParams({ path: resourcePath, limit: '1000', schema: '2' });
+  const response = await fetch('/api/resources/collection?' + params.toString(), {
+    headers: { Accept: 'application/json' }, cache: 'no-store'
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.success || !Array.isArray(result.data)) {
+    throw new Error(result.error || 'D1 resource collection is unavailable');
+  }
+  return result;
+};
+const subscribeToResourceCollection = (resourcePath, onData, onError, normalize = (items) => items) => {
+  let disposed = false, timer = null, unsubscribe = null;
+  const loadD1 = async () => {
+    try {
+      const result = await fetchResourceCollection(resourcePath);
+      if (disposed || !result.data.length) return false;
+      onData(normalize(result.data));
+      return true;
+    } catch (error) {
+      console.info('[D1_RESOURCES] Falling back to Firebase collection:', error?.message || error);
+      return false;
+    }
+  };
+  void loadD1().then((loaded) => {
+    if (disposed) return;
+    if (loaded) {
+      timer = window.setInterval(() => {
+        if (!disposed && document.visibilityState === 'visible') void loadD1();
+      }, 5 * 60 * 1000);
+      return;
+    }
+    if (!db) {
+      if (onError) onError(new Error('Neither Cloudflare D1 nor Firebase resource reads are available'));
+      return;
+    }
+    unsubscribe = onSnapshot(collection(db, resourcePath), (snapshot) => {
+      if (!disposed) onData(normalize(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))));
+    }, (error) => {
+      console.error('[REALTIME] Resource collection listener failed:', error);
+      if (!disposed && onError) onError(error);
+    });
+  });
+  return () => {
+    disposed = true;
+    if (timer) window.clearInterval(timer);
+    if (unsubscribe) unsubscribe();
+  };
+};
+
 // Resource discovery is served through the backend index so browsers do not need
 // a collection-group listener over the entire resource hierarchy.
-export const subscribeToCourses = (onData, onError) => {
-  if (!db) return () => {};
-  return onSnapshot(
-    collection(db, 'RESOURCES_STUDYPEDIA'),
-    (snapshot) => {
-      const courses = snapshot.docs.map((item) => {
-        const data = item.data();
-        return {
-          id: item.id,
-          ...data,
-          // Preserve the course's Firestore description explicitly for CourseGrid.
-          description: typeof data.description === 'string' ? data.description.trim() : '',
-          name: data.name || item.id,
-          createdAtDate: convertTimestamp(data.createdAt)
-        };
-      });
-      onData(courses);
-    },
-    (error) => {
-      console.error('[REALTIME] Courses listener failed:', error);
-      if (onError) onError(error);
-    }
-  );
-};
+export const subscribeToCourses = (onData, onError) => subscribeToResourceCollection(
+  'RESOURCES_STUDYPEDIA', onData, onError,
+  (items) => items.map((item) => ({
+    ...item,
+    description: typeof item.description === 'string' ? item.description.trim() : '',
+    name: item.name || item.id,
+    createdAtDate: convertTimestamp(item.createdAt)
+  }))
+);
 
 export const subscribeToAllResources = (onData, onError) => {
   let disposed = false;
@@ -150,94 +185,61 @@ const writeCachedSemesters = (courseId, semesters) => {
 };
 
 export const subscribeToSemesters = (courseId, onData, onError) => {
-  if (!db || !courseId) {
-    const error = new Error(!db ? 'Firestore is not configured' : 'A course ID is required to load semesters');
-    console.error('[REALTIME] Cannot subscribe to semesters:', error.message);
+  if (!courseId) {
+    const error = new Error('A course ID is required to load semesters');
     if (onError) onError(error);
     return () => {};
   }
-
-  // Render the last-known semesters synchronously so returning users do not
-  // wait for a network round trip. The live listener refreshes this cache.
   const cachedSemesters = readCachedSemesters(courseId);
   if (cachedSemesters.length) onData(cachedSemesters);
-
-  return onSnapshot(
-    collection(db, `RESOURCES_STUDYPEDIA/${courseId}/semesters`),
-    (snapshot) => {
-      const semesters = normalizeSemesters(snapshot.docs);
+  return subscribeToResourceCollection(
+    `RESOURCES_STUDYPEDIA/${courseId}/semesters`,
+    (items) => {
+      const semesters = normalizeSemesters(items);
       writeCachedSemesters(courseId, semesters);
       onData(semesters);
     },
-    (error) => {
-      console.error('[REALTIME] Semesters listener failed:', error);
-      if (onError) onError(error);
-    }
+    onError
   );
 };
 
 export const subscribeToCourseUnits = (courseId, semesterId, onData, onError) => {
-  if (!db || !courseId || !semesterId) return () => {};
-  return onSnapshot(
-    collection(db, `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits`),
-    (snapshot) => onData(snapshot.docs.map((item) => ({
-      id: item.id,
-      ...item.data(),
-      name: item.data().name || item.id,
-      createdAtDate: convertTimestamp(item.data().createdAt)
-    }))),
-    (error) => {
-      console.error('[REALTIME] Course units listener failed:', error);
-      if (onError) onError(error);
-    }
+  if (!courseId || !semesterId) return () => {};
+  return subscribeToResourceCollection(
+    `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits`,
+    onData, onError,
+    (items) => items.map((item) => ({
+      ...item, name: item.name || item.id,
+      createdAtDate: convertTimestamp(item.createdAt)
+    }))
   );
 };
 
 export const subscribeToDocuments = (courseId, semesterId, unitId, onData, onError) => {
-  if (!db || !courseId || !semesterId || !unitId) return () => {};
-
-  const path = `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits/${unitId}/documents`;
-  return onSnapshot(
-    collection(db, path),
-    (snapshot) => {
-      const documents = snapshot.docs.map((item) => {
-        const data = item.data();
-        return {
-          id: item.id,
-          ...data,
-          fileUrl: data.fileUrl || data.filePath || data.url || '',
-          // Normalize legacy thumbnail aliases into the canonical card field.
-          thumbnailUrl: [
-            data.thumbnailUrl,
-            data.thumbnail,
-            data.thumbnailURL,
-            data.thumbnail_url,
-            data.previewUrl,
-            data.coverImageUrl
-          ].find((value) => typeof value === 'string' && value.trim())?.trim() || '',
-          fullPath: data.fullPath || `${path}/${item.id}`,
-          status: data.status || 'free',
-          courseId,
-          semesterId,
-          unitId,
-          courseName: data.courseName || data.course || courseId,
-          semesterName: data.semesterName || semesterId,
-          unitName: data.unitName || data.unit || unitId,
-          createdAtDate: convertTimestamp(data.createdAt)
-        };
-      }).filter((item) => item.status !== 'deleted');
-      onData(documents);
-    },
-    (error) => {
-      console.error('[REALTIME] Documents listener failed:', error);
-      if (onError) onError(error);
-    }
-  );
+  if (!courseId || !semesterId || !unitId) return () => {};
+  const resourcePath = `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits/${unitId}/documents`;
+  return subscribeToResourceCollection(resourcePath, (items) => {
+    const documents = items.map((data) => ({
+      ...data,
+      fileUrl: data.fileUrl || data.filePath || data.url || '',
+      thumbnailUrl: [
+        data.thumbnailUrl, data.thumbnail, data.thumbnailURL,
+        data.thumbnail_url, data.previewUrl, data.coverImageUrl
+      ].find((value) => typeof value === 'string' && value.trim())?.trim() || '',
+      fullPath: data.fullPath || `${resourcePath}/${data.id}`,
+      status: data.status || 'free',
+      courseId, semesterId, unitId,
+      courseName: data.courseName || data.course || courseId,
+      semesterName: data.semesterName || semesterId,
+      unitName: data.unitName || data.unit || unitId,
+      createdAtDate: convertTimestamp(data.createdAt)
+    })).filter((item) => item.status !== 'deleted');
+    onData(documents);
+  }, onError);
 };
 
-// Latest resources follow Studypedia's collec// Latest resources are served from the backend resource index. This keeps the
-// homepage independent of collection-group Firestore permissions and avoids a
-// collection-group read against the entire documents hierarchy.
+
+
 const fetchLatestDocumentsFromFirestore = async (maxItems = 10) => {
   if (!db) throw new Error('Firestore is not configured');
 

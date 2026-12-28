@@ -4,6 +4,9 @@ const crypto = require('crypto');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
 const app = express();
+const d1Client = require('./server/d1-client');
+const registerD1ResourceReadRoutes = require('./server/routes/d1-resource-reads');
+const { sanitizeResourceDocument } = require('./server/resource-sanitizer');
 
 app.set('trust proxy', 1);
 
@@ -56,6 +59,10 @@ app.use((req, res, next) => {
   return express.static(path.join(__dirname, 'build'))(req, res, next);
 });
 
+// Serve already-imported production D1 resources first; fall back to Firestore
+// for records that are not in the resumable export yet.
+registerD1ResourceReadRoutes(app, d1Client);
+
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
 const GROQ_API_KEY = process.env.REACT_APP_OPENAI_API_KEY || process.env.GROQ_API_KEY;
 const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
@@ -91,11 +98,13 @@ const ADMIN_PROFILE_CACHE_MS = 5 * 60 * 1000;
 
 let adminDb = null;
 let adminAuth = null;
+let adminStorage = null;
 
 try {
   const { cert, getApps, initializeApp } = require('firebase-admin/app');
   const { getAuth } = require('firebase-admin/auth');
   const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+  const { getStorage } = require('firebase-admin/storage');
   global.FirestoreFieldValue = FieldValue;
   if (process.env.FIREBASE_SERVICE_ACCOUNT) {
     const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
@@ -104,6 +113,7 @@ try {
       : initializeApp({ credential: cert(serviceAccount) });
     adminDb = getFirestore(firebaseApp);
     adminAuth = getAuth(firebaseApp);
+    adminStorage = getStorage(firebaseApp);
     console.log('Firebase Admin initialized successfully');
   } else {
     console.warn('Firebase Admin not initialized: FIREBASE_SERVICE_ACCOUNT missing');
@@ -873,6 +883,7 @@ const getCloudProvider = (value) => {
       .replace(/^www\./, '')
       .toLowerCase();
 
+    if (host === 'firebasestorage.googleapis.com') return 'firebase-storage';
     if (host === 'icedrive.net' || host === 'icedrive.io') return 'icedrive';
     if (host === 'mega.nz' || host === 'mega.io' || host === 'mega.co.nz') return 'mega';
     if (
@@ -1382,6 +1393,68 @@ app.get('/api/document/content', async (req, res) => {
   }
 });
 
+const parseFirebaseStorageSource = (value) => {
+  try {
+    const parsed = new URL(String(value || '').trim());
+    if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'firebasestorage.googleapis.com') return null;
+    const match = parsed.pathname.match(/^\/v0\/b\/([^/]+)\/o\/(.+)$/);
+    if (!match) return null;
+    const bucket = decodeURIComponent(match[1]);
+    const objectPath = decodeURIComponent(match[2]);
+    if (!bucket || !objectPath || objectPath.split('/').some((part) => !part || part === '.' || part === '..')) return null;
+    return { bucket, objectPath };
+  } catch {
+    return null;
+  }
+};
+
+const streamFirebaseStorageDocument = async (sourceUrl, res, options) => {
+  if (!adminStorage) throw new Error('Authenticated Firebase Storage delivery is not configured');
+  const reference = parseFirebaseStorageSource(sourceUrl);
+  if (!reference) throw new Error('Invalid Firebase Storage object reference');
+  const file = adminStorage.bucket(reference.bucket).file(reference.objectPath);
+  const [metadata] = await file.getMetadata();
+  const total = Number(metadata.size);
+  if (!Number.isSafeInteger(total) || total < 0) throw new Error('Firebase Storage returned invalid file metadata');
+
+  let start = 0, end = Math.max(0, total - 1), status = 200;
+  if (options.rangeHeader) {
+    const match = options.rangeHeader.match(/^bytes=(\d*)-(\d*)$/);
+    if (!match || (!match[1] && !match[2])) {
+      res.setHeader('Content-Range', 'bytes */' + total);
+      return res.status(416).end();
+    }
+    if (!match[1]) {
+      const suffix = Number(match[2]);
+      start = Math.max(0, total - suffix);
+    } else {
+      start = Number(match[1]);
+      if (match[2]) end = Math.min(end, Number(match[2]));
+    }
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= total) {
+      res.setHeader('Content-Range', 'bytes */' + total);
+      return res.status(416).end();
+    }
+    status = 206;
+  }
+
+  const filename = options.filename;
+  res.status(status);
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Content-Type', metadata.contentType || mimeTypeFromFilename(filename));
+  res.setHeader('Content-Length', String(total === 0 ? 0 : end - start + 1));
+  res.setHeader('Content-Disposition', buildContentDisposition(options.download ? 'attachment' : 'inline', filename));
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (status === 206) res.setHeader('Content-Range', 'bytes ' + start + '-' + end + '/' + total);
+  const stream = total === 0 ? file.createReadStream() : file.createReadStream({ start, end });
+  stream.on('error', (error) => {
+    console.error('[DOCUMENT] Firebase Storage stream failed:', error?.message || error);
+    if (!res.headersSent) res.status(502).end();
+    else res.destroy(error);
+  });
+  return stream.pipe(res);
+};
+
 const sendDocument = async (documentData, req, res) => {
     const sourceCandidates = [
       documentData.fileUrl, documentData.fileURL, documentData.file_url,
@@ -1421,6 +1494,14 @@ const sendDocument = async (documentData, req, res) => {
 
     res.setHeader('Cache-Control', 'private, no-store');
     const rangeHeader = String(req.headers.range || '');
+
+    if (provider === 'firebase-storage') {
+      return streamFirebaseStorageDocument(sourceUrl, res, {
+        filename: filenameHint,
+        download,
+        rangeHeader
+      });
+    }
 
     if (provider === 'icedrive') {
       const resolved = await fetchIcedrivePreview(sourceUrl);
@@ -1593,6 +1674,17 @@ const toDate = (value) => {
 const resourceIndexCache = { data: null, cachedAt: 0 };
 const RESOURCE_INDEX_CACHE_MS = 6 * 60 * 60 * 1000; // Reuse the catalogue index for six hours to reduce repeated full collection-group scans.
 const RESOURCE_INDEX_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
+
+const sanitizePublicResourceIndex = (index) => ({
+  ...index,
+  data: (Array.isArray(index?.data) ? index.data : []).map((record) =>
+    sanitizeResourceDocument({
+      id: record?.id,
+      path: record?.fullPath || record?.path || '',
+      data: record
+    })
+  )
+});
 let resourceIndexFailureAt = 0;
 let resourceIndexFailureError = null;
 // Prevent several users hitting the first-load cache miss from launching
@@ -2186,12 +2278,14 @@ app.get('/api/resources/index', async (req, res) => {
   const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
   try {
     if (resourceIndexCache.data && Date.now() - resourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
-      return res.json({ ...resourceIndexCache.data, data: resourceIndexCache.data.data.slice(0, limit) });
+      const safeIndex = sanitizePublicResourceIndex(resourceIndexCache.data);
+      return res.json({ ...safeIndex, data: safeIndex.data.slice(0, limit) });
     }
 
     if (resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
       if (resourceIndexCache.data) {
-        return res.json({ ...resourceIndexCache.data, stale: true, data: resourceIndexCache.data.data.slice(0, limit) });
+        const safeIndex = sanitizePublicResourceIndex(resourceIndexCache.data);
+        return res.json({ ...safeIndex, stale: true, data: safeIndex.data.slice(0, limit) });
       }
       return res.status(503).json({ success: false, quotaExceeded: true, error: resourceIndexFailureError || 'Resource index temporarily unavailable', data: [], courseCounts: [], totalDocuments: 0 });
     }
@@ -2213,7 +2307,8 @@ app.get('/api/resources/index', async (req, res) => {
     }
 
     const result = await resourceIndexRefreshPromise;
-    return res.json({ ...result, data: result.data.slice(0, limit) });
+    const safeIndex = sanitizePublicResourceIndex(result);
+    return res.json({ ...safeIndex, data: safeIndex.data.slice(0, limit) });
   } catch (error) {
     console.error('[RESOURCES] Resource index failed:', {
       code: error?.code,
@@ -2228,9 +2323,9 @@ app.get('/api/resources/index', async (req, res) => {
     // incident instead of making every request fail.
     if (resourceIndexCache.data) {
       return res.json({
-        ...resourceIndexCache.data,
+        ...sanitizePublicResourceIndex(resourceIndexCache.data),
         stale: true,
-        data: resourceIndexCache.data.data.slice(0, limit)
+        data: sanitizePublicResourceIndex(resourceIndexCache.data).data.slice(0, limit)
       });
     }
 
