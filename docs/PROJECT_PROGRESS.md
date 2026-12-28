@@ -437,3 +437,26 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Progress-log latest branch commit at this update: `b755dc6f7d719fcd3d1dfeb0bfdd17f937561252`.
 - PR #87's branch head is updated by progress-only commits after the validated code commit `26802c5c73b2c61468aa2dbfff5ade6daa5d1956`; no Worker source changed after that CI run.
 - PR #85 and #86 are currently reported mergeable. PR #87 mergeability has fluctuated during GitHub's recalculation after branch updates; recheck it before any merge operation. All remain draft and unmerged.
+
+
+## 2026-12-28 — Fail-closed provider inventory accounting
+
+### Live production finding
+- Read-only Cloudflare D1 inspection confirmed the production database currently contains the legacy `medidocs_storage_usage` table but not the multi-account tables introduced by migration 0003.
+- Both legacy provider counters currently report `used_bytes=0`. This is a ledger value only; it does not prove that the R2 bucket or B2 bucket contains no objects.
+- Cloudflare account R2 bucket listing confirms `medidocs-files` exists. The Cloudflare management API listing did not provide an object inventory. No provider objects were listed, changed, or deleted.
+- PR #87 head before this change: `97d8c8460411d3d3023d1844aad51d5d77575e4f`; PR #87 is open, draft, unmerged, and currently reports mergeable.
+
+### Changes prepared on `feature/storage-hardening`
+- Added migration `0005_storage_inventory_guard.sql` after migration 0004. New bucket inventory state defaults to `pending`; it stores verified object count, byte total, timestamp, and operator evidence/reason.
+- Updated both bucket selection and the transactional pending-upload capacity recheck to require `inventory_status='verified'`.
+- Exposed inventory snapshot fields through the authenticated registry endpoint.
+- Added regression coverage asserting that both allocator selection and the atomic reservation statement enforce the inventory gate.
+- Expanded `docs/STORAGE_RECONCILIATION.md` with the manual inventory prerequisites, fail-closed behavior, and external-mutation warning.
+- This is intentionally a fail-closed gate, not yet an automated inventory scanner or an operator attestation endpoint. New multi-account uploads remain blocked until a complete inventory workflow is implemented and validated.
+
+### Checks and next steps
+- Run Worker tests, syntax checks, lint, and production build after these changes.
+- Next: implement provider inventory enumeration for R2 and B2 with pagination, then an authenticated reconciliation workflow that records a complete snapshot atomically. Do not trust a manual zero counter as proof of emptiness.
+- Review deletion behavior and add a safe delete lifecycle that updates provider state, object registry, bucket usage, and audit events consistently.
+- Production remains unchanged; do not apply migrations or deploy without explicit approval.
