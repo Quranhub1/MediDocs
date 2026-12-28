@@ -17,3 +17,21 @@ ALTER TABLE medidocs_storage_buckets
 
 ALTER TABLE medidocs_storage_buckets
   ADD COLUMN inventory_reason TEXT;
+
+-- A scan is deliberately paginated so large buckets do not exceed Worker request limits.
+ALTER TABLE medidocs_storage_buckets
+  ADD COLUMN inventory_scan_id TEXT;
+
+ALTER TABLE medidocs_storage_buckets
+  ADD COLUMN inventory_scan_cursor TEXT;
+
+ALTER TABLE medidocs_storage_buckets
+  ADD COLUMN inventory_scan_object_count INTEGER NOT NULL DEFAULT 0
+  CHECK (inventory_scan_object_count >= 0);
+
+ALTER TABLE medidocs_storage_buckets
+  ADD COLUMN inventory_scan_bytes INTEGER NOT NULL DEFAULT 0
+  CHECK (inventory_scan_bytes >= 0);
+
+ALTER TABLE medidocs_storage_buckets
+  ADD COLUMN inventory_scan_started_at TEXT;
