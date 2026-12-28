@@ -407,91 +407,29 @@ export const StudyProvider = ({ children }) => {
   };
 
   const recordLearningReview = async (itemId, rating, metadata = {}) => {
-    if (!currentUser || currentUser.isAnonymous || !db || !itemId) return false;
+    if (!currentUser || currentUser.isAnonymous || !itemId) return false;
     const cleanRating = ['again', 'hard', 'easy'].includes(rating) ? rating : 'again';
     try {
-      const reviewRef = doc(db, 'users', currentUser.uid, 'learningReviews', String(itemId));
-      const studyRef = doc(db, 'userStudyData', currentUser.uid);
-      // Keep performance aggregates keyed by the human-readable course name.
-      // Quiz records may also carry courseId, but LearningHub ranks questions by
-      // course name. Using one canonical key keeps adaptive prioritisation aligned.
-      const courseKey = String(metadata.course || metadata.courseId || 'General')
-        .replaceAll('.', '_')
-        .replaceAll('/', '_')
-        .replaceAll('\\\\', '_')
-        .slice(0, 120) || 'General';
-
-      const result = await runTransaction(db, async (transaction) => {
-        const previousSnap = await transaction.get(reviewRef);
-        const studySnap = await transaction.get(studyRef);
-        const previousData = previousSnap.exists() ? previousSnap.data() : {};
-        const intervals = {
-          again: 1,
-          hard: Math.max(1, Math.round(Number(previousData.interval) || 1)),
-          easy: Math.max(2, Math.round((Number(previousData.interval) || 1) * 2.5))
-        };
-        const interval = intervals[cleanRating];
-        const nextReview = new Date();
-        nextReview.setDate(nextReview.getDate() + interval);
-        const hasCorrect = typeof metadata.correct === 'boolean';
-        const correct = hasCorrect ? metadata.correct : null;
-
-        transaction.set(reviewRef, {
-          itemId: String(itemId),
-          rating: cleanRating,
-          interval,
-          repetitions: cleanRating === 'again' ? 0 : (Number(previousData.repetitions) || 0) + 1,
-          nextReview,
-          correct,
-          course: metadata.course || previousData.course || null,
-          ...metadata,
-          reviewedAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        }, { merge: true });
-
-        const previousStats = studySnap.exists()
-          ? (studySnap.data().learningStatsByCourse || {})
-          : {};
-        const currentStats = previousStats[courseKey] || { attempts: 0, correct: 0 };
-        const nextStats = {
-          attempts: Number(currentStats.attempts) || 0,
-          correct: Number(currentStats.correct) || 0
-        };
-
-        // Only count an answer as a performance attempt when the caller supplied
-        // an explicit correctness value. Re-rating a review without an answer
-        // must not inflate course accuracy.
-        if (hasCorrect) {
-          nextStats.attempts += 1;
-          if (correct) nextStats.correct += 1;
-        }
-
-        const learningStatsByCourse = {
-          ...previousStats,
-          [courseKey]: nextStats
-        };
-        transaction.set(studyRef, {
-          learningStatsByCourse,
-          updatedAt: serverTimestamp()
-        }, { merge: true });
-
-        return { interval, nextReview, correct, learningStatsByCourse };
+      const result = await requestStudyApi('/api/study/reviews', 'POST', {
+        itemId: String(itemId),
+        rating: cleanRating,
+        metadata
       });
-
+      const nextReview = new Date(result.nextReview);
       setLearningStatsByCourse(result.learningStatsByCourse || {});
-      setLearningReviews((prev) => {
+      setLearningReviews((previous) => {
         const next = {
+          ...metadata,
           id: String(itemId),
           itemId: String(itemId),
           rating: cleanRating,
           interval: result.interval,
-          nextReview: result.nextReview,
-          correct: result.correct,
-          ...metadata
+          nextReview,
+          correct: result.correct
         };
-        return [next, ...prev.filter((item) => item.id !== String(itemId))];
+        return [next, ...previous.filter((item) => item.id !== String(itemId))];
       });
-      console.info('[LEARNING] Review saved:', {
+      console.info('[LEARNING] D1 review saved:', {
         itemId: String(itemId),
         rating: cleanRating,
         interval: result.interval,
@@ -499,7 +437,7 @@ export const StudyProvider = ({ children }) => {
       });
       return true;
     } catch (error) {
-      console.error('[LEARNING] Failed to save review:', error);
+      console.error('[LEARNING] Failed to save review in D1:', error);
       return false;
     }
   };
