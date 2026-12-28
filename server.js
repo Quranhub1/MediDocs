@@ -2524,26 +2524,20 @@ app.get('/api/config/paystack', (req, res) => {
 
 app.post('/api/config/paystack', generalLimiter, async (req, res) => {
   try {
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
-    if (!token) return res.status(401).json({ success: false, error: 'Missing authorization token' });
-    if (!adminDb || !adminAuth) return res.status(500).json({ success: false, error: 'Admin SDK not initialized' });
-    let decodedToken;
-    try { decodedToken = await adminAuth.verifyIdToken(token); }
-    catch (error) { return res.status(401).json({ success: false, error: 'Invalid token' }); }
-    if (!isConfiguredAdmin(decodedToken.email)) return res.status(403).json({ success: false, error: 'Forbidden' });
-    const { publicKey, secretKey } = req.body;
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const { publicKey, secretKey } = req.body || {};
     if (!publicKey && !secretKey) return res.status(400).json({ success: false, error: 'At least one key is required' });
     const updateData = { updatedAt: new Date().toISOString() };
-    if (publicKey) updateData.publicKey = publicKey;
-    if (secretKey) updateData.secretKey = secretKey;
-    await adminDb.collection('config').doc('paystack').set(updateData, { merge: true });
+    if (publicKey) updateData.publicKey = String(publicKey).slice(0, 500);
+    if (secretKey) updateData.secretKey = String(secretKey).slice(0, 1000);
+    await d1Client.writeDocument('config/paystack', updateData, true);
     if (publicKey) paystackConfig.publicKey = publicKey;
     if (secretKey) paystackConfig.secretKey = secretKey;
-    res.json({ success: true, message: 'Paystack config updated' });
+    return res.json({ success: true, message: 'Paystack config updated' });
   } catch (error) {
-    console.error('Error updating Paystack config:', error);
-    res.status(500).json({ success: false, error: error.message });
+    console.error('Error updating Paystack config in D1:', error);
+    return res.status(503).json({ success: false, error: 'Unable to update Paystack config' });
   }
 });
 
