@@ -76,7 +76,7 @@ const StudyTimeTracker = () => {
 
       if (Date.now() < retryAfterRef.current) return;
       const seconds = Math.min(3600, Math.floor(pendingSecondsRef.current));
-      if (seconds < MIN_TRACKED_SECONDS || !force && seconds < MIN_TRACKED_SECONDS) return;
+      if (seconds < MIN_TRACKED_SECONDS) return;
 
       pendingSecondsRef.current -= seconds;
       const dateKey = getDateKey(new Date(now));
