@@ -72,7 +72,7 @@ const subscribeToResourceCollection = (resourcePath, onData, onError, normalize 
   const loadD1 = async () => {
     try {
       const result = await fetchResourceCollection(resourcePath);
-      if (disposed || !result.data.length) return false;
+      if (disposed) return false;
       onData(normalize(result.data));
       return true;
     } catch (error) {
