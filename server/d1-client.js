@@ -48,5 +48,7 @@ module.exports = {
   batch: (operations) => request('/v1/documents/batch', { operations }),
   submitPayment: (payload) => request('/v1/payments/submit', payload),
   approvePayment: (payload) => request('/v1/payments/approve', payload),
-  declinePayment: (payload) => request('/v1/payments/decline', payload)
+  declinePayment: (payload) => request('/v1/payments/decline', payload),
+  recordActivitySession: (payload) => request('/v1/activity/session', payload),
+  recordDocumentActivity: (payload) => request('/v1/activity/document-progress', payload)
 };
