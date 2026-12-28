@@ -32,11 +32,11 @@ const collectSourceValues = (data) => {
 const sanitizeResourceDocument = (item) => {
   const data = item?.data && typeof item.data === 'object' ? item.data : {};
   const requiresAuthenticatedContent = collectSourceValues(data).some(isAbsoluteHttpUrl);
-  const safeData = {};
+  const safeData = Object.create(null);
 
   for (const [key, value] of Object.entries(data)) {
     const normalizedKey = key.toLowerCase().replace(/[_-]/g, '');
-    if (SOURCE_LINK_FIELDS.has(normalizedKey) || normalizedKey === 'file') continue;
+    if (SOURCE_LINK_FIELDS.has(normalizedKey) || normalizedKey === 'file' || normalizedKey === 'requiresauthenticatedcontent') continue;
     if (normalizedKey === 'filepath' && isAbsoluteHttpUrl(value)) continue;
     safeData[key] = value;
   }
