@@ -97,11 +97,13 @@ const ADMIN_PROFILE_CACHE_MS = 5 * 60 * 1000;
 
 let adminDb = null;
 let adminAuth = null;
+let adminStorage = null;
 
 try {
   const { cert, getApps, initializeApp } = require('firebase-admin/app');
   const { getAuth } = require('firebase-admin/auth');
   const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+  const { getStorage } = require('firebase-admin/storage');
   global.FirestoreFieldValue = FieldValue;
   if (process.env.FIREBASE_SERVICE_ACCOUNT) {
     const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
@@ -110,6 +112,7 @@ try {
       : initializeApp({ credential: cert(serviceAccount) });
     adminDb = getFirestore(firebaseApp);
     adminAuth = getAuth(firebaseApp);
+    adminStorage = getStorage(firebaseApp);
     console.log('Firebase Admin initialized successfully');
   } else {
     console.warn('Firebase Admin not initialized: FIREBASE_SERVICE_ACCOUNT missing');
@@ -879,6 +882,7 @@ const getCloudProvider = (value) => {
       .replace(/^www\./, '')
       .toLowerCase();
 
+    if (host === 'firebasestorage.googleapis.com') return 'firebase-storage';
     if (host === 'icedrive.net' || host === 'icedrive.io') return 'icedrive';
     if (host === 'mega.nz' || host === 'mega.io' || host === 'mega.co.nz') return 'mega';
     if (
@@ -1388,6 +1392,68 @@ app.get('/api/document/content', async (req, res) => {
   }
 });
 
+const parseFirebaseStorageSource = (value) => {
+  try {
+    const parsed = new URL(String(value || '').trim());
+    if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'firebasestorage.googleapis.com') return null;
+    const match = parsed.pathname.match(/^\/v0\/b\/([^/]+)\/o\/(.+)$/);
+    if (!match) return null;
+    const bucket = decodeURIComponent(match[1]);
+    const objectPath = decodeURIComponent(match[2]);
+    if (!bucket || !objectPath || objectPath.split('/').some((part) => !part || part === '.' || part === '..')) return null;
+    return { bucket, objectPath };
+  } catch {
+    return null;
+  }
+};
+
+const streamFirebaseStorageDocument = async (sourceUrl, res, options) => {
+  if (!adminStorage) throw new Error('Authenticated Firebase Storage delivery is not configured');
+  const reference = parseFirebaseStorageSource(sourceUrl);
+  if (!reference) throw new Error('Invalid Firebase Storage object reference');
+  const file = adminStorage.bucket(reference.bucket).file(reference.objectPath);
+  const [metadata] = await file.getMetadata();
+  const total = Number(metadata.size);
+  if (!Number.isSafeInteger(total) || total < 0) throw new Error('Firebase Storage returned invalid file metadata');
+
+  let start = 0, end = Math.max(0, total - 1), status = 200;
+  if (options.rangeHeader) {
+    const match = options.rangeHeader.match(/^bytes=(\d*)-(\d*)$/);
+    if (!match || (!match[1] && !match[2])) {
+      res.setHeader('Content-Range', 'bytes */' + total);
+      return res.status(416).end();
+    }
+    if (!match[1]) {
+      const suffix = Number(match[2]);
+      start = Math.max(0, total - suffix);
+    } else {
+      start = Number(match[1]);
+      if (match[2]) end = Math.min(end, Number(match[2]));
+    }
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= total) {
+      res.setHeader('Content-Range', 'bytes */' + total);
+      return res.status(416).end();
+    }
+    status = 206;
+  }
+
+  const filename = options.filename;
+  res.status(status);
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Content-Type', metadata.contentType || mimeTypeFromFilename(filename));
+  res.setHeader('Content-Length', String(total === 0 ? 0 : end - start + 1));
+  res.setHeader('Content-Disposition', buildContentDisposition(options.download ? 'attachment' : 'inline', filename));
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (status === 206) res.setHeader('Content-Range', 'bytes ' + start + '-' + end + '/' + total);
+  const stream = total === 0 ? file.createReadStream() : file.createReadStream({ start, end });
+  stream.on('error', (error) => {
+    console.error('[DOCUMENT] Firebase Storage stream failed:', error?.message || error);
+    if (!res.headersSent) res.status(502).end();
+    else res.destroy(error);
+  });
+  return stream.pipe(res);
+};
+
 const sendDocument = async (documentData, req, res) => {
     const sourceCandidates = [
       documentData.fileUrl, documentData.fileURL, documentData.file_url,
@@ -1427,6 +1493,14 @@ const sendDocument = async (documentData, req, res) => {
 
     res.setHeader('Cache-Control', 'private, no-store');
     const rangeHeader = String(req.headers.range || '');
+
+    if (provider === 'firebase-storage') {
+      return streamFirebaseStorageDocument(sourceUrl, res, {
+        filename: filenameHint,
+        download,
+        rangeHeader
+      });
+    }
 
     if (provider === 'icedrive') {
       const resolved = await fetchIcedrivePreview(sourceUrl);
