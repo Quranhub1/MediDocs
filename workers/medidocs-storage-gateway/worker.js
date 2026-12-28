@@ -482,7 +482,7 @@ async function providerInventoryPage(env,bucket,credentials,cursor) {
   const response=await dynamicB2Fetch("GET",bucket,"",credentials,null,null,parts.join("&"));
   if(!response.ok) throw new Error("Backblaze version inventory returned HTTP "+response.status+".");
   const xml=await response.text();
-  const versions=[...xml.matchAll(/<Version(?:\\s[^>]*)?>([\\s\\S]*?)<\\/Version>/gi)];
+  const versions=[...xml.matchAll(/<Version(?:\s[^>]*)?>([\s\S]*?)<\/Version>/gi)];
   const count=versions.length;
   const bytes=versions.reduce((sum,match)=>sum+Number(xmlValue(match[1],"Size")||0),0);
   const truncated=xmlValue(xml,"IsTruncated").toLowerCase()==="true";
