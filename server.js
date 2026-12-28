@@ -2187,31 +2187,16 @@ const dailyReportCache = { data: null, cachedAt: 0 };
 const ADMIN_REPORT_CACHE_MS = 10 * 60 * 1000;
 
 const verifyActivityUser = async (req, res) => {
-  if (!adminAuth || !adminDb) {
-    res.status(503).json({ success: false, error: 'Activity tracking is not configured' });
+  const decoded = await authenticateUserRequest(req, res);
+  if (!decoded) return null;
+  if (!decoded.uid || decoded.firebase?.sign_in_provider === 'anonymous') {
+    res.status(401).json({ success: false, error: 'A registered account is required' });
     return null;
   }
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  if (!token) {
-    res.status(401).json({ success: false, error: 'Authentication required' });
-    return null;
-  }
-  try {
-    const decoded = await adminAuth.verifyIdToken(token);
-    if (!decoded.uid || decoded.firebase?.sign_in_provider === 'anonymous') {
-      res.status(401).json({ success: false, error: 'A registered account is required' });
-      return null;
-    }
-    return decoded;
-  } catch {
-    res.status(401).json({ success: false, error: 'Invalid authentication token' });
-    return null;
-  }
+  return decoded;
 };
 
 const safeActivityId = (value) => String(value || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
-const activitySessionRef = (uid, sessionId) => adminDb.collection('userActivitySessions').doc(`${uid}_${sessionId}`);
 
 app.post('/api/activity/session', async (req, res) => {
   try {
@@ -2222,14 +2207,11 @@ app.post('/api/activity/session', async (req, res) => {
     if (!sessionId || !['start', 'heartbeat', 'end'].includes(action)) {
       return res.status(400).json({ success: false, error: 'Invalid session activity payload' });
     }
-    const ref = activitySessionRef(user.uid, sessionId);
-    const now = new Date();
+    let identity;
     if (action === 'start') {
-      // Profile data is needed only once when a session starts. Reading it on
-      // every heartbeat multiplied Firestore reads for every active user.
-      const profileSnap = await adminDb.collection('users').doc(user.uid).get();
-      const profile = profileSnap.exists ? profileSnap.data() || {} : {};
-      const identity = {
+      const profileResult = await d1Client.getDocument('users/' + user.uid);
+      const profile = profileResult?.document?.data || {};
+      identity = {
         uid: user.uid,
         email: String(user.email || profile.email || '').slice(0, 254),
         name: String(profile.name || user.name || user.email || 'Unknown user').slice(0, 120),
@@ -2238,39 +2220,19 @@ app.post('/api/activity/session', async (req, res) => {
         subscriptionApproved: profile.subscriptionApproved === true,
         subscriptionExpiry: profile.subscriptionExpiry || null
       };
-      await ref.set({
-        ...identity,
-        sessionId,
-        startedAt: global.FirestoreFieldValue.serverTimestamp(),
-        lastSeenAt: global.FirestoreFieldValue.serverTimestamp(),
-        endedAt: null,
-        activeSeconds: 0,
-        status: 'active',
-        userAgent: String(req.headers['user-agent'] || '').slice(0, 240)
-      }, { merge: true });
-    } else {
-      const snap = await ref.get();
-      if (!snap.exists) return res.status(404).json({ success: false, error: 'Session not found' });
-      const previous = snap.data() || {};
-      if (previous.endedAt) return res.json({ success: true, closed: true });
-      const lastSeen = previous.lastSeenAt?.toDate?.() || now;
-      const elapsedSinceHeartbeat = Math.floor((now.getTime() - lastSeen.getTime()) / 1000);
-      const elapsed = elapsedSinceHeartbeat >= 0 && elapsedSinceHeartbeat <= 90 ? elapsedSinceHeartbeat : 0;
-      const patch = {
-        lastSeenAt: global.FirestoreFieldValue.serverTimestamp(),
-        activeSeconds: global.FirestoreFieldValue.increment(elapsed)
-      };
-      if (action === 'end') {
-        patch.endedAt = global.FirestoreFieldValue.serverTimestamp();
-        patch.status = 'ended';
-      }
-      await ref.set(patch, { merge: true });
     }
+    await d1Client.recordActivitySession({
+      userId: user.uid,
+      sessionId,
+      action,
+      identity,
+      userAgent: String(req.headers['user-agent'] || '').slice(0, 240)
+    });
     if (action === 'start' || action === 'end') dailyReportCache.data = null;
     return res.json({ success: true });
   } catch (error) {
-    console.error('[ACTIVITY] Session tracking failed:', error);
-    return res.status(500).json({ success: false, error: 'Unable to record session activity' });
+    console.error('[ACTIVITY] D1 session tracking failed:', error?.message || error);
+    return res.status(503).json({ success: false, error: 'Unable to record session activity' });
   }
 });
 
@@ -2282,26 +2244,22 @@ app.post('/api/activity/document-progress', async (req, res) => {
     const documentId = String(req.body?.documentId || '').slice(0, 500);
     const title = String(req.body?.title || 'Untitled document').slice(0, 240);
     const seconds = Math.max(0, Math.min(90, Math.floor(Number(req.body?.seconds) || 0)));
-    if (!sessionId || !documentId || !seconds) return res.status(400).json({ success: false, error: 'Invalid document activity payload' });
-    // The session document is already namespaced by the authenticated UID.
-    // Avoid a read on every progress heartbeat; a failed analytics write must
-    // never interfere with document delivery.
-    const sessionRef = activitySessionRef(user.uid, sessionId);
+    if (!sessionId || !documentId || !seconds) {
+      return res.status(400).json({ success: false, error: 'Invalid document activity payload' });
+    }
     const safeDocId = crypto.createHash('sha256').update(documentId).digest('hex');
-    await sessionRef.collection('documents').doc(safeDocId).set({
+    await d1Client.recordDocumentActivity({
+      userId: user.uid,
+      sessionId,
       documentId,
+      safeDocId,
       title,
       courseName: String(req.body?.courseName || '').slice(0, 160),
-      seconds: global.FirestoreFieldValue.increment(seconds),
-      lastReadAt: global.FirestoreFieldValue.serverTimestamp()
-    }, { merge: true });
-    // The report is intentionally cached; do not invalidate it for every
-    // reading heartbeat, which would trigger expensive aggregate queries.
+      seconds
+    });
     return res.json({ success: true });
   } catch (error) {
-    // Reading analytics are best-effort. Report the tracking failure without
-    // turning a successful document open into a client-visible failure.
-    console.warn('[ACTIVITY] Document progress write skipped:', error?.code || error?.message || error);
+    console.warn('[ACTIVITY] D1 document progress write skipped:', error?.message || error);
     return res.status(202).json({ success: true, tracked: false });
   }
 });
