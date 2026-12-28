@@ -261,3 +261,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - No production Worker deployment, D1 migration, D1 data mutation, R2/B2 object mutation, secret change, Render deployment, or DNS change was performed.
 - The deployed Worker does not yet include this reconciliation API or the CDN route; all changes remain on the feature branch.
 - Before deployment: wait for the latest CI run; review the full PR stack and migration order; verify reconciliation against disposable R2 and B2 test objects (including same-size overwrites and provider 404/5xx); then request explicit approval before applying migrations or deploying.
+
+### Final checkpoint — latest repository state
+- Progress-log commit: `95bfdd616afd58ea64452072f55a971487adf05b`.
+- PR #87 head at the code checkpoint: `542513b553624e7ebe960a898d464f5ddb865b81`; the subsequent progress-only commit updates the branch head to `95bfdd616afd58ea64452072f55a971487adf05b`.
+- Latest code-head storage run `52330528627`: Worker syntax and `node --test` completed successfully; npm build was still running at the last poll.
+- Latest code-head general CI run `52330535892`: lint passed; production build and output verification were still running at the last poll.
+- GitHub's PR API returned `mergeable=null` / `mergeable_state=unknown` immediately after the progress-only head update, so mergeability is being recalculated. PR remains open, draft, and unmerged.
+- No production migration or deployment was performed.
