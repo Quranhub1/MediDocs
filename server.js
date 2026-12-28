@@ -733,6 +733,26 @@ require('./server/routes/payments')(app, d1Client, {
   writeAdminAuditLog
 });
 
+const icedrivePreviewCache = new Map();
+const ICEDRIVE_PREVIEW_CACHE_MS = 5 * 60 * 1000;
+
+const isAllowedIcedriveShareUrl = (value) => {
+  try {
+    const parsed = new URL(String(value || '').trim());
+    const hostname = parsed.hostname.replace(/^www\\./, '').toLowerCase();
+    return parsed.protocol === 'https:' &&
+      hostname === 'icedrive.net' &&
+      /^\\/s\\/[A-Za-z0-9_-]+$/.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+};
+
+const normalizeRemoteUrl = (value) => {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  return value.trim().replace(/\\\\\\//g, '/').replace(/&amp;/g, '&');
+};
+
 const findPreviewResource = (node, found = { direct: '', thumbnail: '' }) => {
   if (!node || (found.direct && found.thumbnail)) return found;
 
