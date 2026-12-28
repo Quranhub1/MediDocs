@@ -73,3 +73,16 @@ Reconciliation actions are guarded by the pending object's current state. If ano
 - The reconciliation endpoint does not delete provider objects.
 - Apply `0004_storage_pending_reconciliation.sql` only after `0003_multi_account_storage.sql` is present. The Worker must not be deployed before the schema migration is applied.
 - Production migration and Worker deployment require explicit approval. The feature branch has not applied these changes to production.
+
+
+## Provider inventory and capacity safety
+
+A new bucket is not eligible for uploads until its provider inventory has been independently reconciled. The D1 bucket ledger is not proof of provider occupancy: existing R2/B2 objects may predate the multi-account registry, and legacy provider counters may not include them.
+
+Migration `0005_storage_inventory_guard.sql` adds an inventory state to each registered bucket. New buckets default to `pending`. The upload allocator and its transactional reservation recheck require `inventory_status='verified'`; an unverified bucket is deliberately excluded even if its recorded `used_bytes` is zero.
+
+Before enabling a bucket, an operator must obtain a complete provider-side inventory (including all object versions that count toward the provider's billable storage, where applicable), total its object count and bytes, and reconcile the result with the D1 object registry. Record the inventory snapshot and evidence in the operational change record. Do not mark a bucket verified from the current D1 usage counter alone.
+
+The feature branch currently implements the fail-closed gate, not an automated provider inventory scanner or an operator attestation endpoint. Until those workflows are implemented and tested, the new allocator will refuse uploads to these buckets. This is intentional and prevents a zero-initialized ledger from being treated as free capacity.
+
+External provider writes/deletes and console-side object changes can make an inventory snapshot stale. Keep such mutations disabled during normal operation or mark the bucket inventory stale and repeat reconciliation before resuming allocation.
