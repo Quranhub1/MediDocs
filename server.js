@@ -344,6 +344,9 @@ app.put('/api/profile', async (req, res) => {
       patch.photoUpdatedAt = new Date().toISOString();
     }
     if (input.lastLoginAt) patch.lastLoginAt = new Date().toISOString();
+    if (typeof input.lastIP === 'string') patch.lastIP = input.lastIP.slice(0, 100);
+    if (typeof input.lastUserAgent === 'string') patch.lastUserAgent = input.lastUserAgent.slice(0, 300);
+    if (input.incrementLoginCount === true) patch.loginCount = (Number(existing.loginCount) || 0) + 1;
     if (!existing.uid) {
       patch.uid = user.uid;
       patch.email = String(user.email || '').trim().toLowerCase();
