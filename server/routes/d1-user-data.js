@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 
 const COLLECTIONS = new Set(['bookmarks', 'recentSearches']);
+const READ_COLLECTIONS = new Set(['bookmarks', 'recentSearches', 'documentStats', 'learningReviews', 'badges', 'studyNotes', 'flashcards', 'quizzes']);
 const BOOKMARK_FIELDS = [
   'documentId', 'title', 'courseId', 'semesterId', 'unitId', 'filePath',
   'fileUrl', 'fileType', 'fullPath', 'courseName', 'unitName', 'status',
@@ -99,13 +100,26 @@ module.exports = function registerD1UserDataRoutes(app, { adminAuth, d1Client })
     }
   });
 
+  app.get('/api/user-data/study-summary', async (req, res) => {
+    const actor = await authenticateUser(req, res);
+    if (!actor) return;
+    try {
+      const result = await d1Client.getDocument('userStudyData/' + actor.uid);
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.json({ success: true, source: 'cloudflare-d1', data: result.document?.data || null });
+    } catch (error) {
+      console.error('[D1_USER_DATA] Study summary read failed:', error?.message || error);
+      return res.status(502).json({ success: false, source: 'cloudflare-d1', error: 'Study summary is temporarily unavailable' });
+    }
+  });
+
   app.get('/api/user-data/:collection', async (req, res) => {
     const actor = await authenticateUser(req, res);
     if (!actor) return;
     const collection = req.params.collection;
-    if (!COLLECTIONS.has(collection)) return res.status(404).json({ success: false, error: 'User data collection not found' });
+    if (!READ_COLLECTIONS.has(collection)) return res.status(404).json({ success: false, error: 'User data collection not found' });
     try {
-      const result = await d1Client.listDocuments(collection, 'users/' + actor.uid, collection === 'bookmarks' ? 100 : 100, 0);
+      const result = await d1Client.listDocuments(collection, 'users/' + actor.uid, 100, 0);
       const data = (result.documents || []).map((item) => ({ id: item.id, ...(item.data || {}) }))
         .sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0))
         .slice(0, collection === 'bookmarks' ? 100 : 10);
