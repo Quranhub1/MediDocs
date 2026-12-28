@@ -6,6 +6,7 @@ const rateLimit = require('express-rate-limit');
 const app = express();
 const d1Client = require('./server/d1-client');
 const registerD1ResourceReadRoutes = require('./server/routes/d1-resource-reads');
+const registerD1UserDataRoutes = require('./server/routes/d1-user-data');
 const { sanitizeResourceDocument } = require('./server/resource-sanitizer');
 
 app.set('trust proxy', 1);
@@ -121,6 +122,9 @@ try {
 } catch (error) {
   console.error('Firebase Admin initialization error:', error);
 }
+
+// Verify Firebase identity on the server, then scope all user-data paths to the verified UID.
+registerD1UserDataRoutes(app, { adminAuth, d1Client });
 
 const CONFIGURED_ADMIN_EMAILS = new Set([
   ADMIN_EMAIL,
