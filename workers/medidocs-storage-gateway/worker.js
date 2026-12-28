@@ -201,7 +201,7 @@ async function dynamicB2Fetch(method,bucket,key,credentials,body,range,queryStri
   const headers=new Headers({"x-amz-date":amz,"x-amz-content-sha256":payload,"authorization":"AWS4-HMAC-SHA256 Credential="+credentials.keyId+"/"+scope+", SignedHeaders="+signed+", Signature="+sig});
   if(method==="PUT") headers.set("content-type",request.headers.get("content-type")||"application/octet-stream");
   if(range&&method==="GET") headers.set("range",range);
-  return fetch(target,{method,headers,...(method==="PUT"?{body}:{})});
+  try { return await fetch(target,{method,headers,...(method==="PUT"?{body}:{})}); } catch(error) { if(method!=="PUT") throw error; const ambiguous=new Error(error?.message||"Backblaze network request failed."); ambiguous.providerOutcomeAmbiguous=true; throw ambiguous; }
 }
 
 async function verifyAccount(env,accountId) {
