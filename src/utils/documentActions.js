@@ -1,5 +1,6 @@
 // Shared helpers for "Read Online" and "Download" actions on documents.
-import { auth } from '../firebase';
+import { getBlob, getStorage, ref } from 'firebase/storage';
+import { auth, storage } from '../firebase';
 
 export const getDocumentUrl = (doc) => {
   if (!doc || typeof doc !== 'object') return null;
@@ -132,6 +133,7 @@ export const getDocumentContentUrl = (doc, options = {}) => {
   const url = getDocumentUrl(doc);
   const documentPath = getDocumentFullPath(doc);
   const requiresProxy = doc?.requiresAuthenticatedContent === true || isCloudDocumentUrl(url);
+  const requiresFirebaseStorage = doc?.requiresFirebaseStorageAuth === true;
   if (!requiresProxy || !documentPath) return null;
 
   const params = new URLSearchParams();
@@ -151,7 +153,7 @@ export const readOnline = (doc) => {
     title: doc?.title || null,
     authenticatedProxy: requiresProxy
   });
-  if (!url && !requiresProxy) {
+  if (!url && !requiresProxy && !requiresFirebaseStorage) {
     window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
       detail: { action: 'read', message: 'No read online link available for this document.' }
     }));
@@ -167,13 +169,14 @@ export const readOnline = (doc) => {
 export const downloadDocument = async (doc) => {
   const url = getDocumentUrl(doc);
   const requiresProxy = doc?.requiresAuthenticatedContent === true || isCloudDocumentUrl(url);
+  const requiresFirebaseStorage = doc?.requiresFirebaseStorageAuth === true;
   console.info('[DocumentActions] download', {
     id: doc?.id || null,
     title: doc?.title || null,
     authenticatedProxy: requiresProxy
   });
 
-  if (!url && !requiresProxy) {
+  if (!url && !requiresProxy && !requiresFirebaseStorage) {
     window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
       detail: { action: 'download', message: 'No download link available for this document.' }
     }));
@@ -183,6 +186,34 @@ export const downloadDocument = async (doc) => {
   const normalizedDoc = { ...doc, fileUrl: url };
   const fileName = getDocumentFileName(normalizedDoc);
   const cloudDownloadUrl = getDocumentContentUrl(normalizedDoc, { download: true });
+
+  if (requiresFirebaseStorage) {
+    if (!storage || !auth?.currentUser || auth.currentUser.isAnonymous || !doc?.legacyStoragePath) {
+      window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
+        detail: { action: 'download', message: 'Sign in with a registered MediDocs account to download this document.' }
+      }));
+      return;
+    }
+    try {
+      const firebaseStorage = doc.legacyStorageBucket
+        ? getStorage(storage.app, `gs://${doc.legacyStorageBucket}`)
+        : storage;
+      const blob = await getBlob(ref(firebaseStorage, doc.legacyStoragePath));
+      const blobUrl = window.URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = blobUrl;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
+    } catch (error) {
+      window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
+        detail: { action: 'download', message: error?.message || 'Unable to download this document.' }
+      }));
+    }
+    return;
+  }
 
   if (requiresProxy) {
     if (!cloudDownloadUrl || !auth?.currentUser || auth.currentUser.isAnonymous) {
