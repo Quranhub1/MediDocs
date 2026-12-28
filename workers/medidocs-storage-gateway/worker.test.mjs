@@ -853,7 +853,7 @@ function versionReconciliationFixture(headStatus) {
   const row={id:"version-pending-1",bucket_id:"b2-primary-bucket",object_id:"b2-object",object_key:"documents/private/history.pdf",provider_version_id:"old-version-123",size_bytes:7,is_latest:0,state:"pending_delete",bucket_name:"medidocs-archive",endpoint:"https://s3.us-east-005.backblazeb2.com",region:"us-east-005",account_status:"active"};
   const batches=[];
   const db={
-    prepare(sql){return {sql,bind(...args){return {sql,args,async first(){return sql.includes("FROM medidocs_storage_object_versions v")?row:null;}};};}},
+    prepare(sql){return {sql,bind(...args){return {sql,args,async first(){return sql.includes("FROM medidocs_storage_object_versions v")?row:null;}};}};},
     async batch(items){batches.push(items);return items.map(()=>({meta:{changes:1}}));}
   };
   return {row,batches,env:{MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",B2_KEY_ID:"test-key-id",B2_APPLICATION_KEY:"test-application-key"},headStatus};
