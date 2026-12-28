@@ -626,6 +626,7 @@ test("provider inventory verifies an R2 bucket only when the complete listing ma
   assert.deepEqual(data.ledger,{objectCount:1,bytes:7,pendingCount:0});
   assert.match(statements[0].sql,/inventory_status/);
   assert.ok(statements[0].sql.includes("NOT EXISTS (SELECT 1 FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending')"));
+  assert.ok(statements[0].sql.includes("NOT EXISTS (SELECT 1 FROM medidocs_storage_object_versions WHERE bucket_id=? AND state='pending_delete')"));
   assert.match(statements[1].sql,/inventory_status=\?/);
   assert.match(statements[2].sql,/INSERT INTO medidocs_storage_events/);
 });
