@@ -490,3 +490,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Commits: 9f01971240245df323161e7111237664853334fb (scanner endpoint); a81b0a042938c5395647f7cee32bbf5c8544ad37 (scan state migration); 955cd07abd7fe54d98ca6ca7bc6c7cb54f3dcda3 (legacy B2 credentials compatibility); aaf1d5154b6c8e2bb8c7ec3d95aff4d394dd8a7b and bfe79b5a17faf59fb8bc83261ab38a8934f8f6fe (inventory tests); 2a5a64bdd371b1e0ec9dbdcf5c29e6527c8be0d4 (pagination test); 9ff939964cef228d16224856980c6db187d73c9d (pagination and totals validation).
 - This code is not deployed. Migration 0005 remains unapplied in production. Provider inventory requests have not been run against live buckets.
 - Next: verify current PR CI, add B2 ListObjectVersions pagination regression coverage, then design the deletion state machine. B2 inventory requires a key with list-version permission; if the provider denies it, the bucket remains pending and cannot allocate uploads.
+
+
+### Inventory scanner validation correction — 2026-12-28
+- Storage run 208 (52352021883) caught a JavaScript syntax error in the Backblaze XML Version parser: the generated regular expression contained double-escaped backslashes and an invalid closing-tag escape.
+- Corrected the regex in commit 0140bca04c7b425334238f2bf343f4dd945acf6d. The scanner implementation now includes R2 pagination, B2 ListObjectVersions pagination, safe count/byte total checks, scan concurrency guards, and fail-closed D1 comparison.
+- Added B2 pagination regression coverage in commit b6f3737b15175c463268232bbda84312bb787af9. The storage workflow for commit 0140bca04c7b425334238f2bf343f4dd945acf6d is run 214 (52352171361); it was still installing dependencies at the latest check, so no passing syntax/test result is claimed yet.
+- General CI run 820 (52352021834) passed lint, production build, and build-output verification on the inventory scanner changes before the final B2 test and regex correction. A fresh general CI run for the latest head is still required.
+- PR #87 currently reports mergeable=true after PR metadata refresh; all PRs remain open and draft. No production migration, deployment, inventory scan, or provider object operation was performed.
+- Next: confirm run 214 passes syntax and all Worker tests; inspect any failing B2/R2 inventory test; then implement provider deletion as a pending, reconcilable state transition. Keep production unchanged.
