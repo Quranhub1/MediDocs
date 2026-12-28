@@ -356,3 +356,30 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - PR #85, #86, and #87 remain open, draft, unmerged; each is currently reported mergeable. Correct merge order remains #85 → #86 → #87.
 - No production Worker deployment, D1 migration, D1 data mutation, bucket mutation, secret change, Render deployment, DNS change, or provider object operation was performed. Migration 0004 remains unapplied.
 - Next: if continuing, perform a final code/security review of the complete PR stack, then request explicit approval before merging or deploying. For deployment, apply migrations 0003 then 0004 in a controlled window, deploy Worker, verify private reads and public CDN MISS/HIT, then update Render only after Worker readiness is confirmed.
+
+
+## 2026-12-28 — Atomic upload reservation and stacked CI repair
+
+### Storage reliability review
+- Final review identified a D1 failure window in multi-account uploads: the Worker first marked an object pending, then reserved bucket capacity in a separate D1 operation. A lost reservation response could leave the pending row and capacity counter out of sync; reconciliation could then release bytes that belonged to another concurrent upload.
+- Reworked upload start so pending object metadata and its capacity reservation are written in one D1 batch. The reservation statement is guarded by the preceding statement's `changes()=1`; capacity and active-account state are checked inside the same batch.
+- If the D1 batch response is lost, the Worker does not start a provider PUT. It checks the object state and returns a reconciliation-required response only when a pending row is visible. A uniqueness race against an already-ready object returns HTTP 409.
+- Added regression coverage for capacity-race rejection and ambiguous D1 batch response, and updated R2/B2 upload tests to assert that pending metadata and reservation are committed together.
+- PR #87 commits:
+  - `ff7b193467ca9eece4bf409b85f7daffa9dcfc5c` — atomic pending upload and capacity reservation.
+  - `190786901cb19b1ecd219849057a77968ddacf71` — initial regression coverage.
+  - `20190e434d146e6bd83ba1e558fe3d23f56f1153` — active-account guard and ambiguous D1 response handling.
+  - `cf0f740da429caaa167a826b788734b899823d08` — corrected test doubles for atomic D1 batches.
+
+### Parent PR #85 syntax repair
+- The latest PR #85 merge-ref CI log exposed a remaining malformed document-path regex in `server.js:1795` (`replace(/^\\\\/+/, '')`), which caused ESLint to stop with an unterminated regular expression.
+- Corrected the expression to strip leading forward slashes using `replace(/^\\/+/, '')`.
+- PR #85 commit: `b1425c12871225cb3cdaa9077427fdd14cdaef8a`.
+- PR #86 latest general CI run `52333456208` passed. PR #85's corrected merge-ref CI and PR #87's latest storage/general CI are running; do not mark them green until their final conclusions are confirmed.
+- Earlier PR #87 runs `52348088111`, `52348121795`, `52348201400`, and `52348208459` failed because the new test mocks did not expose SQL on prepared statements and the lost-response test did not simulate a committed pending row. Those test doubles were corrected in commit `cf0f740da429caaa167a826b788734b899823d08`; the newer runs are the authoritative validation.
+
+### Current branch and production state
+- PR #85 head: `b1425c12871225cb3cdaa9077427fdd14cdaef8a`; PR #86 head remains `97796d88769e693e7b22f788056d20ddb599381a`; PR #87 head: `cf0f740da429caaa167a826b788734b899823d08`.
+- All three PRs remain open, draft, unmerged and currently reported mergeable. Merge order remains #85 → #86 → #87.
+- No production Worker deployment, D1 migration, D1 data mutation, provider object operation, bucket change, secret change, Render deployment, DNS change, or CDN configuration change was performed. Migration 0004 remains unapplied.
+- Next: confirm latest CI runs; if green, continue final review of reconciliation rollback and concurrency paths, then keep the stack awaiting explicit merge/deployment approval.
