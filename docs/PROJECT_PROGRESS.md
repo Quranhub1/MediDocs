@@ -372,7 +372,7 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
   - `cf0f740da429caaa167a826b788734b899823d08` — corrected test doubles for atomic D1 batches.
 
 ### Parent PR #85 syntax repair
-- The latest PR #85 merge-ref CI log exposed a remaining malformed document-path regex in `server.js:1795` (`replace(/^\\\\/+/, '')`), which caused ESLint to stop with an unterminated regular expression.
+- The latest PR #85 merge-ref CI log exposed a remaining malformed document-path regex in `server.js:1795` (`replace(/^\\/+/, '')`), which caused ESLint to stop with an unterminated regular expression.
 - Corrected the expression to strip leading forward slashes using `replace(/^\\/+/, '')`.
 - PR #85 commit: `b1425c12871225cb3cdaa9077427fdd14cdaef8a`.
 - PR #86 latest general CI run `52333456208` passed. PR #85's corrected merge-ref CI and PR #87's latest storage/general CI are running; do not mark them green until their final conclusions are confirmed.
