@@ -591,73 +591,55 @@ export const StudyProvider = ({ children }) => {
   };
 
   const createFlashcard = async (front, back, courseId = null, unitId = null) => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       addToast('Please sign in before creating flashcards', 'error');
       return null;
     }
-
     const cleanFront = String(front || '').trim();
     const cleanBack = String(back || '').trim();
     if (!cleanFront || !cleanBack) {
       addToast('Both the front and back of the flashcard are required', 'error');
       return null;
     }
-
     try {
-      const cardRef = doc(collection(db, 'users', currentUser.uid, 'flashcards'));
+      const now = new Date().toISOString();
       const card = {
         front: cleanFront,
         back: cleanBack,
         courseId: courseId || null,
         unitId: unitId || null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-        nextReview: serverTimestamp(),
+        createdAt: now,
+        updatedAt: now,
+        nextReview: now,
         interval: 1,
         repetitions: 0,
         easeFactor: 2.5
       };
-
-      // setDoc returns void. Always use the generated ref for the id.
-      await setDoc(cardRef, card);
-      const saved = {
-        ...card,
-        id: cardRef.id,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        nextReview: new Date()
-      };
+      const result = await requestStudyApi('/api/study/collections/flashcards', 'POST', { data: card });
+      const saved = result.data;
       setFlashcards((prev) => [saved, ...prev]);
-      console.info('[FLASHCARDS] Saved card:', cardRef.id);
       addToast('Flashcard saved!', 'success');
       return saved;
     } catch (error) {
-      console.error('[FLASHCARDS] Failed to save card:', error);
+      console.error('[FLASHCARDS] Failed to save card in D1:', error);
       addToast(`Failed to save flashcard: ${error.message || 'unknown error'}`, 'error');
       return null;
     }
   };
 
   const updateFlashcardReview = async (flashcardId, quality) => {
-    if (!currentUser || currentUser.isAnonymous || !db || !flashcardId) return false;
-
+    if (!currentUser || currentUser.isAnonymous || !flashcardId) return false;
     const numericQuality = Math.max(0, Math.min(5, Number(quality)));
     const flashcard = flashcards.find((item) => item.id === flashcardId);
     if (!flashcard) {
       console.error('[FLASHCARDS] Card not found in local state:', flashcardId);
       return false;
     }
-
     try {
       let interval = Number(flashcard.interval) || 1;
       let repetitions = Number(flashcard.repetitions) || 0;
       let easeFactor = Number(flashcard.easeFactor) || 2.5;
-
-      easeFactor = Math.max(
-        1.3,
-        easeFactor + (0.1 - (5 - numericQuality) * (0.08 + (5 - numericQuality) * 0.02))
-      );
-
+      easeFactor = Math.max(1.3, easeFactor + (0.1 - (5 - numericQuality) * (0.08 + (5 - numericQuality) * 0.02)));
       if (numericQuality >= 3) {
         repetitions += 1;
         interval = repetitions === 1 ? 1 : repetitions === 2 ? 6 : Math.max(1, Math.round(interval * easeFactor));
@@ -665,190 +647,147 @@ export const StudyProvider = ({ children }) => {
         repetitions = 0;
         interval = 1;
       }
-
       const nextReview = new Date();
       nextReview.setDate(nextReview.getDate() + interval);
-
-      await updateDoc(doc(db, 'users', currentUser.uid, 'flashcards', flashcardId), {
-        interval,
-        repetitions,
-        easeFactor,
-        nextReview,
-        updatedAt: serverTimestamp()
+      const updatedAt = new Date().toISOString();
+      await requestStudyApi(`/api/study/collections/flashcards/${encodeURIComponent(flashcardId)}`, 'PATCH', {
+        data: { interval, repetitions, easeFactor, nextReview: nextReview.toISOString(), updatedAt }
       });
-
       setFlashcards((prev) => prev.map((item) =>
-        item.id === flashcardId
-          ? { ...item, interval, repetitions, easeFactor, nextReview, updatedAt: new Date() }
-          : item
+        item.id === flashcardId ? { ...item, interval, repetitions, easeFactor, nextReview, updatedAt } : item
       ));
-      console.info('[FLASHCARDS] Review saved:', { flashcardId, quality: numericQuality, interval, nextReview });
       return true;
     } catch (error) {
-      console.error('[FLASHCARDS] Failed to save review:', error);
+      console.error('[FLASHCARDS] Failed to save review in D1:', error);
       addToast('Failed to save flashcard progress', 'error');
       return false;
     }
   };
 
   const createQuiz = async (questions, courseId = null, unitId = null) => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       addToast('Please sign in before creating a quiz', 'error');
       return null;
     }
     try {
-      const quizRef = doc(collection(db, 'users', currentUser.uid, 'quizzes'));
       const quiz = {
         questions: Array.isArray(questions) ? questions : [],
         courseId: courseId || null,
         unitId: unitId || null,
-        createdAt: serverTimestamp(),
+        createdAt: new Date().toISOString(),
         completed: false,
         score: 0
       };
-      await setDoc(quizRef, quiz);
-      const saved = { id: quizRef.id, ...quiz, createdAt: new Date() };
+      const result = await requestStudyApi('/api/study/collections/quizzes', 'POST', { data: quiz });
+      const saved = result.data;
       setQuizzes((prev) => [saved, ...prev]);
-      console.info('[QUIZ] Created quiz record:', quizRef.id);
       return saved;
     } catch (error) {
-      console.error('[QUIZ] Failed to create quiz:', error);
+      console.error('[QUIZ] Failed to create D1 quiz record:', error);
       addToast('Failed to create quiz', 'error');
       return null;
     }
   };
 
   const submitQuizResult = async (quizId, score, totalQuestions, metadata = {}) => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       addToast('Please sign in to save quiz progress', 'error');
       return false;
     }
-
     try {
       const scoreValue = Number(score) || 0;
       const totalValue = Number(totalQuestions) || 0;
-      const ref = doc(db, 'users', currentUser.uid, 'quizzes', String(quizId));
-
-      await setDoc(ref, {
+      const patch = {
         quizId: String(quizId),
         score: scoreValue,
         totalQuestions: totalValue,
         percentage: totalValue ? Math.round((scoreValue / totalValue) * 100) : 0,
         completed: true,
         ...metadata,
-        completedAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      }, { merge: true });
-
+        completedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      await requestStudyApi(`/api/study/collections/quizzes/${encodeURIComponent(String(quizId))}`, 'PATCH', { data: patch });
       setQuizzes((prev) => {
         const existing = prev.find((item) => item.id === String(quizId));
-        const updated = {
-          ...(existing || {}),
-          id: String(quizId),
-          quizId: String(quizId),
-          score: scoreValue,
-          totalQuestions: totalValue,
-          completed: true,
-          ...metadata
-        };
-        return existing
-          ? prev.map((item) => item.id === String(quizId) ? updated : item)
-          : [updated, ...prev];
+        const updated = { ...(existing || {}), id: String(quizId), ...patch };
+        return existing ? prev.map((item) => item.id === String(quizId) ? updated : item) : [updated, ...prev];
       });
-
       addToast(`Quiz saved! Score: ${scoreValue}/${totalValue}`, 'success');
-      console.info('[QUIZ] Result saved:', {
-        quizId: String(quizId),
-        score: scoreValue,
-        totalQuestions: totalValue
-      });
       return true;
     } catch (error) {
-      console.error('[QUIZ] Failed to save result:', error);
+      console.error('[QUIZ] Failed to save D1 result:', error);
       addToast(`Failed to save quiz result: ${error.message || 'unknown error'}`, 'error');
       return false;
     }
   };
 
   const addStudyNote = async (content, courseId = null, unitId = null, documentId = null) => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       addToast('Please sign in before saving notes', 'error');
       return null;
     }
-
     const cleanContent = String(content || '').trim();
     if (!cleanContent) {
       addToast('Write something before saving the note', 'error');
       return null;
     }
-
     try {
-      const noteRef = doc(collection(db, 'users', currentUser.uid, 'studyNotes'));
+      const now = new Date().toISOString();
       const note = {
         content: cleanContent,
         courseId: courseId || null,
         unitId: unitId || null,
         documentId: documentId || null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+        createdAt: now,
+        updatedAt: now,
         shared: false
       };
-
-      await setDoc(noteRef, note);
-      const saved = {
-        ...note,
-        id: noteRef.id,
-        createdAt: new Date(),
-        updatedAt: new Date()
-      };
+      const result = await requestStudyApi('/api/study/collections/studyNotes', 'POST', { data: note });
+      const saved = result.data;
       setStudyNotes((prev) => [saved, ...prev]);
-      console.info('[NOTES] Saved note:', noteRef.id);
       addToast('Note saved to your account!', 'success');
       return saved;
     } catch (error) {
-      console.error('[NOTES] Failed to save note:', error);
+      console.error('[NOTES] Failed to save D1 note:', error);
       addToast(`Failed to save note: ${error.message || 'unknown error'}`, 'error');
       return null;
     }
   };
 
   const updateStudyNote = async (noteId, content) => {
-    if (!currentUser || currentUser.isAnonymous || !db || !noteId) return false;
-    const cleanContent = String(content || '').trim();
-    if (!cleanContent) return false;
-
+    if (!currentUser || currentUser.isAnonymous || !noteId) return false;
     try {
-      await updateDoc(doc(db, 'users', currentUser.uid, 'studyNotes', noteId), {
-        content: cleanContent,
-        updatedAt: serverTimestamp()
+      const updatedAt = new Date().toISOString();
+      await requestStudyApi(`/api/study/collections/studyNotes/${encodeURIComponent(noteId)}`, 'PATCH', {
+        data: { content: String(content || '').trim(), updatedAt }
       });
       setStudyNotes((prev) => prev.map((note) =>
-        note.id === noteId ? { ...note, content: cleanContent, updatedAt: new Date() } : note
+        note.id === noteId ? { ...note, content: String(content || '').trim(), updatedAt } : note
       ));
+      addToast('Note updated successfully', 'success');
       return true;
     } catch (error) {
-      console.error('[NOTES] Failed to update note:', error);
+      console.error('[NOTES] Failed to update D1 note:', error);
       addToast('Failed to update note', 'error');
       return false;
     }
   };
 
   const shareStudyNote = async (noteId) => {
-    if (!currentUser || currentUser.isAnonymous || !db || !noteId) return false;
+    if (!currentUser || currentUser.isAnonymous || !noteId) return false;
     try {
-      await updateDoc(doc(db, 'users', currentUser.uid, 'studyNotes', noteId), {
-        shared: true,
-        sharedAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
+      const sharedAt = new Date().toISOString();
+      await requestStudyApi(`/api/study/collections/studyNotes/${encodeURIComponent(noteId)}`, 'PATCH', {
+        data: { shared: true, sharedAt, updatedAt: sharedAt }
       });
       setStudyNotes((prev) => prev.map((note) =>
-        note.id === noteId ? { ...note, shared: true, sharedAt: new Date() } : note
+        note.id === noteId ? { ...note, shared: true, sharedAt, updatedAt: sharedAt } : note
       ));
-      addToast('Note shared with classmates!', 'success');
+      addToast('Note marked as shared', 'success');
       return true;
     } catch (error) {
-      console.error('[NOTES] Failed to share note:', error);
-      addToast('Failed to share note', 'error');
+      console.error('[NOTES] Failed to update shared status in D1:', error);
       return false;
     }
   };
