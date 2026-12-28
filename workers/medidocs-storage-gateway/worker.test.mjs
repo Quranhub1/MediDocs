@@ -390,3 +390,26 @@ test("ambiguous B2 PUT network failure keeps the new object pending and retains 
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("public asset delivery bypasses a failing edge cache lookup", async () => {
+  const { env, stats } = setup();
+  globalThis.caches.default.match = async () => { throw new Error("simulated cache lookup failure"); };
+  const response = await worker.fetch(new Request(assetUrl), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("x-medidocs-cache"), "BYPASS");
+  assert.equal(await response.text(), "medidoc");
+  assert.equal(stats().reads, 1);
+  assert.equal(stats().cacheEntries, 0);
+});
+
+test("public asset delivery succeeds when edge cache storage fails", async () => {
+  const { env, stats } = setup();
+  globalThis.caches.default.put = async () => { throw new Error("simulated cache write failure"); };
+  const response = await worker.fetch(new Request(assetUrl), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("x-medidocs-cache"), "BYPASS");
+  assert.equal(await response.text(), "medidoc");
+  assert.equal(stats().reads, 1);
+  assert.equal(stats().cacheEntries, 0);
+});
