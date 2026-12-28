@@ -363,12 +363,37 @@ app.patch('/api/admin/user-profile', async (req, res) => {
     if (!/^[A-Za-z0-9:_-]{1,160}$/.test(uid) || !input || typeof input !== 'object' || Array.isArray(input)) {
       return res.status(400).json({ success: false, error: 'Invalid user profile update' });
     }
-    const allowed = new Set(['banned', 'subscription', 'subscriptionPlan', 'subscriptionApproved', 'subscriptionStatus', 'subscriptionExpiry']);
+    const allowed = new Set([
+      'banned', 'subscription', 'subscriptionPlan', 'subscriptionApproved',
+      'subscriptionStatus', 'subscriptionExpiry', 'activationNoticeId', 'activationNotice'
+    ]);
     const patch = {};
     for (const [key, value] of Object.entries(input)) {
       if (!allowed.has(key)) return res.status(400).json({ success: false, error: 'Unsupported profile field: ' + key });
       if (key === 'banned' || key === 'subscriptionApproved') {
         if (typeof value !== 'boolean') return res.status(400).json({ success: false, error: 'Invalid boolean profile field' });
+      } else if (key === 'activationNoticeId') {
+        if (typeof value !== 'string' || value.length > 180) return res.status(400).json({ success: false, error: 'Invalid activation notice ID' });
+      } else if (key === 'activationNotice') {
+        if (!value || typeof value !== 'object' || Array.isArray(value) ||
+            typeof value.title !== 'string' || value.title.length > 160 ||
+            typeof value.message !== 'string' || value.message.length > 1000 ||
+            typeof value.plan !== 'string' || value.plan.length > 100 ||
+            !Number.isFinite(Number(value.durationDays)) ||
+            typeof value.expiresAt !== 'string' || typeof value.createdAt !== 'string' ||
+            typeof value.read !== 'boolean') {
+          return res.status(400).json({ success: false, error: 'Invalid activation notice' });
+        }
+        patch[key] = {
+          title: value.title,
+          message: value.message,
+          plan: value.plan,
+          durationDays: Number(value.durationDays),
+          expiresAt: value.expiresAt,
+          createdAt: value.createdAt,
+          read: value.read
+        };
+        continue;
       } else if (value !== null && !['string', 'number'].includes(typeof value)) {
         return res.status(400).json({ success: false, error: 'Invalid profile field value' });
       }
