@@ -253,12 +253,18 @@ async function publicAsset(request,env,url) {
   cacheUrl.searchParams.set("key",key);
   cacheUrl.searchParams.set("v",version);
   const cacheKey=new Request(cacheUrl.toString(),{method:"GET"});
-  if(request.method==="GET"&&!isRange&&cache) {
-    const cached=await cache.match(cacheKey);
-    if(cached) {
-      const headers=new Headers(cached.headers);
-      headers.set("x-medidocs-cache","HIT");
-      return new Response(cached.body,{status:cached.status,statusText:cached.statusText,headers});
+  let cacheAvailable=Boolean(cache);
+  if(request.method==="GET"&&!isRange&&cacheAvailable) {
+    try {
+      const cached=await cache.match(cacheKey);
+      if(cached) {
+        const headers=new Headers(cached.headers);
+        headers.set("x-medidocs-cache","HIT");
+        return new Response(cached.body,{status:cached.status,statusText:cached.statusText,headers});
+      }
+    } catch {
+      // Cache failures must not make an otherwise readable public object unavailable.
+      cacheAvailable=false;
     }
   }
 
@@ -286,10 +292,14 @@ async function publicAsset(request,env,url) {
   const responseHeaders=new Headers(upstream.headers);
   responseHeaders.set("cache-control",cacheControl);
   responseHeaders.set("access-control-allow-origin","*");
-  responseHeaders.set("x-medidocs-cache",request.method==="GET"&&!isRange&&cache?"MISS":"BYPASS");
+  responseHeaders.set("x-medidocs-cache",request.method==="GET"&&!isRange&&cacheAvailable?"MISS":"BYPASS");
   const response=new Response(request.method==="HEAD"?null:upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:responseHeaders});
-  if(request.method==="GET"&&!isRange&&cache&&response.status===200) {
-    await cache.put(cacheKey,response.clone());
+  if(request.method==="GET"&&!isRange&&cacheAvailable&&response.status===200) {
+    try {
+      await cache.put(cacheKey,response.clone());
+    } catch {
+      response.headers.set("x-medidocs-cache","BYPASS");
+    }
   }
   return response;
 }
