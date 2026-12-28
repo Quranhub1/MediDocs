@@ -475,8 +475,8 @@ async function handle(request, env) {
         return json({ success: false, error: "Invalid study document event" }, 400);
       }
       const seconds = Math.max(0, Math.min(90, Math.floor(Number(body.seconds) || 0)));
-      if (eventType === "progress" && seconds < 1) {
-        return json({ success: false, error: "Progress seconds must be positive" }, 400);
+      if (eventType === "progress" && seconds < 1 && body.progressPercent == null) {
+        return json({ success: false, error: "Progress seconds or a progress percentage is required" }, 400);
       }
       const progressPercent = body.progressPercent == null
         ? null
