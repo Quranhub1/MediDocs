@@ -60,6 +60,10 @@ For a same-size overwrite, size metadata is inconclusive. Only after independent
 
 Rollback releases the reservation and either restores the prior D1 version timestamp or removes the new pending row. If provider state is missing or ambiguous, the endpoint refuses rollback and leaves the object pending.
 
+## Concurrent reconciliation
+
+Reconciliation actions are guarded by the pending object's current state. If another upload-cleanup or reconciliation request changes the row first, the losing request returns HTTP 409 and does not release the reservation again. Refresh the pending-object list before taking further action; do not retry based on a stale listing.
+
 ## Safety constraints
 
 - Never clear pending rows or reserved capacity manually as a first response.
