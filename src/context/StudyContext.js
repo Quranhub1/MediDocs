@@ -248,14 +248,14 @@ export const StudyProvider = ({ children }) => {
     if (seconds < 1) return false;
     setLoading(true);
     try {
-      await requestStudyApi('/api/study/time', 'POST', {
+      const result = await requestStudyApi('/api/study/time', 'POST', {
         seconds,
         wholeMinutes: Math.floor(addedMinutes),
         dateKey: getDateKey(new Date()),
         status: 'active'
       });
       await loadStreak();
-      await checkAndAwardBadges(streak.current + 1, durationMinutes);
+      await checkAndAwardBadges(Number(result.currentStreak) || streak.current, durationMinutes);
       return true;
     } catch (error) {
       console.error('[STUDY] Failed to record study session in D1:', error);
