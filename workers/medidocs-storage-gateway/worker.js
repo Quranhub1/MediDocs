@@ -128,7 +128,7 @@ async function listRegistry(env) {
     "SELECT id,provider,label,account_email,status,priority,created_at,last_verified_at FROM medidocs_storage_accounts ORDER BY priority,created_at"
   ).all();
   const buckets = await env.MEDIDOCS_STORAGE_DB.prepare(
-    "SELECT id,account_id,bucket_name,endpoint,region,capacity_bytes,used_bytes,reserved_bytes,enabled,priority FROM medidocs_storage_buckets ORDER BY priority,created_at"
+    "SELECT id,account_id,bucket_name,endpoint,region,capacity_bytes,used_bytes,reserved_bytes,inventory_status,inventory_object_count,inventory_bytes,inventory_checked_at,inventory_reason,enabled,priority FROM medidocs_storage_buckets ORDER BY priority,created_at"
   ).all();
   return {accounts:accounts.results||[],buckets:buckets.results||[]};
 }
@@ -165,8 +165,8 @@ async function registerAccount(request,env) {
 }
 async function selectBuckets(env, bytes, requestedBucketId) {
   const query=requestedBucketId
-    ? "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND b.enabled=1 AND a.status='active' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes"
-    : "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.enabled=1 AND a.status='active' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes ORDER BY b.priority,a.priority,b.used_bytes*1.0/MAX(b.capacity_bytes,1),b.created_at";
+    ? "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes"
+    : "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes ORDER BY b.priority,a.priority,b.used_bytes*1.0/MAX(b.capacity_bytes,1),b.created_at";
   const stmt=env.MEDIDOCS_STORAGE_DB.prepare(query);
   const result=requestedBucketId ? await stmt.bind(requestedBucketId,bytes).all() : await stmt.bind(bytes).all();
   return result.results || [];
