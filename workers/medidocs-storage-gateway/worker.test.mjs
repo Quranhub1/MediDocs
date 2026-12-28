@@ -577,6 +577,10 @@ function inventorySetup(providerObjects, ledger={count:1,bytes:7,pending:0}) {
             bucket.inventory_scan_cursor=null;
             bucket.inventory_scan_object_count=0;
             bucket.inventory_scan_bytes=0;
+          } else if(sql.includes("UPDATE medidocs_storage_buckets SET inventory_scan_cursor=?")) {
+            bucket.inventory_scan_cursor=args[0];
+            bucket.inventory_scan_object_count=args[1];
+            bucket.inventory_scan_bytes=args[2];
           }
           return {meta:{changes:1}};
         }
@@ -584,7 +588,8 @@ function inventorySetup(providerObjects, ledger={count:1,bytes:7,pending:0}) {
     },
     async batch(items) { statements.push(...items); return [{meta:{changes:1}},{meta:{changes:1}}]; }
   };
-  return {env:{MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",MEDIDOCS_R2:{async list(){return {objects:providerObjects,truncated:false};}}},bucket,statements};
+  let listCalls=0;
+  return {env:{MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",MEDIDOCS_R2:{async list(){listCalls++;return providerObjects[listCalls-1]||{objects:[],truncated:false};}}},bucket,statements};
 }
 
 test("provider inventory verifies an R2 bucket only when the complete listing matches D1", async () => {
@@ -617,4 +622,22 @@ test("provider inventory requires authentication", async () => {
   const {env}=inventorySetup([{key:"documents/a.pdf",size:7}]);
   const response=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({bucketId:"r2-main",action:"start"})}),env);
   assert.equal(response.status,401);
+});
+
+
+test("provider inventory resumes paginated R2 scans without double-counting pages", async () => {
+  const pages=[
+    {objects:[{key:"documents/a.pdf",size:7}],truncated:true,cursor:"r2-next"},
+    {objects:[{key:"documents/b.pdf",size:5}],truncated:false}
+  ];
+  const {env}=inventorySetup(pages,{count:2,bytes:12,pending:0});
+  const first=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({bucketId:"r2-main",action:"start"})}),env);
+  const firstData=await first.json();
+  assert.equal(firstData.complete,false);
+  assert.equal(firstData.totalObjects,1);
+  const second=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({bucketId:"r2-main",action:"continue",scanId:firstData.scanId})}),env);
+  const secondData=await second.json();
+  assert.equal(secondData.complete,true);
+  assert.equal(secondData.verified,true);
+  assert.deepEqual(secondData.provider,{objectCount:2,bytes:12});
 });
