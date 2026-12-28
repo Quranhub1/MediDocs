@@ -421,10 +421,15 @@ async function deleteB2Version(env,logicalRow,key,providerVersionId) {
   if(row.account_status!=="active") return json({success:false,error:"Storage account is not active."},409);
   if(row.inventory_scan_id) return json({success:false,error:"Provider inventory is in progress; version deletion is paused."},409);
   if(Number(row.is_latest)===1) return json({success:false,error:"The latest B2 version cannot be deleted through historical-version cleanup."},409);
+  let credentials;
+  try {
+    credentials=row.credential_ciphertext?await decryptCredentials(env,row.credential_ciphertext,row.credential_iv):(row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+  } catch {
+    return json({success:false,error:"Backblaze credentials could not be decrypted; deletion was not sent."},503);
+  }
+  if(!credentials) return json({success:false,error:"Backblaze credentials are unavailable; deletion was not sent."},503);
   const locked=await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_object_versions SET state='pending_delete',updated_at=? WHERE id=? AND state='ready' AND is_latest=0 AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=? AND inventory_scan_id IS NULL)").bind(new Date().toISOString(),row.id,row.bucket_id).run();
   if(Number(locked?.meta?.changes||0)!==1) return json({success:false,error:"Provider version changed before deletion could start. Refresh its state."},409);
-  const credentials=row.credential_ciphertext?await decryptCredentials(env,row.credential_ciphertext,row.credential_iv):(row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
-  if(!credentials) { await rollbackB2VersionDelete(env,row,"credentials_unavailable"); return json({success:false,error:"Backblaze credentials are unavailable; deletion was not sent."},503); }
   let response;
   try { response=await dynamicB2Fetch("DELETE",row,key,credentials,null,null,"versionId="+encodeURIComponent(providerVersionId)); }
   catch { return json({success:false,error:"The exact-version delete outcome is ambiguous; version bytes remain charged and require reconciliation.",versionRecordId:row.id,reconciliationRequired:true},503); }
