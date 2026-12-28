@@ -1,12 +1,9 @@
 import {
   collection,
-  collectionGroup,
   getDocs,
   query,
   limit,
   where,
-  getDocsFromCache,
-  onSnapshot,
   updateDoc,
   doc as docRef,
   serverTimestamp,
@@ -228,49 +225,6 @@ export const subscribeToDocuments = (courseId, semesterId, unitId, onData, onErr
 };
 
 
-
-const fetchLatestDocumentsFromFirestore = async (maxItems = 10) => {
-  if (!db) throw new Error('Firestore is not configured');
-
-  const documentsQuery = collectionGroup(db, 'documents');
-  let snapshot = null;
-
-  // During backend/API outages, use local cache only. A network collection-group
-  // query here would repeat the expensive read that may have caused Firestore
-  // RESOURCE_EXHAUSTED and amplify the outage on every homepage load.
-  try {
-    const cached = await getDocsFromCache(documentsQuery);
-    if (!cached.empty) snapshot = cached;
-  } catch {
-    // No local cache is available; return an empty result without network reads.
-  }
-
-  if (!snapshot) return [];
-
-  const data = snapshot.docs.map((item) => {
-    const parts = item.ref.path.split('/');
-    const raw = item.data() || {};
-    const createdAtDate = convertTimestamp(raw.createdAt);
-    return {
-      id: item.id,
-      ...raw,
-      courseId: raw.courseId || parts[1] || '',
-      semesterId: raw.semesterId || parts[3] || '',
-      unitId: raw.unitId || (parts[5] === 'courseunits' ? parts[6] : ''),
-      fullPath: item.ref.path,
-      status: raw.status || 'free',
-      createdAtDate
-    };
-  }).filter((item) => item.status !== 'deleted');
-
-  data.sort((a, b) => {
-    if (String(a.time || '').toLowerCase() === 'latest' && String(b.time || '').toLowerCase() !== 'latest') return -1;
-    if (String(a.time || '').toLowerCase() !== 'latest' && String(b.time || '').toLowerCase() === 'latest') return 1;
-    return (b.createdAtDate?.getTime?.() || 0) - (a.createdAtDate?.getTime?.() || 0);
-  });
-
-  return data.slice(0, Math.max(1, Math.min(50, Number(maxItems) || 10)));
-};
 
 const LATEST_DOCUMENTS_CACHE_KEY = 'medidocs_latest_documents_v1';
 
