@@ -170,7 +170,7 @@ test('profile writes reject invalid profile fields', async () => {
     async getDocument() { assert.fail('invalid profile must not read or write D1'); }
   });
   const res = response();
-  await routes.post('POST /api/user-data/profile')(request({}, { name: { admin: true } }), res);
+  await routes.get('POST /api/user-data/profile')(request({}, { name: { admin: true } }), res);
   assert.equal(res.statusCode, 400);
 });
 
