@@ -52,5 +52,6 @@ module.exports = {
   recordActivitySession: (payload) => request('/v1/activity/session', payload),
   recordDocumentActivity: (payload) => request('/v1/activity/document-progress', payload),
   recordStudyTime: (payload) => request('/v1/study/time', payload),
-  recordStudyDocumentEvent: (payload) => request('/v1/study/document-event', payload)
+  recordStudyDocumentEvent: (payload) => request('/v1/study/document-event', payload),
+  recordLearningReview: (payload) => request('/v1/study/review', payload)
 };
