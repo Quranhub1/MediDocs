@@ -555,3 +555,65 @@ test("new storage account and registration audit event commit atomically while a
   assert.match(batchStatements[1].sql, /INSERT INTO medidocs_storage_buckets/);
   assert.match(batchStatements[2].sql, /INSERT INTO medidocs_storage_events/);
 });
+
+
+function inventorySetup(providerObjects, ledger={count:1,bytes:7,pending:0}) {
+  const bucket={id:"r2-main",account_id:"account-1",provider:"cloudflare-r2",bucket_name:"medidocs-files",enabled:1,capacity_bytes:9500000000,used_bytes:7,reserved_bytes:0,inventory_scan_id:null,inventory_scan_cursor:null,inventory_scan_object_count:0,inventory_scan_bytes:0,account_status:"active"};
+  const statements=[];
+  const db={
+    prepare(sql) {
+      return {sql,bind(...args) { return {
+        sql,args,
+        async first() {
+          if(sql.includes("SELECT b.*")) return {...bucket};
+          if(sql.includes("SELECT COUNT(*) AS count FROM medidocs_storage_objects")) return {count:0};
+          if(sql.includes("SELECT COUNT(*) AS object_count")) return {object_count:ledger.count,bytes:ledger.bytes,pending_count:ledger.pending};
+          return null;
+        },
+        async run() {
+          statements.push({sql,args});
+          if(sql.includes("UPDATE medidocs_storage_buckets SET inventory_status='pending'")) {
+            bucket.inventory_scan_id=args[0];
+            bucket.inventory_scan_cursor=null;
+            bucket.inventory_scan_object_count=0;
+            bucket.inventory_scan_bytes=0;
+          }
+          return {meta:{changes:1}};
+        }
+      }; }};
+    },
+    async batch(items) { statements.push(...items); return [{meta:{changes:1}},{meta:{changes:1}}]; }
+  };
+  return {env:{MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",MEDIDOCS_R2:{async list(){return {objects:providerObjects,truncated:false};}}},bucket,statements};
+}
+
+test("provider inventory verifies an R2 bucket only when the complete listing matches D1", async () => {
+  const {env,statements}=inventorySetup([{key:"documents/a.pdf",size:7}]);
+  const response=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({bucketId:"r2-main",action:"start"})}),env);
+  const data=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(data.complete,true);
+  assert.equal(data.verified,true);
+  assert.deepEqual(data.provider,{objectCount:1,bytes:7});
+  assert.deepEqual(data.ledger,{objectCount:1,bytes:7,pendingCount:0});
+  assert.match(statements[0].sql,/inventory_status/);
+  assert.match(statements[1].sql,/bucket\.inventory\.verified/);
+});
+
+test("provider inventory leaves an R2 bucket stale when provider bytes do not match D1", async () => {
+  const {env}=inventorySetup([{key:"documents/a.pdf",size:7},{key:"legacy/extra.bin",size:5}]);
+  const response=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({bucketId:"r2-main",action:"start"})}),env);
+  const data=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(data.complete,true);
+  assert.equal(data.verified,false);
+  assert.equal(data.provider.objectCount,2);
+  assert.equal(data.provider.bytes,12);
+  assert.match(data.reason,/Inventory mismatch/);
+});
+
+test("provider inventory requires authentication", async () => {
+  const {env}=inventorySetup([{key:"documents/a.pdf",size:7}]);
+  const response=await worker.fetch(new Request("https://gateway.test/v1/admin/inventory",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({bucketId:"r2-main",action:"start"})}),env);
+  assert.equal(response.status,401);
+});
