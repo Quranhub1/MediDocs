@@ -182,7 +182,7 @@ async function ensureProviderCopy(baseUrl, secret, key, bucketId, bytes, content
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
-    process.stdout.write('Dry run: node scripts/migrate-d1-documents-to-r2.js --limit=10 --offset=0\nApply: add --apply and repeat --allow-host=<exact-host> for each approved source host.\n');
+    process.stdout.write('Dry run: node scripts/migrate-d1-documents-to-r2.js --limit=10 --offset=0\\nApply: requires --apply, explicit --allow-host values, and distinct verified --r2-bucket-id / --b2-bucket-id values. Requires the hardened /v2/object gateway and its applied D1 schema.\\n');
     return;
   }
   const d1Url = String(process.env.MEDIDOCS_D1_API_URL || '').replace(/\/+$/, '');
