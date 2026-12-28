@@ -675,3 +675,17 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Important operational constraints remain: production currently lacks the multi-account schema; do not apply migrations piecemeal or treat legacy zero usage counters as proof of empty buckets. Full provider inventory and exact B2 version reconciliation must precede allocation.
 - No production migration, Worker deployment, D1 mutation, provider inventory scan, provider object mutation, Render deployment, DNS change, or secret change was performed.
 - Next: review the complete PR #85/#86/#87 diff for cross-branch integration and deployment prerequisites; retain draft status until the full stack has been reviewed and the operator explicitly approves any production changes.
+
+
+
+## 2026-12-28 — Storage PR stack integrated into migration branch
+
+- Flattened the former stacked PR targets onto `migration/cloudflare-d1` without rewriting or force-pushing any feature branch.
+- Merged PR #85 (R2 + Backblaze B2 gateway) into `migration/cloudflare-d1`: merge commit `e56fb677bd47c5b49942eaa4da210fd00e758ca8`.
+- Merged PR #86 (multi-account storage ledger/admin dashboard) into `migration/cloudflare-d1`: merge commit `0bd62434ea994ee8dfd41b744560736f5b8dfa75`.
+- Merged PR #87 (storage hardening, inventory reconciliation, B2 version ledger, CDN route and tests) into `migration/cloudflare-d1`: merge commit `ab1cc85d6039d5580223a45bbad896aa1cb0fa2e`.
+- Verified all three pull requests are closed with `merged=true`. The final integration order was #85 → #86 → #87.
+- CI evidence on the merged feature heads: PR #85 CI run `52348289223` passed; PR #86 CI run `52333456208` passed; PR #87 storage feature checks `52359989822` and general CI `52359990030` passed. These checks were run before the final base retarget/merge operations; no new post-merge workflow result is claimed here.
+- The complete migration sequence 0003–0008 is now present on `migration/cloudflare-d1`; apply only after separate production approval and a reviewed operational rollout. Inventory verification is still a prerequisite before multi-account allocation.
+- No production D1 migration or mutation, storage Worker deployment, Render deployment, provider inventory scan, provider object mutation, DNS change or secret change was performed. No live CDN cache verification was performed.
+- Next: run/confirm CI on the final `migration/cloudflare-d1` head; perform a staging rollout and controlled R2/B2 upload/read/range/CDN tests; then separately plan production migrations and deployment with explicit approval.
