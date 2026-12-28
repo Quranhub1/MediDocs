@@ -252,6 +252,14 @@ async function handle(request, env) {
       return json({ success: true, path: parts.path });
     }
 
+    if (url.pathname === "/v1/documents/delete-prefix") {
+      const { path } = documentParts(body.prefix);
+      const result = await env.MEDIDOCS_DB.prepare(
+        "DELETE FROM firestore_documents WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'"
+      ).bind(path).run();
+      return json({ success: true, deleted: result.meta?.changes || 0 });
+    }
+
     if (url.pathname === "/v1/documents/delete") {
       const { path } = documentParts(body.path);
       const result = await env.MEDIDOCS_DB.prepare("DELETE FROM firestore_documents WHERE path = ?1").bind(path).run();
