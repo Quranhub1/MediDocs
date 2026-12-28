@@ -146,3 +146,21 @@ test('public resource index endpoint redacts provider links in every indexed doc
   assert.equal(response.result.body.data[0].file, undefined);
   assert.equal(response.result.body.data[0].requiresAuthenticatedContent, true);
 });
+
+test('Firebase Storage download tokens are redacted and converted to authenticated object references', () => {
+  const result = sanitizeResourceDocument({
+    id: 'doc-a',
+    path,
+    data: {
+      title: 'Legacy Firebase file',
+      fileUrl: 'https://firebasestorage.googleapis.com/v0/b/medidocs.appspot.com/o/RESOURCES%2Ffile.pdf?alt=media&token=private-token'
+    }
+  });
+
+  assert.equal(result.fileUrl, undefined);
+  assert.equal(result.requiresAuthenticatedContent, undefined);
+  assert.equal(result.requiresFirebaseStorageAuth, true);
+  assert.equal(result.legacyStorageBucket, 'medidocs.appspot.com');
+  assert.equal(result.legacyStoragePath, 'RESOURCES/file.pdf');
+  assert.equal(JSON.stringify(result).includes('private-token'), false);
+});
