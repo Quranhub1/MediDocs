@@ -54,7 +54,8 @@ const sanitizeResourceDocument = (item) => {
 
   for (const [key, value] of Object.entries(data)) {
     const normalizedKey = key.toLowerCase().replace(/[_-]/g, '');
-    if (SOURCE_LINK_FIELDS.has(normalizedKey) || normalizedKey === 'file' || normalizedKey === 'requiresauthenticatedcontent') continue;
+    if (SOURCE_LINK_FIELDS.has(normalizedKey) || normalizedKey === 'file' ||
+        ['requiresauthenticatedcontent', 'requiresfirebasestorageauth', 'legacystoragebucket', 'legacystoragepath'].includes(normalizedKey)) continue;
     if (normalizedKey === 'filepath' && isAbsoluteHttpUrl(value)) continue;
     safeData[key] = value;
   }
