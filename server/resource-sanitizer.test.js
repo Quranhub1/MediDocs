@@ -50,7 +50,14 @@ test('non-URL legacy storage paths remain available without exposing an external
   const result = sanitizeResourceDocument({
     id: 'doc-a',
     path,
-    data: { title: 'Legacy PDF', filePath: 'legacy/documents/anatomy.pdf' }
+    data: {
+      title: 'Legacy PDF',
+      filePath: 'legacy/documents/anatomy.pdf',
+      requiresAuthenticatedContent: true,
+      requiresFirebaseStorageAuth: true,
+      legacyStorageBucket: 'attacker-bucket',
+      legacyStoragePath: 'attacker/file.pdf'
+    }
   });
 
   assert.equal(result.filePath, 'legacy/documents/anatomy.pdf');
