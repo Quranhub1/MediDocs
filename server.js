@@ -6,6 +6,7 @@ const rateLimit = require('express-rate-limit');
 const app = express();
 const d1Client = require('./server/d1-client');
 const registerD1ResourceReadRoutes = require('./server/routes/d1-resource-reads');
+const { sanitizeResourceDocument } = require('./server/resource-sanitizer');
 
 app.set('trust proxy', 1);
 
@@ -1673,6 +1674,17 @@ const toDate = (value) => {
 const resourceIndexCache = { data: null, cachedAt: 0 };
 const RESOURCE_INDEX_CACHE_MS = 6 * 60 * 60 * 1000; // Reuse the catalogue index for six hours to reduce repeated full collection-group scans.
 const RESOURCE_INDEX_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
+
+const sanitizePublicResourceIndex = (index) => ({
+  ...index,
+  data: (Array.isArray(index?.data) ? index.data : []).map((record) =>
+    sanitizeResourceDocument({
+      id: record?.id,
+      path: record?.fullPath || record?.path || '',
+      data: record
+    })
+  )
+});
 let resourceIndexFailureAt = 0;
 let resourceIndexFailureError = null;
 // Prevent several users hitting the first-load cache miss from launching
@@ -2266,12 +2278,14 @@ app.get('/api/resources/index', async (req, res) => {
   const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
   try {
     if (resourceIndexCache.data && Date.now() - resourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
-      return res.json({ ...resourceIndexCache.data, data: resourceIndexCache.data.data.slice(0, limit) });
+      const safeIndex = sanitizePublicResourceIndex(resourceIndexCache.data);
+      return res.json({ ...safeIndex, data: safeIndex.data.slice(0, limit) });
     }
 
     if (resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
       if (resourceIndexCache.data) {
-        return res.json({ ...resourceIndexCache.data, stale: true, data: resourceIndexCache.data.data.slice(0, limit) });
+        const safeIndex = sanitizePublicResourceIndex(resourceIndexCache.data);
+        return res.json({ ...safeIndex, stale: true, data: safeIndex.data.slice(0, limit) });
       }
       return res.status(503).json({ success: false, quotaExceeded: true, error: resourceIndexFailureError || 'Resource index temporarily unavailable', data: [], courseCounts: [], totalDocuments: 0 });
     }
@@ -2293,7 +2307,8 @@ app.get('/api/resources/index', async (req, res) => {
     }
 
     const result = await resourceIndexRefreshPromise;
-    return res.json({ ...result, data: result.data.slice(0, limit) });
+    const safeIndex = sanitizePublicResourceIndex(result);
+    return res.json({ ...safeIndex, data: safeIndex.data.slice(0, limit) });
   } catch (error) {
     console.error('[RESOURCES] Resource index failed:', {
       code: error?.code,
@@ -2308,9 +2323,9 @@ app.get('/api/resources/index', async (req, res) => {
     // incident instead of making every request fail.
     if (resourceIndexCache.data) {
       return res.json({
-        ...resourceIndexCache.data,
+        ...sanitizePublicResourceIndex(resourceIndexCache.data),
         stale: true,
-        data: resourceIndexCache.data.data.slice(0, limit)
+        data: sanitizePublicResourceIndex(resourceIndexCache.data).data.slice(0, limit)
       });
     }
 
