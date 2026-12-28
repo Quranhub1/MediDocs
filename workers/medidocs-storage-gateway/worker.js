@@ -1,5 +1,6 @@
 const enc = new TextEncoder();
 const MAX_BYTES = 25 * 1024 * 1024;
+const MAX_FREE_BUCKET_CAPACITY_BYTES = 9500000000;
 const R2_CAPACITY_BYTES = 9500000000;
 const B2_CAPACITY_BYTES = 9500000000;
 const json = (data, status=200) => new Response(JSON.stringify(data), {status, headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
@@ -101,6 +102,185 @@ async function getFromR2(request, env, key) {
   return new Response(object.body,{status:object.range?206:200,headers});
 }
 
+
+const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const unb64 = (value) => Uint8Array.from(atob(value), c => c.charCodeAt(0));
+async function vaultKey(env) {
+  if (!env.MEDIDOCS_STORAGE_VAULT_KEY) throw new Error("Storage credential vault key is not configured.");
+  const raw = unb64(env.MEDIDOCS_STORAGE_VAULT_KEY);
+  if (raw.byteLength !== 32) throw new Error("Storage vault key must be 32 bytes.");
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt","decrypt"]);
+}
+async function encryptCredentials(env, value) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await vaultKey(env);
+  const ciphertext = await crypto.subtle.encrypt({name:"AES-GCM",iv}, key, enc.encode(JSON.stringify(value)));
+  return {ciphertext:b64(ciphertext),iv:b64(iv)};
+}
+async function decryptCredentials(env, ciphertext, iv) {
+  const key = await vaultKey(env);
+  const clear = await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(iv)},key,unb64(ciphertext));
+  return JSON.parse(new TextDecoder().decode(clear));
+}
+const makeId = () => crypto.randomUUID();
+async function listRegistry(env) {
+  const accounts = await env.MEDIDOCS_STORAGE_DB.prepare(
+    "SELECT id,provider,label,account_email,status,priority,created_at,last_verified_at FROM medidocs_storage_accounts ORDER BY priority,created_at"
+  ).all();
+  const buckets = await env.MEDIDOCS_STORAGE_DB.prepare(
+    "SELECT id,account_id,bucket_name,endpoint,region,capacity_bytes,used_bytes,reserved_bytes,enabled,priority FROM medidocs_storage_buckets ORDER BY priority,created_at"
+  ).all();
+  return {accounts:accounts.results||[],buckets:buckets.results||[]};
+}
+async function registerAccount(request,env) {
+  const body=await request.json();
+  const provider=String(body.provider||"").toLowerCase();
+  const label=String(body.label||"").trim().slice(0,100);
+  const accountEmail=String(body.accountEmail||"").trim().toLowerCase();
+  const bucketName=String(body.bucketName||"").trim();
+  const endpoint=String(body.endpoint||"").trim();
+  const region=String(body.region||"").trim();
+  const capacity=Math.floor(Number(body.capacityBytes));
+  if(!["backblaze-b2","cloudflare-r2"].includes(provider)||!label||!bucketName||!Number.isSafeInteger(capacity)||capacity<=0||capacity>MAX_FREE_BUCKET_CAPACITY_BYTES)
+    return json({success:false,error:"Provider, label, bucket name and capacityBytes up to the 9.5 GB free-tier safety cap are required."},400);
+  if(provider==="backblaze-b2"&&(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(accountEmail)||!body.keyId||!body.applicationKey||!/^https:\/\/s3\.[a-z0-9-]+\.backblazeb2\.com$/i.test(endpoint)))
+    return json({success:false,error:"A valid account owner email, Backblaze Key ID, Application Key and regional S3 endpoint are required."},400);
+  if(provider==="cloudflare-r2"&&bucketName!=="medidocs-files")
+    return json({success:false,error:"This gateway currently supports its bound R2 bucket medidocs-files; additional R2 buckets require separate bindings."},400);
+  const id=makeId(), bucketId=makeId(), now=new Date().toISOString();
+  let encrypted={ciphertext:null,iv:null}, fingerprint=null;
+  if(provider==="backblaze-b2") {
+    fingerprint=await hash(enc.encode(String(body.keyId)));
+    encrypted=await encryptCredentials(env,{keyId:String(body.keyId),applicationKey:String(body.applicationKey)});
+  }
+  await env.MEDIDOCS_STORAGE_DB.batch([
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_accounts(id,provider,label,account_email,credential_ciphertext,credential_iv,credential_fingerprint,status,priority,created_at,updated_at,last_verified_at) VALUES(?,?,?,?,?,?,?, 'paused',?,?,?,NULL)")
+      .bind(id,provider,label,provider==="backblaze-b2"?accountEmail:null,encrypted.ciphertext,encrypted.iv,fingerprint,Number(body.priority)||100,now,now),
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_buckets(id,account_id,bucket_name,endpoint,region,capacity_bytes,used_bytes,reserved_bytes,enabled,priority,created_at,updated_at) VALUES(?,?,?,?,?,?,0,0,1,?,?,?)")
+      .bind(bucketId,id,bucketName,endpoint||null,region||null,capacity,Number(body.priority)||100,now,now),
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,details_json,created_at) VALUES(?,?,?,?,?,?)")
+      .bind(makeId(),"account.bucket.registered",id,bucketId,JSON.stringify({provider,label,bucketName}),now)
+  ]);
+  return json({success:true,account:{id,provider,label,status:"paused"},bucket:{id:bucketId,bucketName,capacityBytes:capacity}},201);
+}
+async function selectBuckets(env, bytes, requestedBucketId) {
+  const query=requestedBucketId
+    ? "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND b.enabled=1 AND a.status='active' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes"
+    : "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.enabled=1 AND a.status='active' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes ORDER BY b.priority,a.priority,b.used_bytes*1.0/MAX(b.capacity_bytes,1),b.created_at";
+  const stmt=env.MEDIDOCS_STORAGE_DB.prepare(query);
+  const result=requestedBucketId ? await stmt.bind(requestedBucketId,bytes).all() : await stmt.bind(bytes).all();
+  return result.results || [];
+}
+async function reserveBucket(env,bucket,bytes) {
+  return env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=reserved_bytes+?,updated_at=? WHERE id=? AND enabled=1 AND used_bytes+reserved_bytes+?<=capacity_bytes RETURNING id")
+    .bind(bytes,new Date().toISOString(),bucket.id,bytes).first();
+}
+async function finishBucket(env,bucket,bytes,success) {
+  const now=new Date().toISOString();
+  await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=used_bytes+?,updated_at=? WHERE id=?")
+    .bind(bytes,success?bytes:0,now,bucket.id).run();
+}
+async function dynamicB2Fetch(method,bucket,key,credentials,body,range,queryString="") {
+  const request=new Request("https://gateway.invalid/"+key,{method,headers:{"content-type":"application/octet-stream",...(range?{range}: {})}});
+  const endpoint=new URL(bucket.endpoint);
+  const region=bucket.region||endpoint.hostname.match(/^s3\.([a-z0-9-]+)\.backblazeb2\.com$/i)?.[1];
+  if(!region) throw new Error("Bucket region is invalid.");
+  const path=key ? "/"+awsEncode(bucket.bucket_name)+"/"+key.split("/").map(awsEncode).join("/") : "/"+awsEncode(bucket.bucket_name);
+  const target=new URL(endpoint.origin+path+(queryString?"?"+queryString:"")), now=new Date();
+  const amz=now.toISOString().replace(/[:-]/g,"").replace(/\.\d{3}Z$/,"Z"), date=amz.slice(0,8);
+  const payload=await hash(body||new ArrayBuffer(0));
+  const canonicalHeaders="host:"+endpoint.host+"\n"+"x-amz-content-sha256:"+payload+"\n"+"x-amz-date:"+amz+"\n";
+  const signed="host;x-amz-content-sha256;x-amz-date";
+  const canonical=[method,path,queryString,canonicalHeaders,signed,payload].join("\n");
+  const scope=date+"/"+region+"/s3/aws4_request";
+  const toSign=["AWS4-HMAC-SHA256",amz,scope,await hash(enc.encode(canonical))].join("\n");
+  const kd=await hmac(await importHmac(enc.encode("AWS4"+credentials.applicationKey)),date);
+  const kr=await hmac(await importHmac(kd),region),ks=await hmac(await importHmac(kr),"s3");
+  const signing=await importHmac(await hmac(await importHmac(ks),"aws4_request"));
+  const sig=hex(await crypto.subtle.sign("HMAC",signing,enc.encode(toSign)));
+  const headers=new Headers({"x-amz-date":amz,"x-amz-content-sha256":payload,"authorization":"AWS4-HMAC-SHA256 Credential="+credentials.keyId+"/"+scope+", SignedHeaders="+signed+", Signature="+sig});
+  if(method==="PUT") headers.set("content-type",request.headers.get("content-type")||"application/octet-stream");
+  if(range&&method==="GET") headers.set("range",range);
+  return fetch(target,{method,headers,...(method==="PUT"?{body}:{})});
+}
+
+async function verifyAccount(env,accountId) {
+  const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT a.id,a.provider,a.credential_ciphertext,a.credential_iv,b.id AS bucket_id,b.bucket_name,b.endpoint,b.region FROM medidocs_storage_accounts a JOIN medidocs_storage_buckets b ON b.account_id=a.id WHERE a.id=? LIMIT 1").bind(accountId).first();
+  if(!row) return json({success:false,error:"Storage account not found."},404);
+  try {
+    if(row.provider==="cloudflare-r2") {
+      if(!env.MEDIDOCS_R2) throw new Error("R2 binding is unavailable.");
+      await env.MEDIDOCS_R2.head("__medidocs_storage_health_check__");
+    } else {
+      const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) :
+        (row.id==="b2-primary-account"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+      if(!credentials) throw new Error("Storage credentials are unavailable.");
+      const response=await dynamicB2Fetch("GET",row,"",credentials,null,null,"list-type=2&max-keys=1");
+      if(!response.ok) throw new Error("Bucket verification returned HTTP "+response.status+". Check the key's bucket scope and list permission.");
+    }
+    const now=new Date().toISOString();
+    await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_accounts SET status='active',last_verified_at=?,updated_at=? WHERE id=?").bind(now,now,accountId).run();
+    return json({success:true,verified:true,accountId,lastVerifiedAt:now});
+  } catch(error) {
+    await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_accounts SET status='invalid',updated_at=? WHERE id=?").bind(new Date().toISOString(),accountId).run();
+    return json({success:false,verified:false,error:error?.message||"Storage account verification failed."},400);
+  }
+}
+
+async function dynamicObject(request,env,url) {
+  const key=validKey(url.searchParams.get("key")); if(!key) return json({success:false,error:"A valid documents/ object key is required."},400);
+  if(request.method==="PUT") {
+    const length=Number(request.headers.get("content-length")||0);
+    if(length>MAX_BYTES) return json({success:false,error:"Maximum upload size is 25 MiB."},413);
+    const bytes=await request.arrayBuffer();
+    if(!bytes.byteLength||bytes.byteLength>MAX_BYTES) return json({success:false,error:"Upload must be non-empty and no larger than 25 MiB."},413);
+    const buckets=await selectBuckets(env,bytes.byteLength,url.searchParams.get("bucketId"));
+    if(!buckets.length) return json({success:false,error:"No enabled registered bucket has sufficient free capacity."},507);
+    const attempts=[];
+    for(const bucket of buckets) {
+      if(!await reserveBucket(env,bucket,bytes.byteLength)) { attempts.push(bucket.bucket_name+": capacity was concurrently reserved."); continue; }
+      try {
+        let result;
+        if(bucket.provider==="cloudflare-r2") {
+          const object=await env.MEDIDOCS_R2.put(key,bytes,{httpMetadata:{contentType:request.headers.get("content-type")||"application/octet-stream"}});
+          if(!object) throw new Error("R2 did not confirm the upload.");
+          result={etag:object.httpEtag||object.etag||""};
+        } else {
+          const credentials=bucket.credential_ciphertext ? await decryptCredentials(env,bucket.credential_ciphertext,bucket.credential_iv) : (bucket.id==="b2-primary-bucket" && env.B2_KEY_ID && env.B2_APPLICATION_KEY ? {keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY} : null);
+          if(!credentials) throw new Error("Storage account credentials are unavailable.");
+          const upstream=await dynamicB2Fetch("PUT",bucket,key,credentials,bytes);
+          if(!upstream.ok) throw new Error("B2 upload returned HTTP "+upstream.status);
+          result={etag:upstream.headers.get("etag")||""};
+        }
+        const now=new Date().toISOString(), objectId=makeId();
+        await env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_objects(id,provider,account_id,bucket_id,object_key,size_bytes,content_type,etag,visibility,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'ready',?,?)")
+          .bind(objectId,bucket.provider,bucket.account_id,bucket.id,key,bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",result.etag,url.searchParams.get("visibility")==="public"?"public":"private",now,now).run();
+        await finishBucket(env,bucket,bytes.byteLength,true);
+        await env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) VALUES(?,?,?,?,?,?,?,?)")
+          .bind(makeId(),"object.uploaded",bucket.account_id,bucket.id,objectId,bytes.byteLength,JSON.stringify({key}),now).run();
+        return json({success:true,provider:bucket.provider,accountId:bucket.account_id,bucketId:bucket.id,key,size:bytes.byteLength,etag:result.etag,objectId},201);
+      } catch(error) {
+        await finishBucket(env,bucket,bytes.byteLength,false);
+        attempts.push(bucket.bucket_name+": "+(error?.message||"upload failed"));
+      }
+    }
+    return json({success:false,error:"Upload failed on all eligible storage buckets.",details:attempts},507);
+  }
+  if(request.method==="GET") {
+    const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT o.*,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv,a.provider AS account_provider FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready'").bind(key).first();
+    if(!row) return json({success:false,error:"Object not found in storage ledger."},404);
+    if(row.provider==="cloudflare-r2") return getFromR2(request,env,key);
+    const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) : (row.bucket_id==="b2-primary-bucket" && env.B2_KEY_ID && env.B2_APPLICATION_KEY ? {keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY} : null);
+    if(!credentials) return json({success:false,error:"Storage account credentials are unavailable."},503);
+    const upstream=await dynamicB2Fetch("GET",row, key,credentials,null,request.headers.get("range"));
+    if(!upstream.ok) return json({success:false,error:"Backblaze read returned HTTP "+upstream.status},upstream.status===404?404:502);
+    const headers=new Headers({"cache-control":row.visibility==="public"?"public, max-age=3600":"private, no-store","content-type":upstream.headers.get("content-type")||row.content_type});
+    for(const h of ["content-length","content-range","accept-ranges","etag","last-modified"]) {const v=upstream.headers.get(h);if(v)headers.set(h,v);}
+    return new Response(upstream.body,{status:upstream.status,headers});
+  }
+  return json({success:false,error:"Method not allowed."},405);
+}
+
 export default {
   async fetch(request,env) {
     const url=new URL(request.url);
@@ -109,8 +289,30 @@ export default {
       r2BucketConfigured:!!env.MEDIDOCS_R2,
       d1LedgerConfigured:!!env.MEDIDOCS_STORAGE_DB,
       backblazeConfigured:!!(env.B2_BUCKET_NAME&&env.B2_ENDPOINT&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY),
-      serviceAuthenticationConfigured:!!env.MEDIDOCS_STORAGE_SECRET
+      serviceAuthenticationConfigured:!!env.MEDIDOCS_STORAGE_SECRET,
+      credentialVaultConfigured:!!env.MEDIDOCS_STORAGE_VAULT_KEY
     });
+    if(url.pathname==="/v1/admin/registry"&&request.method==="GET") {
+      const auth=request.headers.get("authorization")||"";
+      if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
+      try { return json({success:true,...await listRegistry(env)}); } catch(e) { return json({success:false,error:"Storage registry unavailable."},503); }
+    }
+    const verifyMatch=url.pathname.match(/^\/v1\/admin\/accounts\/([a-zA-Z0-9-]{1,80})\/verify$/i);
+    if(verifyMatch&&request.method==="POST") {
+      const auth=request.headers.get("authorization")||"";
+      if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
+      try { return await verifyAccount(env,verifyMatch[1]); } catch(e) { return json({success:false,error:e?.message||"Verification failed."},400); }
+    }
+    if(url.pathname==="/v1/admin/accounts"&&request.method==="POST") {
+      const auth=request.headers.get("authorization")||"";
+      if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
+      try { return await registerAccount(request,env); } catch(e) { return json({success:false,error:e?.message||"Account registration failed."},400); }
+    }
+    if(url.pathname==="/v2/object") {
+      const auth=request.headers.get("authorization")||"";
+      if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
+      try { return await dynamicObject(request,env,url); } catch(e) { return json({success:false,error:e?.message||"Storage operation failed."},502); }
+    }
     if(url.pathname!=="/v1/object"&&! (url.pathname==="/v1/usage"&&request.method==="GET")) return json({success:false,error:"Not found."},404);
     const auth=request.headers.get("authorization")||"";
     if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);

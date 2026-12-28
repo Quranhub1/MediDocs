@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   approveUserSubscription,
   uploadThumbnail,
-  uploadDocument,
   listStorageFiles,
   deleteStorageFile,
   createStorageFolder,
@@ -192,6 +191,17 @@ const AdminDashboard = ({ user, onViewChange }) => {
     unitId: ''
   });
   const [updatingDocument, setUpdatingDocument] = useState(false);
+  const [storageRegistry, setStorageRegistry] = useState({ accounts: [], buckets: [] });
+  const [storageRegistryLoading, setStorageRegistryLoading] = useState(false);
+  const [storageAccountForm, setStorageAccountForm] = useState({
+    provider: 'backblaze-b2', label: '', accountEmail: '', bucketName: '', endpoint: 'https://s3.us-east-005.backblazeb2.com',
+    region: 'us-east-005', capacityGb: '10', keyId: '', applicationKey: ''
+  });
+  const [storageAccountSaving, setStorageAccountSaving] = useState(false);
+  const [storageUploadFile, setStorageUploadFile] = useState(null);
+  const [storageUploadPath, setStorageUploadPath] = useState('');
+  const [storageUploadBucket, setStorageUploadBucket] = useState('');
+  const [storageUploadBusy, setStorageUploadBusy] = useState(false);
   const [storageFiles, setStorageFiles] = useState([]);
   const [loadingStorage, setLoadingStorage] = useState(false);
   const [storageFolder, setStorageFolder] = useState('');
@@ -364,6 +374,117 @@ const AdminDashboard = ({ user, onViewChange }) => {
     });
     setSubscriptionCountdowns(countdowns);
   }, [isAdmin, users]);
+
+  const loadStorageRegistry = useCallback(async () => {
+    if (!currentUser) return;
+    setStorageRegistryLoading(true);
+    try {
+      const token = await currentUser.getIdToken();
+      const response = await fetch('/api/admin/storage/registry', { headers: { Authorization: 'Bearer ' + token } });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) throw new Error(result.error || 'Storage registry unavailable.');
+      setStorageRegistry({ accounts: result.accounts || [], buckets: result.buckets || [] });
+    } catch (error) {
+      setStorageMessage(error?.message || 'Unable to load storage registry.');
+    } finally {
+      setStorageRegistryLoading(false);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (activeTab === 'storage' && isAdmin) void loadStorageRegistry();
+  }, [activeTab, isAdmin, loadStorageRegistry]);
+
+  const handleVerifyStorageAccount = async (accountId) => {
+    if (!currentUser) return;
+    setStorageMessage('Verifying storage credentials…');
+    try {
+      const token = await currentUser.getIdToken();
+      const response = await fetch('/api/admin/storage/accounts/' + encodeURIComponent(accountId) + '/verify', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token }
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) throw new Error(result.error || 'Storage verification failed.');
+      setStorageMessage('Storage account verified and activated.');
+      await loadStorageRegistry();
+    } catch (error) {
+      setStorageMessage(error?.message || 'Storage verification failed.');
+      await loadStorageRegistry();
+    }
+  };
+
+  const handleRegisterStorageAccount = async (event) => {
+    event.preventDefault();
+    if (!currentUser) return;
+    setStorageAccountSaving(true);
+    setStorageMessage('');
+    try {
+      const token = await currentUser.getIdToken();
+      const payload = {
+        ...storageAccountForm,
+        capacityBytes: Math.floor(Number(storageAccountForm.capacityGb) * 1024 * 1024 * 1024)
+      };
+      delete payload.capacityGb;
+      const response = await fetch('/api/admin/storage/accounts', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) throw new Error(result.error || 'Account registration failed.');
+      setStorageAccountForm((value) => ({ ...value, label: '', accountEmail: '', bucketName: '', keyId: '', applicationKey: '' }));
+      const verifyResponse = await fetch('/api/admin/storage/accounts/' + encodeURIComponent(result.account.id) + '/verify', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token }
+      });
+      const verifyResult = await verifyResponse.json().catch(() => ({}));
+      if (!verifyResponse.ok || !verifyResult.success) {
+        setStorageMessage('Account saved but not activated: ' + (verifyResult.error || 'verification failed.'));
+      } else {
+        setStorageMessage('Account credentials verified. Bucket is active and available to the allocator.');
+      }
+      await loadStorageRegistry();
+    } catch (error) {
+      setStorageMessage(error?.message || 'Storage account registration failed.');
+    } finally {
+      setStorageAccountSaving(false);
+    }
+  };
+
+  const handleMultiStorageUpload = async (event) => {
+    event.preventDefault();
+    if (!currentUser || !storageUploadFile || !storageUploadPath.trim()) {
+      setStorageMessage('Choose a file and enter the existing MediDocs document path.');
+      return;
+    }
+    setStorageUploadBusy(true);
+    setStorageMessage('');
+    try {
+      const token = await currentUser.getIdToken();
+      const params = new URLSearchParams({
+        documentPath: storageUploadPath.trim(),
+        fileName: storageUploadFile.name
+      });
+      if (storageUploadBucket) params.set('bucketId', storageUploadBucket);
+      const response = await fetch('/api/admin/documents/storage?' + params.toString(), {
+        method: 'PUT',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/octet-stream' },
+        body: storageUploadFile
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) throw new Error(result.error || 'Document upload failed.');
+      setStorageMessage('Document uploaded and linked to ' + (result.storageBucketId || 'the selected storage bucket') + '.');
+      setStorageUploadFile(null);
+      const input = document.getElementById('medidocs-multi-storage-file');
+      if (input) input.value = '';
+      await loadStorageRegistry();
+    } catch (error) {
+      setStorageMessage(error?.message || 'Document upload failed.');
+    } finally {
+      setStorageUploadBusy(false);
+    }
+  };
 
   const loadStorageFiles = async () => {
     setLoadingStorage(true);
@@ -754,25 +875,25 @@ const AdminDashboard = ({ user, onViewChange }) => {
       let fileUrl = (newDoc.fileUrl || newDoc.filePath || '').trim();
 
       if (newDoc.documentFile) {
-        const uploadResult = await uploadDocument(
-          newDoc.documentFile,
-          `documents/${newDoc.courseId}/${newDoc.semesterId}/${newDoc.unitId}`
-        );
-        if (!uploadResult.success || !uploadResult.url) {
-          throw new Error(uploadResult.error || 'Document upload failed');
+        if (newDoc.documentFile.size > 25 * 1024 * 1024) {
+          throw new Error('The current storage gateway upload limit is 25 MiB per file.');
         }
-        fileUrl = uploadResult.url;
+        // The document record is created first, then its binary is sent through
+        // the administrator-only multi-bucket storage allocator below.
+        fileUrl = '';
       }
 
-      if (!fileUrl) {
+      if (!fileUrl && !newDoc.documentFile) {
         throw new Error('Provide a document URL or choose a document file to upload');
       }
 
-      try {
-        const parsed = new URL(fileUrl);
-        if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error();
-      } catch {
-        throw new Error('Document URL must be a valid http(s) URL');
+      if (fileUrl) {
+        try {
+          const parsed = new URL(fileUrl);
+          if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error();
+        } catch {
+          throw new Error('Document URL must be a valid http(s) URL');
+        }
       }
 
       let thumbnailUrl = newDoc.thumbnailUrl;
@@ -823,7 +944,26 @@ const AdminDashboard = ({ user, onViewChange }) => {
       });
 
       const createdDocument = await addDoc(documentsRef, documentData);
-      await recordAdminAuditEvent('document.created', 'document', createdDocument.id, { courseId: newDoc.courseId, semesterId: newDoc.semesterId, unitId: newDoc.unitId, title: documentData.title, status: documentData.status });
+      if (newDoc.documentFile) {
+        try {
+          const token = await currentUser.getIdToken();
+          const params = new URLSearchParams({
+            documentPath: createdDocument.path,
+            fileName: newDoc.documentFile.name
+          });
+          const response = await fetch('/api/admin/documents/storage?' + params.toString(), {
+            method: 'PUT',
+            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/octet-stream' },
+            body: newDoc.documentFile
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || !result.success) throw new Error(result.error || 'Multi-bucket document upload failed.');
+        } catch (uploadError) {
+          await deleteDoc(createdDocument);
+          throw uploadError;
+        }
+      }
+      await recordAdminAuditEvent('document.created', 'document', createdDocument.id, { courseId: newDoc.courseId, semesterId: newDoc.semesterId, unitId: newDoc.unitId, title: documentData.title, status: documentData.status, storage: newDoc.documentFile ? 'multi-account' : 'external-url' });
 
       alert('Document added successfully!');
       setNewDoc({
@@ -2126,91 +2266,115 @@ const AdminDashboard = ({ user, onViewChange }) => {
             )}
 
             {activeTab === 'storage' && (
-              <div className="bg-white rounded-xl shadow-md p-6">
-                <h2 className="text-2xl font-bold mb-6 text-gray-800">Firebase Storage</h2>
-                <div className="mb-4 flex gap-2">
-                  <input
-                    type="text"
-                    value={storageFolder}
-                    onChange={(e) => setStorageFolder(e.target.value)}
-                    placeholder="Folder path (e.g., thumbnails, documents)"
-                    className="flex-1 px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                  <button
-                    onClick={loadStorageFiles}
-                    disabled={loadingStorage}
-                    className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 disabled:bg-gray-400"
-                  >
-                    {loadingStorage ? 'Loading...' : 'Load Files'}
-                  </button>
-                </div>
-                <form onSubmit={handleCreateFolder} className="mb-4 flex gap-2">
-                  <input
-                    type="text"
-                    value={newFolderName}
-                    onChange={(e) => setNewFolderName(e.target.value)}
-                    placeholder="New folder name"
-                    className="flex-1 px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={creatingFolder}
-                    className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-400"
-                  >
-                    {creatingFolder ? 'Creating...' : 'Create Folder'}
-                  </button>
-                </form>
-                {storageMessage && (
-                  <p className={`text-sm mb-4 ${storageMessage.includes('success') || storageMessage.includes('deleted') || storageMessage.includes('created') ? 'text-green-600' : 'text-red-600'}`}>
-                    {storageMessage}
-                  </p>
-                )}
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead className="bg-gray-50">
-                      <tr>
-                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
-                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Path</th>
-                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Size</th>
-                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Type</th>
-                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Updated</th>
-                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-200">
-                      {storageFiles.map((file, index) => (
-                        <tr key={index} className="hover:bg-gray-50">
-                          <td className="px-6 py-4 text-sm font-medium text-gray-900">{file.name}</td>
-                          <td className="px-6 py-4 text-sm text-gray-600 max-w-xs truncate">{file.fullPath}</td>
-                          <td className="px-6 py-4 text-sm text-gray-600">{file.size ? (file.size / 1024).toFixed(1) + ' KB' : 'N/A'}</td>
-                          <td className="px-6 py-4 text-sm text-gray-600">{file.contentType || 'N/A'}</td>
-                          <td className="px-6 py-4 text-sm text-gray-600">{file.updated ? new Date(file.updated).toLocaleString() : 'N/A'}</td>
-                          <td className="px-6 py-4">
-                            <div className="flex gap-2">
-                              <a
-                                href={file.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="px-3 py-1 bg-blue-100 text-blue-700 rounded-lg text-sm hover:bg-blue-200"
-                              >
-                                View
-                              </a>
-                              <button
-                                onClick={() => handleDeleteStorageFile(file.fullPath)}
-                                className="px-3 py-1 bg-red-100 text-red-700 rounded-lg text-sm hover:bg-red-200"
-                              >
-                                Delete
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {storageFiles.length === 0 && !loadingStorage && (
-                    <div className="text-center py-12 text-gray-500">No files found in this folder</div>
-                  )}
-                </div>
+              <div className="space-y-6">
+                <section className="bg-white rounded-xl shadow-md p-6">
+                  <div className="flex items-center justify-between gap-3 mb-4">
+                    <div>
+                      <h2 className="text-xl font-bold text-gray-800">MediDocs Storage Accounts</h2>
+                      <p className="text-sm text-gray-500">Cloudflare R2 is pre-registered. Add additional authorized Backblaze B2 accounts and buckets here. Credentials are encrypted server-side and never displayed again.</p>
+                    </div>
+                    <button onClick={loadStorageRegistry} disabled={storageRegistryLoading} className="px-3 py-2 border rounded-lg text-sm">
+                      {storageRegistryLoading ? 'Refreshing…' : 'Refresh'}
+                    </button>
+                  </div>
+                  {(() => {
+                    const archived = storageRegistry.buckets.reduce((sum, bucket) => sum + Number(bucket.used_bytes || 0), 0);
+                    const capacity = storageRegistry.buckets.reduce((sum, bucket) => sum + Number(bucket.capacity_bytes || 0), 0);
+                    const goal = 100 * 1024 * 1024 * 1024;
+                    const progress = Math.min(100, (archived / goal) * 100);
+                    const gb = (value) => (value / (1024 ** 3)).toFixed(2);
+                    return (
+                      <div className="mb-5 rounded-lg border border-gray-200 p-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+                          <div><span className="block text-gray-500">Archived</span><strong className="text-lg">{gb(archived)} GB</strong></div>
+                          <div><span className="block text-gray-500">Registered capacity</span><strong className="text-lg">{gb(capacity)} GB</strong></div>
+                          <div><span className="block text-gray-500">100 GB archive goal</span><strong className="text-lg">{progress.toFixed(2)}%</strong></div>
+                        </div>
+                        <div className="mt-3 h-2 rounded-full bg-gray-100 overflow-hidden"><div className="h-full bg-emerald-600" style={{ width: progress + '%' }} /></div>
+                        <p className="mt-2 text-xs text-gray-500">Capacity remaining in registered buckets: {gb(Math.max(0, capacity - archived))} GB. The 100 GB goal is an archive target, not a promise of free provider capacity.</p>
+                      </div>
+                    );
+                  })()}
+                  <form onSubmit={handleRegisterStorageAccount} className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <select value={storageAccountForm.provider} onChange={(e) => setStorageAccountForm((v) => ({ ...v, provider: e.target.value }))} className="px-3 py-2 border rounded-lg">
+                      <option value="backblaze-b2">Backblaze B2</option>
+                    </select>
+                    <input required value={storageAccountForm.label} onChange={(e) => setStorageAccountForm((v) => ({ ...v, label: e.target.value }))} placeholder="Account label (e.g. Archive account 2)" className="px-3 py-2 border rounded-lg" />
+                    <input required value={storageAccountForm.bucketName} onChange={(e) => setStorageAccountForm((v) => ({ ...v, bucketName: e.target.value }))} placeholder="Bucket name" className="px-3 py-2 border rounded-lg" />
+                    <input required type="number" min="0.1" max="9.5" step="0.1" value={storageAccountForm.capacityGb} onChange={(e) => setStorageAccountForm((v) => ({ ...v, capacityGb: e.target.value }))} placeholder="Capacity in GB" className="px-3 py-2 border rounded-lg" />
+                    {storageAccountForm.provider === 'backblaze-b2' && (
+                      <>
+                        <input required type="email" value={storageAccountForm.accountEmail} onChange={(e) => setStorageAccountForm((v) => ({ ...v, accountEmail: e.target.value }))} placeholder="Backblaze account owner email" className="px-3 py-2 border rounded-lg" />
+                        <input required value={storageAccountForm.endpoint} onChange={(e) => setStorageAccountForm((v) => ({ ...v, endpoint: e.target.value }))} placeholder="S3 endpoint" className="px-3 py-2 border rounded-lg" />
+                        <input required value={storageAccountForm.region} onChange={(e) => setStorageAccountForm((v) => ({ ...v, region: e.target.value }))} placeholder="Region (e.g. us-east-005)" className="px-3 py-2 border rounded-lg" />
+                        <input required value={storageAccountForm.keyId} onChange={(e) => setStorageAccountForm((v) => ({ ...v, keyId: e.target.value }))} placeholder="Backblaze Key ID" className="px-3 py-2 border rounded-lg" autoComplete="off" />
+                        <input required type="password" value={storageAccountForm.applicationKey} onChange={(e) => setStorageAccountForm((v) => ({ ...v, applicationKey: e.target.value }))} placeholder="Backblaze Application Key" className="px-3 py-2 border rounded-lg" autoComplete="new-password" />
+                      </>
+                    )}
+                    <button type="submit" disabled={storageAccountSaving} className="md:col-span-2 px-4 py-3 bg-emerald-600 text-white rounded-lg disabled:opacity-50">
+                      {storageAccountSaving ? 'Registering securely…' : 'Register account and bucket'}
+                    </button>
+                  </form>
+                  <p className="text-xs text-amber-700 mt-3">Use a bucket-scoped key with only the permissions MediDocs requires. Never reuse a master account key. Registration is unavailable until the storage vault secret and D1 migration are configured.</p>
+                </section>
+
+                <section className="bg-white rounded-xl shadow-md p-6">
+                  <h3 className="text-lg font-semibold mb-3">Registered storage ledger</h3>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead><tr className="text-left bg-gray-50"><th className="p-3">Provider / account</th><th className="p-3">Bucket</th><th className="p-3">Capacity</th><th className="p-3">Used</th><th className="p-3">Status</th></tr></thead>
+                      <tbody className="divide-y">
+                        {storageRegistry.buckets.map((bucket) => {
+                          const account = storageRegistry.accounts.find((item) => item.id === bucket.account_id);
+                          const gb = (value) => (Number(value || 0) / (1024 ** 3)).toFixed(2) + ' GB';
+                          return <tr key={bucket.id}>
+                            <td className="p-3">{account?.provider || 'Unknown'}<span className="block text-xs text-gray-500">{account?.label || bucket.account_id}</span>{account?.account_email && <span className="block text-xs text-gray-400">{account.account_email}</span>}</td>
+                            <td className="p-3">{bucket.bucket_name}</td>
+                            <td className="p-3">{gb(bucket.capacity_bytes)}</td>
+                            <td className="p-3">{gb(bucket.used_bytes)} <span className="text-gray-400">+ {gb(bucket.reserved_bytes)} reserved</span></td>
+                            <td className="p-3">
+                              {Number(bucket.enabled) ? account?.status || 'enabled' : 'disabled'}
+                              {account && account.status !== 'active' && <button type="button" onClick={() => handleVerifyStorageAccount(account.id)} className="ml-2 text-blue-700 underline">Verify</button>}
+                            </td>
+                          </tr>;
+                        })}
+                      </tbody>
+                    </table>
+                    {storageRegistry.buckets.length === 0 && <p className="py-6 text-center text-gray-500">No registered buckets yet. The initial R2 and B2 entries will be seeded after the D1 migration is applied.</p>}
+                  </div>
+                </section>
+
+                <section className="bg-white rounded-xl shadow-md p-6">
+                  <h3 className="text-lg font-semibold mb-2">Upload a document directly to storage</h3>
+                  <p className="text-sm text-gray-500 mb-4">Attach a file to an existing course document record. Leave the bucket selector on Automatic to let MediDocs choose a bucket with enough registered free capacity.</p>
+                  <form onSubmit={handleMultiStorageUpload} className="space-y-3">
+                    <input required value={storageUploadPath} onChange={(e) => setStorageUploadPath(e.target.value)} placeholder="RESOURCES_STUDYPEDIA/{course}/semesters/{semester}/courseunits/{unit}/documents/{document}" className="w-full px-3 py-2 border rounded-lg" />
+                    <select value={storageUploadBucket} onChange={(e) => setStorageUploadBucket(e.target.value)} className="w-full px-3 py-2 border rounded-lg">
+                      <option value="">Automatic bucket allocation</option>
+                      {storageRegistry.buckets.filter((bucket) => Number(bucket.enabled) === 1).map((bucket) => <option key={bucket.id} value={bucket.id}>{bucket.bucket_name} · {storageRegistry.accounts.find((account) => account.id === bucket.account_id)?.label || 'Storage account'}</option>)}
+                    </select>
+                    <input id="medidocs-multi-storage-file" type="file" required onChange={(e) => setStorageUploadFile(e.target.files?.[0] || null)} className="w-full text-sm" />
+                    <button type="submit" disabled={storageUploadBusy} className="px-5 py-3 bg-blue-600 text-white rounded-lg disabled:opacity-50">{storageUploadBusy ? 'Uploading and verifying…' : 'Upload and archive document'}</button>
+                  </form>
+                </section>
+
+                <section className="bg-white rounded-xl shadow-md p-6">
+                  <h3 className="text-lg font-semibold mb-4">Legacy Firebase Storage browser</h3>
+                  <div className="mb-4 flex gap-2">
+                    <input type="text" value={storageFolder} onChange={(e) => setStorageFolder(e.target.value)} placeholder="Folder path (e.g., thumbnails, documents)" className="flex-1 px-4 py-2 border rounded-lg" />
+                    <button onClick={loadStorageFiles} disabled={loadingStorage} className="px-4 py-2 bg-emerald-600 text-white rounded-lg">{loadingStorage ? 'Loading...' : 'Load Files'}</button>
+                  </div>
+                  <form onSubmit={handleCreateFolder} className="mb-4 flex gap-2">
+                    <input type="text" value={newFolderName} onChange={(e) => setNewFolderName(e.target.value)} placeholder="New Firebase Storage folder" className="flex-1 px-4 py-2 border rounded-lg" />
+                    <button type="submit" disabled={creatingFolder} className="px-4 py-2 bg-blue-600 text-white rounded-lg">{creatingFolder ? 'Creating…' : 'Create Folder'}</button>
+                  </form>
+                  {storageMessage && <p className="text-sm mb-3 text-blue-700">{storageMessage}</p>}
+                  <div className="overflow-x-auto">
+                    <table className="w-full"><thead className="bg-gray-50"><tr><th className="px-4 py-3 text-left">Name</th><th className="px-4 py-3 text-left">Path</th><th className="px-4 py-3 text-left">Size</th><th className="px-4 py-3 text-left">Actions</th></tr></thead>
+                      <tbody className="divide-y">{storageFiles.map((file, index) => <tr key={index}><td className="px-4 py-3">{file.name}</td><td className="px-4 py-3">{file.fullPath}</td><td className="px-4 py-3">{file.size ? (file.size / 1024).toFixed(1) + ' KB' : 'N/A'}</td><td className="px-4 py-3"><div className="flex gap-3"><a href={file.url} target="_blank" rel="noopener noreferrer" className="text-blue-700">View</a><button type="button" onClick={() => handleDeleteStorageFile(file.fullPath)} className="text-red-700">Delete</button></div></td></tr>)}</tbody>
+                    </table>
+                  </div>
+                </section>
               </div>
             )}
           </div>
