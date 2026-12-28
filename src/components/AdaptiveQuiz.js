@@ -1,6 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import quizBank, { generateWeeklyQuizzes, QUIZ_PASS_PERCENT } from '../data/quizBank';
 import { useStudy } from '../context/StudyContext';
@@ -57,16 +55,20 @@ const AdaptiveQuiz = ({ courseId, unitId, onClose }) => {
     let cancelled = false;
 
     const loadProgress = async () => {
-      if (!isAuthenticated || !currentUser || !db) {
+      if (!isAuthenticated || !currentUser) {
         setLoading(false);
         return;
       }
 
       setError('');
       try {
-        const ref = doc(db, 'userQuizProgress', currentUser.uid);
-        const snapshot = await getDoc(ref);
-        const data = snapshot.exists() ? snapshot.data() : {};
+        const token = await currentUser.getIdToken();
+        const response = await fetch('/api/user/quiz-progress', {
+          headers: { Accept: 'application/json', Authorization: `Bearer ${token}` }
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.success) throw new Error(result.error || 'Quiz progress unavailable');
+        const data = result.data || {};
         // Completion is scoped to the current generated week. Old results remain
         // in quiz history but never block a new week's quiz set.
         const sameWeek = data.weekKey === weekKey;
@@ -106,7 +108,7 @@ const AdaptiveQuiz = ({ courseId, unitId, onClose }) => {
   };
 
   const submit = async () => {
-    if (!currentQuiz || !isAuthenticated || !currentUser || !db || saving) return;
+    if (!currentQuiz || !isAuthenticated || !currentUser || saving) return;
 
     const totalQuestions = currentQuiz.questions.length;
     const answered = currentQuiz.questions.filter((question) => answers[question.id] !== undefined).length;
@@ -133,16 +135,23 @@ const AdaptiveQuiz = ({ courseId, unitId, onClose }) => {
         : progress.completed;
       const scores = { ...progress.scores, [currentQuiz.id]: percentage };
 
-      await setDoc(doc(db, 'userQuizProgress', currentUser.uid), {
-        completedQuizIds: completed,
-        scores,
-        lastQuizId: currentQuiz.id,
-        lastScore: percentage,
-        lastPassed: passed,
-        lastWeekKey: weekKey,
-        weekKey,
-        updatedAt: serverTimestamp()
-      }, { merge: true });
+      const token = await currentUser.getIdToken();
+      const progressResponse = await fetch('/api/user/quiz-progress', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ data: {
+          completedQuizIds: completed,
+          scores,
+          lastQuizId: currentQuiz.id,
+          lastScore: percentage,
+          lastPassed: passed,
+          lastWeekKey: weekKey,
+          weekKey,
+          updatedAt: new Date().toISOString()
+        } })
+      });
+      const progressResult = await progressResponse.json().catch(() => ({}));
+      if (!progressResponse.ok || !progressResult.success) throw new Error(progressResult.error || 'Quiz progress could not be saved');
 
       for (const question of currentQuiz.questions) {
         const isCorrect = answers[question.id] === question.answer;
@@ -158,9 +167,10 @@ const AdaptiveQuiz = ({ courseId, unitId, onClose }) => {
       }
 
       // Keep a durable history record as well as aggregate progress.
-      await setDoc(
-        doc(db, 'users', currentUser.uid, 'quizzes', currentQuiz.id),
-        {
+      const historyResponse = await fetch(`/api/study/collections/quizzes/${encodeURIComponent(currentQuiz.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ data: {
           quizId: currentQuiz.id,
           title: currentQuiz.title,
           course: currentQuiz.course || null,
@@ -171,12 +181,13 @@ const AdaptiveQuiz = ({ courseId, unitId, onClose }) => {
           percentage,
           passed,
           completed: true,
-          completedAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
+          completedAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
           weekKey
-        },
-        { merge: true }
-      );
+        } })
+      });
+      const historyResult = await historyResponse.json().catch(() => ({}));
+      if (!historyResponse.ok || !historyResult.success) throw new Error(historyResult.error || 'Quiz history could not be saved');
 
       setProgress({ completed, scores });
       console.info('[QUIZ] Saved weekly result:', {
