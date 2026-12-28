@@ -5,6 +5,7 @@ const path = require('path');
 const rateLimit = require('express-rate-limit');
 const app = express();
 const d1Client = require('./server/d1-client');
+require('./server/routes/resources')(app, d1Client);
 
 app.set('trust proxy', 1);
 
