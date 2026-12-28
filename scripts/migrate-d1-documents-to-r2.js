@@ -155,9 +155,8 @@ async function main() {
   const d1Secret = process.env.MEDIDOCS_D1_API_SECRET || '';
   const storageUrl = process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '';
   const storageSecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET || '';
-  if (!d1Url || !d1Secret || !storageUrl || !storageSecret) {
-    throw new Error('Set MEDIDOCS_D1_API_URL, MEDIDOCS_D1_API_SECRET, MEDIDOCS_STORAGE_GATEWAY_URL and MEDIDOCS_STORAGE_GATEWAY_SECRET in the execution environment');
-  }
+  if (!d1Url || !d1Secret) throw new Error('Set MEDIDOCS_D1_API_URL and MEDIDOCS_D1_API_SECRET in the execution environment');
+  if (options.apply && (!storageUrl || !storageSecret)) throw new Error('Apply mode also requires MEDIDOCS_STORAGE_GATEWAY_URL and MEDIDOCS_STORAGE_GATEWAY_SECRET');
   const allowedHosts = new Set(options.allowHosts);
   const counters = { scanned: 0, alreadyStored: 0, samplesSkipped: 0, missingSource: 0, blockedOrUnsupported: 0, wouldMigrate: 0, uploadedAndVerified: 0, failed: 0 };
   const errors = [];
