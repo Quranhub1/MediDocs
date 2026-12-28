@@ -16,6 +16,17 @@ const toItems = (result) => (result.documents || []).map((item) => ({
   fullPath: item.path
 }));
 
+const readAll = async (d1Client, collectionName, parentPath) => {
+  const items = [];
+  for (let offset = 0; offset < 20000; offset += 1000) {
+    const result = await d1Client.listDocuments(collectionName, parentPath, 1000, offset);
+    const page = toItems(result);
+    items.push(...page);
+    if (page.length < 1000) break;
+  }
+  return items;
+};
+
 module.exports = function registerUserActivityRoutes(app, d1Client, authenticateUserRequest) {
   const getActor = async (req, res) => {
     const actor = await authenticateUserRequest(req, res);
@@ -27,8 +38,10 @@ module.exports = function registerUserActivityRoutes(app, d1Client, authenticate
     try {
       const actor = await getActor(req, res);
       if (!actor) return;
-      const result = await d1Client.listDocuments('bookmarks', 'users/' + actor.uid, 1000);
-      return res.json({ success: true, data: toItems(result) });
+      const data = (await readAll(d1Client, 'bookmarks', 'users/' + actor.uid))
+        .sort((a, b) => parseTime(b.createdAt) - parseTime(a.createdAt))
+        .slice(0, 100);
+      return res.json({ success: true, data });
     } catch (error) {
       console.error('[USER_ACTIVITY] Bookmark read failed:', error?.message || error);
       return res.status(503).json({ success: false, error: 'Unable to load bookmarks', data: [] });
@@ -97,8 +110,9 @@ module.exports = function registerUserActivityRoutes(app, d1Client, authenticate
     try {
       const actor = await getActor(req, res);
       if (!actor) return;
-      const result = await d1Client.listDocuments('recentSearches', 'users/' + actor.uid, 1000);
-      const data = toItems(result).sort((a, b) => parseTime(b.createdAt) - parseTime(a.createdAt)).slice(0, 10);
+      const data = (await readAll(d1Client, 'recentSearches', 'users/' + actor.uid))
+        .sort((a, b) => parseTime(b.createdAt) - parseTime(a.createdAt))
+        .slice(0, 10);
       return res.json({ success: true, data });
     } catch (error) {
       console.error('[USER_ACTIVITY] Search history read failed:', error?.message || error);
@@ -115,8 +129,7 @@ module.exports = function registerUserActivityRoutes(app, d1Client, authenticate
       const id = require('crypto').randomUUID();
       const item = { term, createdAt: new Date().toISOString() };
       await d1Client.writeDocument('users/' + actor.uid + '/recentSearches/' + id, item);
-      const history = await d1Client.listDocuments('recentSearches', 'users/' + actor.uid, 1000);
-      const oldItems = toItems(history)
+      const oldItems = (await readAll(d1Client, 'recentSearches', 'users/' + actor.uid))
         .sort((a, b) => parseTime(b.createdAt) - parseTime(a.createdAt))
         .slice(10);
       for (let index = 0; index < oldItems.length; index += 100) {
@@ -136,8 +149,7 @@ module.exports = function registerUserActivityRoutes(app, d1Client, authenticate
     try {
       const actor = await getActor(req, res);
       if (!actor) return;
-      const history = await d1Client.listDocuments('recentSearches', 'users/' + actor.uid, 1000);
-      const items = toItems(history);
+      const items = await readAll(d1Client, 'recentSearches', 'users/' + actor.uid);
       for (let index = 0; index < items.length; index += 100) {
         await d1Client.batch(items.slice(index, index + 100).map((item) => ({
           type: 'delete',
