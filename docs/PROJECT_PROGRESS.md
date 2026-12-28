@@ -663,3 +663,15 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Found stale statements in `docs/STORAGE_RECONCILIATION.md` that still described B2 version-history cleanup and exact-version reconciliation as unimplemented. Corrected those passages to reflect the implemented exact noncurrent-version deletion, upload version capture, and pending-delete reconciliation. Latest documentation commit: `a754d1e41f504b77956e282f6e79f7aae73af2d2`.
 - No production D1 migration, Worker deployment, D1 mutation, provider inventory scan, provider object mutation, Render deployment, DNS change, or secret change was performed.
 - Next: run both workflows against the documentation-only head; inspect PR #85/#86 changed code and migration compatibility as a full stack; keep all PRs draft and production unchanged pending explicit approval.
+
+
+## 2026-12-28 — Latest-head CI and storage-stack review
+
+- Latest PR #87 head: `2b84483e12eac5e49c0295c490fddfbe39873270`. PR #87 remains draft/open/unmerged and reports mergeable=true.
+- Storage workflow run 322 (`52359671903`) completed successfully: dependency install, server syntax, Worker syntax, complete Worker test suite, and production build all passed.
+- General CI run 872 (`52359671619`) completed successfully: dependency install, lint, production build, and build-output verification all passed.
+- Parent PR #85 head `b1425c12871225cb3cdaa9077427fdd14cdaef8a` has successful CI run `52348289223`; parent PR #86 head `97796d88769e693e7b22f788056d20ddb599381a` has successful CI run `52333456208`. Both remain draft/open/unmerged and report mergeable=true. Stack order remains #85 → #86 → #87.
+- Reviewed migrations 0003–0008 on the current branch. 0003 creates account/bucket/object/event parents; 0004 adds pending upload metadata; 0005 adds fail-closed inventory and resumable scan state; 0006 distinguishes upload/delete pending operations; 0007 adds retained B2 version ledger; 0008 adds scan-scoped version inventory staging. The FK dependencies are ordered correctly in the intended sequence, with 0003 before 0007/0008. The 0007 ledger intentionally has no automatic historical backfill; unverified provider versions must remain unavailable until exact inventory reconciliation.
+- Important operational constraints remain: production currently lacks the multi-account schema; do not apply migrations piecemeal or treat legacy zero usage counters as proof of empty buckets. Full provider inventory and exact B2 version reconciliation must precede allocation.
+- No production migration, Worker deployment, D1 mutation, provider inventory scan, provider object mutation, Render deployment, DNS change, or secret change was performed.
+- Next: review the complete PR #85/#86/#87 diff for cross-branch integration and deployment prerequisites; retain draft status until the full stack has been reviewed and the operator explicitly approves any production changes.
