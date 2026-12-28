@@ -116,3 +116,26 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Never commit secrets, service-account files, API keys, or credential values.
 - Do not deploy, apply production migrations, alter production secrets, or delete production data without explicit approval.
 - Keep Firestore intact until the D1 migration is fully verified and the user explicitly approves cutover.
+
+
+## 2026-12-28 — Live CDN wiring re-check
+
+### Cloudflare state re-verified directly
+- Worker `medidocs-storage-gateway` is deployed and its `workers.dev` subdomain is enabled.
+- Account Worker custom-domain listing is empty: no custom hostname is attached to the storage Worker.
+- Cloudflare account zone listing is empty: there is currently no domain zone in this Cloudflare account to use for a MediDocs CDN hostname.
+- R2 bucket `medidocs-files` has no custom domains attached.
+- R2 managed `r2.dev` domain remains disabled.
+- Worker source still returns `Cache-Control: private, no-store` for private document reads. JSON responses are also `no-store`. No shared Cache API logic was found in the deployed Worker source.
+- Public Backblaze object responses may emit `public, max-age=3600`, but that response header alone does not establish a working custom-domain CDN path or prove cache hits.
+- Worker script settings confirm R2, D1 and B2 bindings remain configured. No secrets or values were read.
+
+### Conclusion
+- **CDN status: partially edge-hosted, not fully wired.** The Worker executes on Cloudflare's edge via `workers.dev`, but there is no MediDocs custom CDN hostname, no R2 custom domain, no zone/cache-rule configuration, and no verified cache-hit path.
+- Private medical/study documents must remain authenticated and non-shared-cacheable. Public static assets should use a separate public delivery path with immutable URLs and explicit cache policy.
+
+### Blocker and next implementation step
+- A domain controlled by MediDocs must be added to this Cloudflare account (or an existing domain zone must be identified and authorized) before a custom CDN hostname can be attached.
+- Once the hostname is available: create a dedicated asset hostname, attach it to the appropriate public asset origin/Worker, configure TLS and cache behavior, and test DNS, response headers, cache status, and purge behavior.
+- Do not enable the R2 `r2.dev` endpoint as a shortcut for private documents.
+- No DNS, zone, custom domain, Worker, R2, cache, production secret, or production data settings were changed during this re-check.
