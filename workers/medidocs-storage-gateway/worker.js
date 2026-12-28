@@ -306,10 +306,10 @@ async function beginPendingUpload(env,existing,bucket,key,bytes,request,visibili
   const reservedBytes=Math.max(0,bytes.byteLength-oldSize);
   const pendingStatement=existing
     ? env.MEDIDOCS_STORAGE_DB.prepare(
-        "UPDATE medidocs_storage_objects SET state='pending',pending_previous_updated_at=updated_at,pending_size_bytes=?,pending_content_type=?,pending_visibility=?,pending_reserved_bytes=?,updated_at=? WHERE id=? AND object_key=? AND state='ready' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=? AND enabled=1 AND used_bytes+reserved_bytes+?<=capacity_bytes)"
+        "UPDATE medidocs_storage_objects SET state='pending',pending_previous_updated_at=updated_at,pending_size_bytes=?,pending_content_type=?,pending_visibility=?,pending_reserved_bytes=?,updated_at=? WHERE id=? AND object_key=? AND state='ready' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND b.enabled=1 AND a.status='active' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes)"
       ).bind(bytes.byteLength,contentType,visibility,reservedBytes,now,existing.id,key,bucket.id,reservedBytes)
     : env.MEDIDOCS_STORAGE_DB.prepare(
-        "INSERT INTO medidocs_storage_objects(id,provider,account_id,bucket_id,object_key,size_bytes,content_type,visibility,state,created_at,updated_at,pending_size_bytes,pending_content_type,pending_visibility,pending_reserved_bytes,pending_previous_updated_at) SELECT ?,?,?,?,?,0,?,'private','pending',?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=? AND enabled=1 AND used_bytes+reserved_bytes+?<=capacity_bytes)"
+        "INSERT INTO medidocs_storage_objects(id,provider,account_id,bucket_id,object_key,size_bytes,content_type,visibility,state,created_at,updated_at,pending_size_bytes,pending_content_type,pending_visibility,pending_reserved_bytes,pending_previous_updated_at) SELECT ?,?,?,?,?,0,?,'private','pending',?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND b.enabled=1 AND a.status='active' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes)"
       ).bind(objectId,bucket.provider,bucket.account_id,bucket.id,key,contentType,now,now,bytes.byteLength,contentType,visibility,reservedBytes,bucket.id,reservedBytes);
   const results=await env.MEDIDOCS_STORAGE_DB.batch([
     pendingStatement,
@@ -347,8 +347,14 @@ async function dynamicObject(request,env,url) {
         began=await beginPendingUpload(env,existing,bucket,key,bytes,request,url.searchParams.get("visibility")==="public"?"public":"private",objectId,oldSize);
       } catch(error) {
         // The D1 batch is atomic: pending metadata and its reservation either
-        // both committed or neither did. Do not guess after a lost response.
-        return json({success:false,error:"Unable to confirm the upload reservation state. Retry this same object key; do not use a different key.",objectId,reconciliationRequired:true},503);
+        // both committed or neither did. Read the object state to distinguish a
+        // uniqueness race from a committed batch whose response was lost.
+        let current=null;
+        try {
+          current=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT state FROM medidocs_storage_objects WHERE object_key=? LIMIT 1").bind(key).first();
+        } catch {}
+        if(current&&current.state!=="pending") return json({success:false,error:"An upload for this object already started or completed. Check its current version before retrying."},409);
+        return json({success:false,error:"Unable to confirm the upload reservation state. Check this same object key before retrying; do not use a different key.",objectId,reconciliationRequired:Boolean(current)},503);
       }
       if(!began) {
         if(existing) return json({success:false,error:"This object changed or its bucket capacity was reserved concurrently. Retry the request."},409);
