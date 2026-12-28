@@ -6,6 +6,7 @@ const rateLimit = require('express-rate-limit');
 const app = express();
 const d1Client = require('./server/d1-client');
 const registerD1ResourceReadRoutes = require('./server/routes/d1-resource-reads');
+const registerD1UserDataRoutes = require('./server/routes/d1-user-data');
 const { sanitizeResourceDocument } = require('./server/resource-sanitizer');
 
 app.set('trust proxy', 1);
@@ -122,6 +123,9 @@ try {
   console.error('Firebase Admin initialization error:', error);
 }
 
+// Verify Firebase identity on the server, then scope all user-data paths to the verified UID.
+registerD1UserDataRoutes(app, { adminAuth, d1Client });
+
 const CONFIGURED_ADMIN_EMAILS = new Set([
   ADMIN_EMAIL,
   'kaigwaakram123@gmail.com',
@@ -155,6 +159,33 @@ const authenticateAdminRequest = async (req, res) => {
   }
   return decodedToken;
 };
+
+const listAdminD1Collection = async (req, res, collectionName) => {
+  const actor = await authenticateAdminRequest(req, res);
+  if (!actor) return;
+  const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 100));
+  const offset = Math.max(0, Math.min(100000, Number(req.query.offset) || 0));
+  try {
+    const result = await d1Client.listDocuments(collectionName, '', limit, offset);
+    const data = (result.documents || []).map((item) => ({
+      id: item.id,
+      ...(item.data || {})
+    }));
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.json({
+      success: true,
+      source: 'cloudflare-d1',
+      data,
+      pagination: { limit, offset, nextOffset: data.length === limit ? offset + data.length : null }
+    });
+  } catch (error) {
+    console.error('[ADMIN_D1] Collection read failed:', collectionName, error?.message || error);
+    return res.status(502).json({ success: false, source: 'cloudflare-d1', error: 'Administrator data is temporarily unavailable' });
+  }
+};
+
+app.get('/api/admin/users', (req, res) => listAdminD1Collection(req, res, 'users'));
+app.get('/api/admin/payments', (req, res) => listAdminD1Collection(req, res, 'payments'));
 
 const writeAdminAuditLog = async (actor, action, targetType, targetId, req, metadata = {}) => {
   if (!adminDb || !global.FirestoreFieldValue) throw new Error('Admin audit logging is not configured');
@@ -247,7 +278,7 @@ app.post('/api/admin/audit-log', async (req, res) => {
 
 app.get('/api/admin/status', async (req, res) => {
   try {
-    if (!adminAuth || !adminDb) {
+    if (!adminAuth) {
       return res.status(503).json({ success: false, isAdmin: false, error: 'Admin authentication is not configured' });
     }
     const authHeader = req.headers.authorization || '';
@@ -263,21 +294,15 @@ app.get('/api/admin/status', async (req, res) => {
       return res.json({ success: true, isAdmin: true, profile: cached.profile });
     }
 
-    const userRef = adminDb.collection('users').doc(decodedToken.uid);
     let existing = {};
     try {
-      const userSnap = await userRef.get();
-      existing = userSnap.exists ? userSnap.data() : {};
+      const userResult = await d1Client.getDocument('users/' + decodedToken.uid);
+      existing = userResult.document?.data || {};
     } catch (error) {
-      console.error('[AdminStatus] Firestore profile read failed:', {
-        code: error?.code,
-        message: error?.message
-      });
-      // The configured admin email has already been verified by Firebase Auth.
-      // Do not turn a temporary Firestore quota failure into an admin lockout.
-      const profile = getAdminProfile(decodedToken.uid, email, {});
-      adminProfileCache.set(decodedToken.uid, { profile, cachedAt: Date.now() });
-      return res.json({ success: true, isAdmin: true, profile });
+      console.error('[AdminStatus] Cloudflare D1 profile read failed:', error?.message || error);
+      // The configured administrator email has already been verified by
+      // Firebase Authentication. Keep admin identity available without a
+      // Firestore profile read; optional profile fields can load after D1 recovers.
     }
 
     const profile = getAdminProfile(decodedToken.uid, email, existing);

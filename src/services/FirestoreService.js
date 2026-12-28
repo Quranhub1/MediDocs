@@ -12,6 +12,28 @@ import {
 import { auth, db } from '../firebase';
 import { escapeHtml } from '../utils/documentActions';
 
+const fetchAdminD1Collection = async (collection) => {
+  const user = auth?.currentUser;
+  if (!user) throw new Error('Administrator sign-in is required');
+  const token = await user.getIdToken();
+  const items = [];
+  const pageSize = 100;
+  for (let offset = 0; offset < 10000; offset += pageSize) {
+    const response = await fetch('/api/admin/' + collection + '?limit=' + pageSize + '&offset=' + offset, {
+      headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+      cache: 'no-store'
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success || result.source !== 'cloudflare-d1') {
+      throw new Error(result.error || 'Cloudflare administrator data request failed');
+    }
+    const page = Array.isArray(result.data) ? result.data : [];
+    items.push(...page);
+    if (page.length < pageSize) return items;
+  }
+  throw new Error('Cloudflare administrator data exceeded the safe pagination limit');
+};
+
 export const recordAdminAuditEvent = async (action, targetType, targetId, metadata = {}) => {
   try {
     const currentUser = auth?.currentUser;
@@ -609,13 +631,8 @@ export const fetchDocuments = async (courseId, semesterId, unitId) => {
 // Get all users
 export const getAllUsers = async (forceRefresh = false) => {
   try {
-    const usersRef = collection(db, 'users');
-    const snapshot = await getDocs(usersRef);
-    const users = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }));
-    return { success: true, data: users };
+    const users = await fetchAdminD1Collection('users');
+    return { success: true, source: 'cloudflare-d1', data: users };
   } catch (error) {
     console.error('Error fetching users:', error);
     return { success: false, error: error.message, data: [] };
@@ -625,14 +642,12 @@ export const getAllUsers = async (forceRefresh = false) => {
 // Get all payments
 export const getAllPayments = async (forceRefresh = false) => {
   try {
-    const paymentsRef = collection(db, 'payments');
-    const snapshot = await getDocs(paymentsRef);
-    const payments = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data(),
-      createdAtDate: convertTimestamp(doc.data().createdAt)
+    const records = await fetchAdminD1Collection('payments');
+    const payments = records.map((payment) => ({
+      ...payment,
+      createdAtDate: convertTimestamp(payment.createdAt)
     }));
-    return { success: true, data: payments };
+    return { success: true, source: 'cloudflare-d1', data: payments };
   } catch (error) {
     console.error('Error fetching payments:', error);
     return { success: false, error: error.message, data: [] };
@@ -950,17 +965,14 @@ export const getExpiringSubscriptions = async () => {
   try {
     const now = new Date();
     const fiveDaysFromNow = new Date(now.getTime() + (5 * 24 * 60 * 60 * 1000));
-    const snapshot = await getDocs(query(
-      collection(db, 'users'),
-      where('subscriptionApproved', '==', true),
-      where('subscriptionExpiry', '>', now),
-      where('subscriptionExpiry', '<=', fiveDaysFromNow),
-      limit(200)
-    ));
-    const expiringUsers = snapshot.docs
-      .map((item) => ({ id: item.id, ...item.data() }))
-      .filter((user) => !(user.role === 'admin' && user.accessLevel === 'permanent'));
-    return { success: true, data: expiringUsers };
+    const users = await fetchAdminD1Collection('users');
+    const expiringUsers = users.filter((user) => {
+      const expiry = convertTimestamp(user.subscriptionExpiry);
+      return user.subscriptionApproved === true &&
+        expiry && expiry > now && expiry <= fiveDaysFromNow &&
+        !(user.role === 'admin' && user.accessLevel === 'permanent');
+    }).sort((a, b) => convertTimestamp(a.subscriptionExpiry) - convertTimestamp(b.subscriptionExpiry));
+    return { success: true, source: 'cloudflare-d1', data: expiringUsers };
   } catch (error) {
     console.error('Error fetching expiring subscriptions:', error);
     return { success: false, error: error.message, data: [] };
