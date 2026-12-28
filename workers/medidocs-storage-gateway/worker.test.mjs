@@ -117,3 +117,12 @@ test("unsupported methods are rejected", async () => {
   const response = await worker.fetch(new Request(assetUrl, { method: "PUT" }), env);
   assert.equal(response.status, 405);
 });
+
+test("range requests bypass the shared edge cache", async () => {
+  const { env, stats } = setup();
+  const response = await worker.fetch(new Request(assetUrl, { headers: { range: "bytes=0-2" } }), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("x-medidocs-cache"), "BYPASS");
+  assert.equal(stats().cacheEntries, 0);
+  assert.equal(stats().reads, 1);
+});
