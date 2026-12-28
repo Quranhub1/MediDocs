@@ -71,7 +71,7 @@ const fetchResourceCollection = async (resourcePath) => {
   return result;
 };
 const subscribeToResourceCollection = (resourcePath, onData, onError, normalize = (items) => items) => {
-  let disposed = false, timer = null, unsubscribe = null;
+  let disposed = false, timer = null;
   const loadD1 = async () => {
     try {
       const result = await fetchResourceCollection(resourcePath);
@@ -79,7 +79,8 @@ const subscribeToResourceCollection = (resourcePath, onData, onError, normalize 
       onData(normalize(result.data));
       return true;
     } catch (error) {
-      console.info('[D1_RESOURCES] Falling back to Firebase collection:', error?.message || error);
+      console.error('[D1_RESOURCES] Cloudflare D1 collection unavailable; Firestore fallback is disabled:', error?.message || error);
+      if (!disposed && onError) onError(error);
       return false;
     }
   };
@@ -89,23 +90,11 @@ const subscribeToResourceCollection = (resourcePath, onData, onError, normalize 
       timer = window.setInterval(() => {
         if (!disposed && document.visibilityState === 'visible') void loadD1();
       }, 5 * 60 * 1000);
-      return;
     }
-    if (!db) {
-      if (onError) onError(new Error('Neither Cloudflare D1 nor Firebase resource reads are available'));
-      return;
-    }
-    unsubscribe = onSnapshot(collection(db, resourcePath), (snapshot) => {
-      if (!disposed) onData(normalize(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))));
-    }, (error) => {
-      console.error('[REALTIME] Resource collection listener failed:', error);
-      if (!disposed && onError) onError(error);
-    });
   });
   return () => {
     disposed = true;
     if (timer) window.clearInterval(timer);
-    if (unsubscribe) unsubscribe();
   };
 };
 
@@ -347,11 +336,6 @@ export const fetchLatestDocuments = async (maxItems = 10, forceRefresh = false) 
     const cachedData = readCachedLatestDocuments(maxItems);
     if (cachedData.length > 0) return { success: true, data: cachedData, stale: true, fallback: 'local-cache' };
 
-    // Firestore's local SDK cache is the final fallback; never issue an extra
-    // network collection-group scan just because the backend index failed.
-    const fallbackData = await fetchLatestDocumentsFromFirestore(maxItems);
-    if (fallbackData.length > 0) return { success: true, data: fallbackData, fallback: true };
-
     if (result?.success) return { success: true, data: [] };
     return {
       success: false,
@@ -362,12 +346,6 @@ export const fetchLatestDocuments = async (maxItems = 10, forceRefresh = false) 
     console.error('[REALTIME] Latest-document index failed; using cached documents:', error);
     const cachedData = readCachedLatestDocuments(maxItems);
     if (cachedData.length > 0) return { success: true, data: cachedData, stale: true, fallback: 'local-cache' };
-    try {
-      const fallbackData = await fetchLatestDocumentsFromFirestore(maxItems);
-      if (fallbackData.length > 0) return { success: true, data: fallbackData, fallback: true };
-    } catch (fallbackError) {
-      console.error('[REALTIME] Latest-document Firestore cache fallback failed:', fallbackError);
-    }
     return { success: false, error: error?.message || 'Resource index unavailable', data: [] };
   }
 };
@@ -383,42 +361,13 @@ let resourceIndexFailureError = null;
 const collectionCache = new Map();
 const COLLECTION_CACHE_MS = 5 * 60 * 1000;
 const getCachedCollection = async (path, forceRefresh = false) => {
-  if (!db) return { success: false, error: 'Firestore is not configured', data: [] };
-  const ref = collection(db, path);
   const memory = collectionCache.get(path);
-
-  // Reuse a fresh in-memory result first, but do not let an old tab-local
-  // snapshot mask server changes indefinitely.
   if (!forceRefresh && memory && Date.now() - memory.cachedAt < COLLECTION_CACHE_MS) {
     return { success: true, data: memory.data, fromCache: true };
   }
-
-  try {
-    // getDocs prefers the server and falls back according to the Firestore SDK's
-    // network/cache behavior, unlike getDocsFromCache which always returns stale
-    // local data whenever any cached snapshot exists.
-    const snapshot = await getDocs(ref);
-    const data = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-    collectionCache.set(path, { data, cachedAt: Date.now() });
-    return { success: true, data };
-  } catch (error) {
-    // Preserve offline access: use Firestore's local snapshot, then the last
-    // in-memory result if the SDK has no cached documents for this collection.
-    try {
-      const cached = await getDocsFromCache(ref);
-      if (!cached.empty) {
-        const data = cached.docs.map((item) => ({ id: item.id, ...item.data() }));
-        collectionCache.set(path, { data, cachedAt: Date.now() });
-        return { success: true, data, fromCache: true, stale: true };
-      }
-    } catch (cacheError) {
-      console.info('[CACHE] No local cache for', path);
-    }
-    if (memory?.data?.length) {
-      return { success: true, data: memory.data, fromCache: true, stale: true };
-    }
-    throw error;
-  }
+  const result = await fetchResourceCollection(path);
+  collectionCache.set(path, { data: result.data, cachedAt: Date.now() });
+  return result;
 };
 
 const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) => {
@@ -633,9 +582,10 @@ export const fetchAllDocuments = async (maxItems = 50, forceRefresh = false) => 
     // Never fall back to a full client-side hierarchy scan after the server
     // reports quota exhaustion. That simply moves the same read storm to every
     // browser and makes the incident worse.
-    if (apiResult.success === false && apiResult.quotaExceeded) return apiResult;
     return apiResult;
   }
+  return apiResult || { success: false, error: 'Cloudflare D1 resource index unavailable', data: [] };
+  /* Firestore hierarchy scan intentionally disabled during the D1-only catalogue cutover.
   try {
     const allDocuments = [];
     const coursesRef = collection(db, 'RESOURCES_STUDYPEDIA');
@@ -754,6 +704,7 @@ export const fetchAllDocuments = async (maxItems = 50, forceRefresh = false) => 
     console.error('Error fetching all documents:', error);
     return { success: false, error: error.message, data: [] };
   }
+  */
 };
 
 // Get courses only. No hierarchy-wide document scan.
@@ -804,27 +755,23 @@ export const fetchCourseUnits = async (courseId, semesterId, forceRefresh = fals
 // Get documents only for the selected course unit.
 export const fetchDocuments = async (courseId, semesterId, unitId) => {
   try {
-    if (!db || !courseId || !semesterId || !unitId) {
+    if (!courseId || !semesterId || !unitId) {
       return { success: false, error: 'Course ID, Semester ID, and Unit ID required', data: [] };
     }
 
     const path = `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits/${unitId}/documents`;
-    const snapshot = await getDocs(collection(db, path));
-    const data = snapshot.docs.map((item) => {
-      const itemData = item.data();
-      return {
-        id: item.id,
-        ...itemData,
-        status: itemData.status || 'free',
-        courseId,
-        semesterId,
-        unitId,
-        courseName: itemData.courseName || itemData.course || courseId,
-        semesterName: itemData.semesterName || semesterId,
-        unitName: itemData.unitName || itemData.unit || unitId,
-        createdAtDate: convertTimestamp(itemData.createdAt)
-      };
-    }).filter((item) => item.status !== 'deleted');
+    const result = await getCachedCollection(path, true);
+    const data = result.data.map((item) => ({
+      ...item,
+      status: item.status || 'free',
+      courseId,
+      semesterId,
+      unitId,
+      courseName: item.courseName || item.course || courseId,
+      semesterName: item.semesterName || semesterId,
+      unitName: item.unitName || item.unit || unitId,
+      createdAtDate: convertTimestamp(item.createdAt)
+    })).filter((item) => item.status !== 'deleted');
 
     return { success: true, data };
   } catch (error) {
