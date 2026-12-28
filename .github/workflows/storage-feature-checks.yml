@@ -5,6 +5,7 @@ on:
     branches:
       - feature/multi-account-storage-ledger
       - feature/storage-hardening
+      - migration/cloudflare-d1
   pull_request:
     branches:
       - migration/cloudflare-d1
