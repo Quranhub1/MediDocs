@@ -73,3 +73,7 @@ The gateway endpoints are private behind `MEDIDOCS_STORAGE_SECRET`. B2 applicati
 8. Only after tests pass, merge and schedule the Render production deployment.
 
 Do not bulk-migrate Icedrive or remove legacy document URLs during this rollout. Existing objects and metadata remain the rollback path.
+
+### Document filename normalization
+
+Stored filenames are sanitized before use in download headers and object keys. The sanitizer replaces backslashes, forward slashes and platform-reserved filename characters, then collapses control whitespace and bounds the resulting name.
