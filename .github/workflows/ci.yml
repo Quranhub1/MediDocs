@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, migration/cloudflare-d1]
   # Run CI for stacked PRs as well as PRs targeting main.
   pull_request:
 
