@@ -1,10 +1,4 @@
-import {
-  updateDoc,
-  doc as docRef,
-  serverTimestamp,
-  runTransaction
-} from 'firebase/firestore';
-import { auth, db } from '../firebase';
+import { auth } from '../firebase';
 import { escapeHtml } from '../utils/documentActions';
 
 const adminD1Request = async (path, options = {}) => {
@@ -688,42 +682,29 @@ export const getAllPayments = async (forceRefresh = false) => {
 
 // Subscribe payment to Firestore
 export const approveUserSubscription = async (userId, plan, expiryDate) => {
-  try {
-    const userDocRef = docRef(db, 'users', userId);
-    const planDetails = SUBSCRIPTION_PLANS[plan] || { label: 'Custom subscription', duration: Math.max(1, Math.ceil((expiryDate.getTime() - Date.now()) / 86400000)) };
-    const durationDays = Math.max(1, Math.ceil((expiryDate.getTime() - Date.now()) / 86400000));
-    await runTransaction(db, async (transaction) => {
-      const userSnapshot = await transaction.get(userDocRef);
-      if (!userSnapshot.exists()) throw new Error('User account not found.');
-      const currentUser = userSnapshot.data();
-      const currentExpiry = convertTimestamp(currentUser.subscriptionExpiry);
-      if (currentUser.subscriptionApproved === true && currentExpiry && currentExpiry.getTime() > Date.now()) {
-        throw new Error(`This user already has an active subscription until ${currentExpiry.toLocaleDateString()}. No second activation was applied.`);
-      }
-      transaction.update(userDocRef, {
-        subscriptionApproved: true,
-        subscriptionStatus: 'active',
-        subscriptionPlan: plan,
-        subscriptionExpiry: expiryDate,
-        activationNoticeId: `${userId}-${Date.now()}`,
-        activationNotice: {
-          title: 'Your MediDocs subscription is active',
-          message: `Your ${planDetails.label} subscription has been activated for ${durationDays} days, until ${expiryDate.toLocaleString()}.`,
-          plan: planDetails.label,
-          durationDays,
-          expiresAt: expiryDate,
-          createdAt: serverTimestamp(),
-          read: false
-        },
-        updatedAt: serverTimestamp()
-      });
-    });
-    await recordAdminAuditEvent('subscription.activated', 'user', userId, { plan });
-    return { success: true };
-  } catch (error) {
-    console.error('Error approving subscription:', error);
-    return { success: false, error: error.message };
-  }
+  const expiry = expiryDate instanceof Date ? expiryDate : new Date(expiryDate);
+  if (Number.isNaN(expiry.getTime())) return { success: false, error: 'A valid subscription expiry date is required.' };
+  const planDetails = SUBSCRIPTION_PLANS[plan] || {
+    label: 'Custom subscription',
+    duration: Math.max(1, Math.ceil((expiry.getTime() - Date.now()) / 86400000))
+  };
+  const durationDays = Math.max(1, Math.ceil((expiry.getTime() - Date.now()) / 86400000));
+  return updateUserSubscription(userId, {
+    subscriptionApproved: true,
+    subscriptionStatus: 'active',
+    subscriptionPlan: plan,
+    subscriptionExpiry: expiry.toISOString(),
+    activationNoticeId: `${userId}-${Date.now()}`,
+    activationNotice: {
+      title: 'Your MediDocs subscription is active',
+      message: `Your ${planDetails.label} subscription has been activated for ${durationDays} days, until ${expiry.toLocaleString()}.`,
+      plan: planDetails.label,
+      durationDays,
+      expiresAt: expiry.toISOString(),
+      createdAt: new Date().toISOString(),
+      read: false
+    }
+  });
 };
 
 // Upload thumbnail to Cloudinary (free tier, no Blaze plan required)
@@ -925,53 +906,29 @@ export const createStorageFolder = async (folderName) => {
 
 // Mark a payment approved only after the administrator has verified the incoming
 // mobile-money transaction. Keep the payment record as an auditable receipt.
-export const approvePayment = async (paymentId, adminEmail = '') => {
+export const approvePayment = async (paymentId) => {
   try {
-    const paymentRef = docRef(db, 'payments', paymentId);
-    await updateDoc(paymentRef, {
-      status: 'approved',
-      reviewedAt: serverTimestamp(),
-      reviewedBy: adminEmail || 'admin',
-      updatedAt: serverTimestamp()
-    });
-    await recordAdminAuditEvent('payment.approved', 'payment', paymentId, { reviewedBy: adminEmail || 'admin' });
-    return { success: true };
+    const result = await getAllPayments();
+    if (!result.success) throw new Error(result.error || 'Unable to load payment record');
+    const payment = (result.data || []).find((item) => item.id === paymentId);
+    if (!payment?.userId) throw new Error('Payment record or linked user account not found.');
+    return approvePaymentAndActivateUser(paymentId, payment.userId, payment.plan || 'monthly');
   } catch (error) {
     console.error('Error approving payment:', error);
-    return { success: false, error: error.message };
+    return { success: false, error: error?.message || 'Payment approval failed' };
   }
 };
 
 export const declinePayment = async (paymentId) => {
   try {
-    const paymentRef = docRef(db, 'payments', paymentId);
-    await runTransaction(db, async (transaction) => {
-      const paymentSnapshot = await transaction.get(paymentRef);
-      if (!paymentSnapshot.exists()) throw new Error('Payment record not found.');
-      const payment = paymentSnapshot.data();
-      if (!['pending_review', 'pending_verification', 'pending'].includes(String(payment.status || '').toLowerCase())) {
-        throw new Error('This payment has already been reviewed.');
-      }
-      const userRef = payment.userId ? docRef(db, 'users', payment.userId) : null;
-      const userSnapshot = userRef ? await transaction.get(userRef) : null;
-      transaction.update(paymentRef, {
-        status: 'declined',
-        reviewedAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
-      if (userSnapshot?.exists() && userSnapshot.data()?.pendingPaymentId === paymentId) {
-        transaction.update(userRef, {
-          pendingPaymentId: null,
-          pendingPaymentReference: null,
-          updatedAt: serverTimestamp()
-        });
-      }
+    await adminD1Request(`/api/admin/payments/${encodeURIComponent(paymentId)}/decline`, {
+      method: 'POST',
+      body: '{}'
     });
-    await recordAdminAuditEvent('payment.declined', 'payment', paymentId);
     return { success: true };
   } catch (error) {
-    console.error('Error declining payment:', error);
-    return { success: false, error: error.message };
+    console.error('Error declining payment in D1:', error);
+    return { success: false, error: error?.message || 'Payment rejection failed' };
   }
 };
 
@@ -1124,75 +1081,18 @@ export const submitPayment = async (paymentData) => {
 
 // Approve a payment and activate its account in one transaction. Repeated clicks,
 // stale admin tabs, and concurrent reviewers cannot activate the same payment twice.
-export const approvePaymentAndActivateUser = async (paymentId, userId, planKey, adminEmail = '') => {
+export const approvePaymentAndActivateUser = async (paymentId, userId, planKey = 'monthly') => {
   try {
-    const plan = SUBSCRIPTION_PLANS[planKey] || SUBSCRIPTION_PLANS.monthly;
-    const paymentRef = docRef(db, 'payments', paymentId);
-    const userRef = docRef(db, 'users', userId);
-
-    await runTransaction(db, async (transaction) => {
-      const [paymentSnapshot, userSnapshot] = await Promise.all([
-        transaction.get(paymentRef),
-        transaction.get(userRef)
-      ]);
-
-      if (!paymentSnapshot.exists()) throw new Error('Payment record not found.');
-      if (!userSnapshot.exists()) throw new Error('User account not found.');
-
-      const payment = paymentSnapshot.data();
-      if (!['pending_review', 'pending_verification', 'pending'].includes(String(payment.status || '').toLowerCase())) {
-        throw new Error('This payment has already been reviewed and cannot be approved again.');
-      }
-      if (payment.userId !== userId) {
-        throw new Error('The payment account does not match the account selected for activation.');
-      }
-
-      const user = userSnapshot.data();
-      const currentExpiry = convertTimestamp(user.subscriptionExpiry);
-      if (user.subscriptionApproved === true && currentExpiry && currentExpiry.getTime() > Date.now()) {
-        throw new Error(`This user already has an active subscription until ${currentExpiry.toLocaleDateString()}. No second activation was applied.`);
-      }
-
-      const expiry = new Date();
-      expiry.setDate(expiry.getDate() + plan.duration);
-      const durationDays = plan.duration;
-      const activationId = `${userId}-${paymentId}`;
-
-      transaction.update(userRef, {
-        subscriptionApproved: true,
-        subscriptionStatus: 'active',
-        subscriptionPlan: planKey in SUBSCRIPTION_PLANS ? planKey : 'monthly',
-        subscriptionExpiry: expiry,
-        activationNoticeId: activationId,
-        activationNotice: {
-          title: 'Your MediDocs subscription is active',
-          message: `Your ${plan.label} subscription has been activated for ${durationDays} days, until ${expiry.toLocaleString()}.`,
-          plan: plan.label,
-          durationDays,
-          expiresAt: expiry,
-          createdAt: serverTimestamp(),
-          read: false
-        },
-        lastPaymentReference: payment.reference || paymentId,
-        lastPaymentAt: serverTimestamp(),
-        pendingPaymentId: null,
-        pendingPaymentReference: null,
-        updatedAt: serverTimestamp()
-      });
-
-      transaction.update(paymentRef, {
-        status: 'approved',
-        approvedAt: serverTimestamp(),
-        approvedUserId: userId,
-        reviewedAt: serverTimestamp(),
-        reviewedBy: adminEmail || 'admin',
-        updatedAt: serverTimestamp()
-      });
+    await adminD1Request(`/api/admin/payments/${encodeURIComponent(paymentId)}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ userId, planKey })
     });
-
-    await recordAdminAuditEvent('payment.approved', 'payment', paymentId, { userId, plan: planKey });
-    await recordAdminAuditEvent('subscription.activated', 'user', userId, { plan: planKey });
     return { success: true };
+  } catch (error) {
+    console.error('Error approving payment and activating user in D1:', error);
+    return { success: false, error: error?.message || 'Payment approval failed' };
+  }
+};};
   } catch (error) {
     console.error('Error approving payment and activating user:', error);
     return { success: false, error: error.message };
