@@ -33,3 +33,16 @@ jobs:
       - run: node --check workers/medidocs-storage-gateway/worker.js
       - run: node --test workers/medidocs-storage-gateway/worker.test.mjs
       - run: npm run build
+      - name: Smoke-test isolated staging storage Worker
+        if: github.ref == 'refs/heads/migration/cloudflare-d1'
+        run: |
+          node --input-type=module -e '
+            const response = await fetch("https://medidocs-storage-gateway-staging.kaigwaakram123.workers.dev/health");
+            if (!response.ok) throw new Error("Staging Worker health returned HTTP " + response.status);
+            const health = await response.json();
+            for (const key of ["r2BucketConfigured", "d1LedgerConfigured", "serviceAuthenticationConfigured", "credentialVaultConfigured"]) {
+              if (health[key] !== true) throw new Error("Staging Worker binding/secret check failed: " + key);
+            }
+            if (health.backblazeConfigured !== false) throw new Error("Staging must not use production Backblaze credentials.");
+            console.log("Staging Worker health and isolated bindings verified.");
+          '
