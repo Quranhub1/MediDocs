@@ -1,20 +1,4 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import {
-  collection,
-  doc,
-  setDoc,
-  getDoc,
-  updateDoc,
-  increment,
-  serverTimestamp,
-  query,
-  orderBy,
-  getDocs,
-  onSnapshot,
-  runTransaction,
-  limit
-} from 'firebase/firestore';
-import { db } from '../firebase';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 
@@ -48,6 +32,10 @@ const getDateKey = (date) => {
 const normalizeDate = (value) => {
   if (!value) return null;
   if (typeof value.toDate === 'function') return value.toDate();
+  if (typeof value === 'object') {
+    const seconds = Number(value.seconds ?? value._seconds);
+    if (Number.isFinite(seconds)) return new Date(seconds * 1000);
+  }
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 };
@@ -73,20 +61,32 @@ export const StudyProvider = ({ children }) => {
   const [learningStatsByCourse, setLearningStatsByCourse] = useState({});
   const [recentDocuments, setRecentDocuments] = useState([]);
 
+  const requestStudyApi = useCallback(async (path, method = 'GET', body = null) => {
+    if (!currentUser?.getIdToken) throw new Error('Sign in is required');
+    const token = await currentUser.getIdToken();
+    const response = await fetch(path, {
+      method,
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...(body !== null ? { 'Content-Type': 'application/json' } : {})
+      },
+      ...(body !== null ? { body: JSON.stringify(body) } : {})
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) throw new Error(result.error || `Study API returned HTTP ${response.status}`);
+    return result;
+  }, [currentUser]);
+
   const loadStreak = useCallback(async () => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setStreak(emptyStreak);
       setLearningStatsByCourse({});
       return;
     }
     try {
-      const snap = await getDoc(doc(db, 'userStudyData', currentUser.uid));
-      if (!snap.exists()) {
-        setStreak(emptyStreak);
-        setLearningStatsByCourse({});
-        return;
-      }
-      const data = snap.data();
+      const result = await requestStudyApi('/api/study/data');
+      const data = result.data || {};
       const totalStudySeconds =
         Number(data.totalStudySeconds) ||
         Math.round((Number(data.totalStudyTime) || 0) * 60);
@@ -102,132 +102,117 @@ export const StudyProvider = ({ children }) => {
         activityByCourse: data.activityByCourse || {}
       });
     } catch (error) {
-      console.error('[STUDY] Failed to load streak:', error);
+      console.error('[STUDY] Failed to load D1 study statistics:', error);
     }
-  }, [currentUser]);
+  }, [currentUser, requestStudyApi]);
 
   const loadRecentDocuments = useCallback(async () => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setRecentDocuments([]);
       return;
     }
     try {
-      const snapshot = await getDocs(query(
-        collection(db, 'users', currentUser.uid, 'documentStats'),
-        orderBy('lastViewedAt', 'desc'),
-        limit(6)
-      ));
-      setRecentDocuments(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+      const result = await requestStudyApi('/api/study/collections/documentStats?limit=100');
+      const items = (result.data || []).sort((a, b) =>
+        (normalizeDate(b.lastViewedAt)?.getTime() || 0) - (normalizeDate(a.lastViewedAt)?.getTime() || 0)
+      );
+      setRecentDocuments(items.slice(0, 6));
     } catch (error) {
-      console.error('[STUDY] Failed to load recently viewed documents:', error);
+      console.error('[STUDY] Failed to load recently viewed documents from D1:', error);
       setRecentDocuments([]);
     }
-  }, [currentUser]);
+  }, [currentUser, requestStudyApi]);
 
   const loadLearningReviews = useCallback(async () => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setLearningReviews([]);
       return;
     }
     try {
-      const snapshot = await getDocs(query(collection(db, 'users', currentUser.uid, 'learningReviews'), limit(100)));
-      const items = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-      setLearningReviews(items);
-      console.info('[LEARNING] Loaded review schedule:', items.length);
+      const result = await requestStudyApi('/api/study/collections/learningReviews?limit=100');
+      setLearningReviews(result.data || []);
+      console.info('[LEARNING] Loaded D1 review schedule:', (result.data || []).length);
     } catch (error) {
-      console.error('[LEARNING] Failed to load review schedule:', error);
+      console.error('[LEARNING] Failed to load review schedule from D1:', error);
       setLearningReviews([]);
     }
-  }, [currentUser]);
+  }, [currentUser, requestStudyApi]);
 
   const loadBadges = useCallback(async () => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setBadges([]);
       return;
     }
     try {
-      const q = query(
-        collection(db, 'users', currentUser.uid, 'badges'),
-        orderBy('earnedAt', 'desc'),
-        limit(100)
+      const result = await requestStudyApi('/api/study/collections/badges?limit=100');
+      const items = (result.data || []).sort((a, b) =>
+        (normalizeDate(b.earnedAt)?.getTime() || 0) - (normalizeDate(a.earnedAt)?.getTime() || 0)
       );
-      const snapshot = await getDocs(q);
-      setBadges(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+      setBadges(items);
     } catch (error) {
-      console.error('[BADGES] Failed to load badges:', error);
+      console.error('[BADGES] Failed to load badges from D1:', error);
+      setBadges([]);
     }
-  }, [currentUser]);
+  }, [currentUser, requestStudyApi]);
 
   const loadStudyNotes = useCallback(async () => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setStudyNotes([]);
       return;
     }
     try {
-      const snapshot = await getDocs(query(collection(db, 'users', currentUser.uid, 'studyNotes'), limit(100)));
-      const notes = snapshot.docs
-        .map((item) => ({ id: item.id, ...item.data() }))
-        .sort((a, b) => {
-          const aTime = normalizeDate(a.createdAt)?.getTime() || 0;
-          const bTime = normalizeDate(b.createdAt)?.getTime() || 0;
-          return bTime - aTime;
-        });
+      const result = await requestStudyApi('/api/study/collections/studyNotes?limit=100');
+      const notes = (result.data || []).sort((a, b) =>
+        (normalizeDate(b.createdAt)?.getTime() || 0) - (normalizeDate(a.createdAt)?.getTime() || 0)
+      );
       setStudyNotes(notes);
-      console.info('[NOTES] Loaded saved notes:', notes.length);
+      console.info('[NOTES] Loaded D1 saved notes:', notes.length);
     } catch (error) {
-      console.error('[NOTES] Failed to load saved notes:', error);
+      console.error('[NOTES] Failed to load saved notes from D1:', error);
       setStudyNotes([]);
       addToast('Could not load your saved notes', 'error');
     }
-  }, [currentUser, addToast]);
+  }, [currentUser, addToast, requestStudyApi]);
 
   const loadFlashcards = useCallback(async () => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setFlashcards([]);
       return;
     }
     try {
-      const snapshot = await getDocs(query(collection(db, 'users', currentUser.uid, 'flashcards'), limit(100)));
-      const cards = snapshot.docs
-        .map((item) => ({ id: item.id, ...item.data() }))
-        .sort((a, b) => {
-          const aTime = normalizeDate(a.createdAt)?.getTime() || 0;
-          const bTime = normalizeDate(b.createdAt)?.getTime() || 0;
-          return bTime - aTime;
-        });
+      const result = await requestStudyApi('/api/study/collections/flashcards?limit=100');
+      const cards = (result.data || []).sort((a, b) =>
+        (normalizeDate(b.createdAt)?.getTime() || 0) - (normalizeDate(a.createdAt)?.getTime() || 0)
+      );
       setFlashcards(cards);
-      console.info('[FLASHCARDS] Loaded saved flashcards:', cards.length);
+      console.info('[FLASHCARDS] Loaded D1 saved flashcards:', cards.length);
     } catch (error) {
-      console.error('[FLASHCARDS] Failed to load saved flashcards:', error);
+      console.error('[FLASHCARDS] Failed to load saved flashcards from D1:', error);
       setFlashcards([]);
       addToast('Could not load your flashcards', 'error');
     }
-  }, [currentUser, addToast]);
+  }, [currentUser, addToast, requestStudyApi]);
 
   const loadQuizzes = useCallback(async () => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setQuizzes([]);
       return;
     }
     try {
-      const snapshot = await getDocs(query(collection(db, 'users', currentUser.uid, 'quizzes'), limit(100)));
-      const items = snapshot.docs
-        .map((item) => ({ id: item.id, ...item.data() }))
-        .sort((a, b) => {
-          const aTime = normalizeDate(a.createdAt)?.getTime() || 0;
-          const bTime = normalizeDate(b.createdAt)?.getTime() || 0;
-          return bTime - aTime;
-        });
+      const result = await requestStudyApi('/api/study/collections/quizzes?limit=100');
+      const items = (result.data || []).sort((a, b) =>
+        (normalizeDate(b.createdAt)?.getTime() || 0) - (normalizeDate(a.createdAt)?.getTime() || 0)
+      );
       setQuizzes(items);
-      console.info('[QUIZ] Loaded saved quiz records:', items.length);
+      console.info('[QUIZ] Loaded D1 quiz records:', items.length);
     } catch (error) {
-      console.error('[QUIZ] Failed to load saved quiz records:', error);
+      console.error('[QUIZ] Failed to load saved quiz records from D1:', error);
       setQuizzes([]);
     }
-  }, [currentUser]);
+  }, [currentUser, requestStudyApi]);
 
   useEffect(() => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setStreak(emptyStreak);
       setLearningStatsByCourse({});
       setBadges([]);
@@ -239,95 +224,41 @@ export const StudyProvider = ({ children }) => {
       return undefined;
     }
 
-    const unsubscribeStudy = onSnapshot(
-      doc(db, 'userStudyData', currentUser.uid),
-      (snap) => {
-        const data = snap.exists() ? snap.data() : {};
-        const totalStudySeconds =
-          Number(data.totalStudySeconds) ||
-          Math.round((Number(data.totalStudyTime) || 0) * 60);
-        setLearningStatsByCourse(data.learningStatsByCourse || {});
-        setStreak((prev) => ({
-          ...prev,
-          current: Number(data.currentStreak) || 0,
-          longest: Number(data.longestStreak) || 0,
-          lastStudyDate: normalizeDate(data.lastStudyDate),
-          totalStudyTime: Math.floor(totalStudySeconds / 60),
-          totalStudySeconds,
-          documentsViewed: Number(data.documentsViewed) || 0,
-          documentsDownloaded: Number(data.documentsDownloaded) || 0,
-          activityByCourse: data.activityByCourse || {}
-        }));
-      },
-      (error) => console.error('[REALTIME] Study data listener failed:', error)
-    );
+    void loadStreak();
+    const refreshId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadStreak();
+    }, 30000);
 
-    // Child collections are loaded only when their corresponding feature opens.
-    // Keep the aggregate study document as the sole realtime listener.
-
-    return () => {
-      unsubscribeStudy();
-    };
-  }, [currentUser]);
+    // D1 uses bounded polling instead of a Firestore realtime listener.
+    return () => window.clearInterval(refreshId);
+  }, [currentUser, loadStreak]);
 
   // The realtime userStudyData listener above already keeps streak totals current.
   // Avoid issuing an extra getDoc after every study-time flush; doing so can
   // amplify Firestore quota exhaustion without adding useful UI state.
   const recordStudySession = async (durationMinutes = 0) => {
-    if (!currentUser || currentUser.isAnonymous || !db) return false;
+    if (!currentUser || currentUser.isAnonymous) return false;
     if (durationMinutes === 5) {
       console.warn('[STUDY TIME] Ignoring deprecated synthetic 5-minute session.');
       return false;
     }
 
+    const addedMinutes = Math.max(0, Number(durationMinutes) || 0);
+    const seconds = Math.floor(addedMinutes * 60);
+    if (seconds < 1) return false;
     setLoading(true);
     try {
-      const docRef = doc(db, 'userStudyData', currentUser.uid);
-      const snapshot = await getDoc(docRef);
-      const today = new Date().toDateString();
-      const yesterday = new Date(Date.now() - 86400000).toDateString();
-
-      const old = snapshot.exists() ? snapshot.data() : {};
-      const lastDate = normalizeDate(old.lastStudyDate);
-      const lastDateString = lastDate?.toDateString();
-      const current = Number(old.currentStreak) || 0;
-      const longest = Number(old.longestStreak) || 0;
-      const total = Number(old.totalStudyTime) || 0;
-
-      let newStreak = 1;
-      if (lastDateString === today) newStreak = Math.max(current, 1);
-      else if (lastDateString === yesterday) newStreak = current + 1;
-
-      const newLongest = Math.max(longest, newStreak);
-      const addedMinutes = Math.max(0, Number(durationMinutes) || 0);
-      const newTotal = total + addedMinutes;
-      const todayKey = getDateKey(new Date());
-      const dailyStudySeconds = { ...(old.dailyStudySeconds || {}) };
-      dailyStudySeconds[todayKey] = (Number(dailyStudySeconds[todayKey]) || 0) + (addedMinutes * 60);
-
-      await setDoc(docRef, {
-        currentStreak: newStreak,
-        longestStreak: newLongest,
-        lastStudyDate: serverTimestamp(),
-        totalStudyTime: newTotal,
-        totalStudySeconds: newTotal * 60,
-        dailyStudySeconds,
-        updatedAt: serverTimestamp()
-      }, { merge: true });
-
-      setStreak((previous) => ({
-        ...previous,
-        current: newStreak,
-        longest: newLongest,
-        lastStudyDate: new Date(),
-        totalStudyTime: newTotal,
-        totalStudySeconds: newTotal * 60
-      }));
-
-      await checkAndAwardBadges(newStreak, durationMinutes);
+      const result = await requestStudyApi('/api/study/time', 'POST', {
+        seconds,
+        wholeMinutes: Math.floor(addedMinutes),
+        dateKey: getDateKey(new Date()),
+        status: 'active'
+      });
+      await loadStreak();
+      await checkAndAwardBadges(Number(result.currentStreak) || streak.current, durationMinutes);
       return true;
     } catch (error) {
-      console.error('[STUDY] Failed to record study session:', error);
+      console.error('[STUDY] Failed to record study session in D1:', error);
       return false;
     } finally {
       setLoading(false);
@@ -335,142 +266,71 @@ export const StudyProvider = ({ children }) => {
   };
 
   const recordDocumentView = async (documentId, metadata = {}) => {
-    if (!currentUser || currentUser.isAnonymous || !db || !documentId) return false;
+    if (!currentUser || currentUser.isAnonymous || !documentId) return false;
     const cleanId = String(documentId);
     try {
-      const studyRef = doc(db, 'userStudyData', currentUser.uid);
-      const statRef = doc(db, 'users', currentUser.uid, 'documentStats', getSafeStatId(cleanId));
-      const courseKey = String(metadata.courseId || metadata.courseName || metadata.course || 'Other')
-        .replaceAll('.', '_').replaceAll('/', '_').replaceAll('\\\\', '_').slice(0, 120) || 'Other';
-      const coursePatch = {
-        viewed: increment(1),
-        ...(metadata.courseId ? { courseId: metadata.courseId } : {}),
-        ...((metadata.courseName || metadata.course) ? { courseName: metadata.courseName || metadata.course } : {})
-      };
-
-      // Only the per-document record must be read to preserve the unique-view
-      // count. The aggregate document uses atomic transforms, avoiding a second
-      // transaction read and preventing lost increments across tabs.
-      const result = await runTransaction(db, async (transaction) => {
-        const statSnap = await transaction.get(statRef);
-        const stat = statSnap.exists() ? statSnap.data() : {};
-        const viewedBefore = Boolean(stat.viewed);
-        transaction.set(statRef, {
-          viewed: true,
-          views: increment(1),
-          lastViewedAt: serverTimestamp(),
-          ...metadata
-        }, { merge: true });
-        transaction.set(studyRef, {
-          ...(viewedBefore ? {} : { documentsViewed: increment(1) }),
-          totalDocumentViews: increment(1),
-          activityByCourse: { [courseKey]: coursePatch },
-          lastDocumentViewedId: cleanId,
-          lastDocumentViewedAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        }, { merge: true });
-        return { newlyViewed: !viewedBefore };
+      const result = await requestStudyApi('/api/study/document-event', 'POST', {
+        eventType: 'view',
+        documentId: cleanId,
+        metadata
       });
-
       setRecentDocuments((previous) => [
         { id: getSafeStatId(cleanId), documentId: cleanId, ...metadata, viewed: true, lastViewedAt: new Date() },
         ...previous.filter((item) => item.documentId !== cleanId)
       ].slice(0, 6));
       if (result.newlyViewed) {
-        setStreak((prev) => ({ ...prev, documentsViewed: (Number(prev.documentsViewed) || 0) + 1 }));
+        setStreak((previous) => ({ ...previous, documentsViewed: (Number(previous.documentsViewed) || 0) + 1 }));
       }
       window.dispatchEvent(new CustomEvent('medidocs:document-activity-updated', {
-        detail: { type: 'view', documentId: cleanId, newlyViewed: result.newlyViewed }
+        detail: { type: 'view', documentId: cleanId, newlyViewed: result.newlyViewed === true }
       }));
       return true;
     } catch (error) {
-      console.error('[ANALYTICS] Failed to record document view:', error);
+      console.error('[ANALYTICS] Failed to record D1 document view:', error);
       return false;
     }
   };
 
   const recordDocumentDownload = async (documentId, metadata = {}) => {
-    if (!currentUser || currentUser.isAnonymous || !db || !documentId) return false;
+    if (!currentUser || currentUser.isAnonymous || !documentId) return false;
     const cleanId = String(documentId);
     try {
-      const studyRef = doc(db, 'userStudyData', currentUser.uid);
-      const statRef = doc(db, 'users', currentUser.uid, 'documentStats', getSafeStatId(cleanId));
-      const courseKey = String(metadata.courseId || metadata.courseName || metadata.course || 'Other')
-        .replaceAll('.', '_').replaceAll('/', '_').replaceAll('\\\\', '_').slice(0, 120) || 'Other';
-      const coursePatch = {
-        downloads: increment(1),
-        ...(metadata.courseId ? { courseId: metadata.courseId } : {}),
-        ...((metadata.courseName || metadata.course) ? { courseName: metadata.courseName || metadata.course } : {})
-      };
-
-      // These counters are additive; atomic field transforms remove the need
-      // to read either document or open a transaction for each download.
-      await Promise.all([
-        setDoc(statRef, {
-          downloads: increment(1),
-          lastDownloadedAt: serverTimestamp(),
-          ...metadata
-        }, { merge: true }),
-        setDoc(studyRef, {
-          documentsDownloaded: increment(1),
-          activityByCourse: { [courseKey]: coursePatch },
-          lastDocumentDownloadedId: cleanId,
-          lastDocumentDownloadedAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        }, { merge: true })
-      ]);
-      setStreak((prev) => ({ ...prev, documentsDownloaded: (Number(prev.documentsDownloaded) || 0) + 1 }));
+      await requestStudyApi('/api/study/document-event', 'POST', {
+        eventType: 'download',
+        documentId: cleanId,
+        metadata
+      });
+      setStreak((previous) => ({ ...previous, documentsDownloaded: (Number(previous.documentsDownloaded) || 0) + 1 }));
       window.dispatchEvent(new CustomEvent('medidocs:document-activity-updated', {
         detail: { type: 'download', documentId: cleanId }
       }));
       return true;
     } catch (error) {
-      console.error('[ANALYTICS] Failed to record document download:', error);
+      console.error('[ANALYTICS] Failed to record D1 document download:', error);
       return false;
     }
   };
 
   const recordDocumentProgress = async (documentId, seconds = 0, progressPercent = null, metadata = {}) => {
-    if (!currentUser || currentUser.isAnonymous || !db || !documentId) return false;
+    if (!currentUser || currentUser.isAnonymous || !documentId) return false;
     const cleanId = String(documentId);
-    const addedSeconds = Math.max(0, Math.floor(Number(seconds) || 0));
+    const addedSeconds = Math.max(0, Math.min(90, Math.floor(Number(seconds) || 0)));
     if (addedSeconds < 1 && progressPercent == null) return false;
 
     try {
-      const statRef = doc(db, 'users', currentUser.uid, 'documentStats', getSafeStatId(cleanId));
-      const studyRef = doc(db, 'userStudyData', currentUser.uid);
+      await requestStudyApi('/api/study/document-event', 'POST', {
+        eventType: 'progress',
+        documentId: cleanId,
+        seconds: addedSeconds,
+        progressPercent,
+        metadata
+      });
 
-      // Progress is an append-only heartbeat. A transaction is unnecessary here
-      // and can produce optimistic-version conflicts when Firestore's persistent
-      // multi-tab cache is active. Field transforms make the seconds increment
-      // atomic without requiring the document version to match a transaction base.
-      const statUpdate = {
-        viewed: true,
-        totalSeconds: increment(addedSeconds),
-        lastProgressAt: serverTimestamp(),
-        ...metadata
-      };
-
-      if (progressPercent != null) {
-        statUpdate.progressPercent = Math.max(
-          0,
-          Math.min(100, Number(progressPercent) || 0)
-        );
-      }
-
-      await Promise.all([
-        setDoc(statRef, statUpdate, { merge: true }),
-        setDoc(studyRef, {
-          totalDocumentStudySeconds: increment(addedSeconds),
-          updatedAt: serverTimestamp()
-        }, { merge: true })
-      ]);
-
-      // Mirror document-level reading time into the server-owned daily activity
-      // report. This is best-effort: a reporting outage must not interrupt reading.
+      // Mirror document reading time into the active session report. This is
+      // best-effort and must never interfere with document delivery.
       try {
         const sessionId = window.sessionStorage.getItem(`medidocs_activity_session_${currentUser.uid}`);
-        if (sessionId) {
+        if (sessionId && addedSeconds > 0) {
           const token = await currentUser.getIdToken();
           const response = await fetch('/api/activity/document-progress', {
             method: 'POST',
@@ -494,144 +354,67 @@ export const StudyProvider = ({ children }) => {
       }));
       return true;
     } catch (error) {
-      console.error('[ANALYTICS] Failed to record document progress:', error);
+      console.error('[ANALYTICS] Failed to record D1 document progress:', error);
       return false;
     }
   };
 
   const checkAndAwardBadges = async (streakDays, studyMinutes) => {
-    if (!currentUser || currentUser.isAnonymous || !db) return;
+    if (!currentUser || currentUser.isAnonymous) return;
     const newBadges = [];
-
-    if (streakDays >= 7 && !badges.some((b) => b.type === 'streak_7')) {
-      newBadges.push({
-        type: 'streak_7',
-        name: 'Week Warrior',
-        description: '7 day study streak',
-        icon: '🔥'
-      });
+    if (streakDays >= 7 && !badges.some((item) => item.type === 'streak_7')) {
+      newBadges.push({ type: 'streak_7', name: 'Week Warrior', description: '7 day study streak', icon: '🔥' });
     }
-    if (streakDays >= 30 && !badges.some((b) => b.type === 'streak_30')) {
-      newBadges.push({
-        type: 'streak_30',
-        name: 'Monthly Master',
-        description: '30 day study streak',
-        icon: '🏆'
-      });
+    if (streakDays >= 30 && !badges.some((item) => item.type === 'streak_30')) {
+      newBadges.push({ type: 'streak_30', name: 'Monthly Master', description: '30 day study streak', icon: '🏆' });
     }
-    if (studyMinutes >= 60 && !badges.some((b) => b.type === 'study_1h')) {
-      newBadges.push({
-        type: 'study_1h',
-        name: 'Dedicated Learner',
-        description: 'Studied for 1 hour',
-        icon: '📚'
-      });
+    if (studyMinutes >= 60 && !badges.some((item) => item.type === 'study_1h')) {
+      newBadges.push({ type: 'study_1h', name: 'Dedicated Learner', description: 'Studied for 1 hour', icon: '📚' });
     }
 
+    const savedBadges = [];
     for (const badge of newBadges) {
       try {
-        const badgeRef = doc(collection(db, 'users', currentUser.uid, 'badges'));
-        await setDoc(badgeRef, { ...badge, earnedAt: serverTimestamp() });
+        const result = await requestStudyApi('/api/study/collections/badges', 'POST', {
+          id: badge.type,
+          data: { ...badge, earnedAt: new Date().toISOString() }
+        });
+        if (result.data) savedBadges.push(result.data);
       } catch (error) {
-        console.error('[BADGES] Failed to award badge:', error);
+        console.error('[BADGES] Failed to save badge to D1:', error);
       }
     }
 
-    if (newBadges.length) {
-      setBadges((prev) => [
-        ...newBadges.map((badge, index) => ({ ...badge, id: `local-${Date.now()}-${index}` })),
-        ...prev
-      ]);
-      addToast(`🎉 New badge earned: ${newBadges[0].name}!`, 'success');
+    if (savedBadges.length) {
+      setBadges((previous) => [...savedBadges, ...previous]);
+      addToast(`🎉 New badge earned: ${savedBadges[0].name}!`, 'success');
     }
   };
 
   const recordLearningReview = async (itemId, rating, metadata = {}) => {
-    if (!currentUser || currentUser.isAnonymous || !db || !itemId) return false;
+    if (!currentUser || currentUser.isAnonymous || !itemId) return false;
     const cleanRating = ['again', 'hard', 'easy'].includes(rating) ? rating : 'again';
     try {
-      const reviewRef = doc(db, 'users', currentUser.uid, 'learningReviews', String(itemId));
-      const studyRef = doc(db, 'userStudyData', currentUser.uid);
-      // Keep performance aggregates keyed by the human-readable course name.
-      // Quiz records may also carry courseId, but LearningHub ranks questions by
-      // course name. Using one canonical key keeps adaptive prioritisation aligned.
-      const courseKey = String(metadata.course || metadata.courseId || 'General')
-        .replaceAll('.', '_')
-        .replaceAll('/', '_')
-        .replaceAll('\\\\', '_')
-        .slice(0, 120) || 'General';
-
-      const result = await runTransaction(db, async (transaction) => {
-        const previousSnap = await transaction.get(reviewRef);
-        const studySnap = await transaction.get(studyRef);
-        const previousData = previousSnap.exists() ? previousSnap.data() : {};
-        const intervals = {
-          again: 1,
-          hard: Math.max(1, Math.round(Number(previousData.interval) || 1)),
-          easy: Math.max(2, Math.round((Number(previousData.interval) || 1) * 2.5))
-        };
-        const interval = intervals[cleanRating];
-        const nextReview = new Date();
-        nextReview.setDate(nextReview.getDate() + interval);
-        const hasCorrect = typeof metadata.correct === 'boolean';
-        const correct = hasCorrect ? metadata.correct : null;
-
-        transaction.set(reviewRef, {
-          itemId: String(itemId),
-          rating: cleanRating,
-          interval,
-          repetitions: cleanRating === 'again' ? 0 : (Number(previousData.repetitions) || 0) + 1,
-          nextReview,
-          correct,
-          course: metadata.course || previousData.course || null,
-          ...metadata,
-          reviewedAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        }, { merge: true });
-
-        const previousStats = studySnap.exists()
-          ? (studySnap.data().learningStatsByCourse || {})
-          : {};
-        const currentStats = previousStats[courseKey] || { attempts: 0, correct: 0 };
-        const nextStats = {
-          attempts: Number(currentStats.attempts) || 0,
-          correct: Number(currentStats.correct) || 0
-        };
-
-        // Only count an answer as a performance attempt when the caller supplied
-        // an explicit correctness value. Re-rating a review without an answer
-        // must not inflate course accuracy.
-        if (hasCorrect) {
-          nextStats.attempts += 1;
-          if (correct) nextStats.correct += 1;
-        }
-
-        const learningStatsByCourse = {
-          ...previousStats,
-          [courseKey]: nextStats
-        };
-        transaction.set(studyRef, {
-          learningStatsByCourse,
-          updatedAt: serverTimestamp()
-        }, { merge: true });
-
-        return { interval, nextReview, correct, learningStatsByCourse };
+      const result = await requestStudyApi('/api/study/reviews', 'POST', {
+        itemId: String(itemId),
+        rating: cleanRating,
+        metadata
       });
-
+      const nextReview = new Date(result.nextReview);
       setLearningStatsByCourse(result.learningStatsByCourse || {});
-      setLearningReviews((prev) => {
+      setLearningReviews((previous) => {
         const next = {
+          ...metadata,
           id: String(itemId),
           itemId: String(itemId),
           rating: cleanRating,
           interval: result.interval,
-          nextReview: result.nextReview,
-          correct: result.correct,
-          ...metadata
+          nextReview,
+          correct: result.correct
         };
-        return [next, ...prev.filter((item) => item.id !== String(itemId))];
+        return [next, ...previous.filter((item) => item.id !== String(itemId))];
       });
-      console.info('[LEARNING] Review saved:', {
+      console.info('[LEARNING] D1 review saved:', {
         itemId: String(itemId),
         rating: cleanRating,
         interval: result.interval,
@@ -639,79 +422,61 @@ export const StudyProvider = ({ children }) => {
       });
       return true;
     } catch (error) {
-      console.error('[LEARNING] Failed to save review:', error);
+      console.error('[LEARNING] Failed to save review in D1:', error);
       return false;
     }
   };
 
   const createFlashcard = async (front, back, courseId = null, unitId = null) => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       addToast('Please sign in before creating flashcards', 'error');
       return null;
     }
-
     const cleanFront = String(front || '').trim();
     const cleanBack = String(back || '').trim();
     if (!cleanFront || !cleanBack) {
       addToast('Both the front and back of the flashcard are required', 'error');
       return null;
     }
-
     try {
-      const cardRef = doc(collection(db, 'users', currentUser.uid, 'flashcards'));
+      const now = new Date().toISOString();
       const card = {
         front: cleanFront,
         back: cleanBack,
         courseId: courseId || null,
         unitId: unitId || null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-        nextReview: serverTimestamp(),
+        createdAt: now,
+        updatedAt: now,
+        nextReview: now,
         interval: 1,
         repetitions: 0,
         easeFactor: 2.5
       };
-
-      // setDoc returns void. Always use the generated ref for the id.
-      await setDoc(cardRef, card);
-      const saved = {
-        ...card,
-        id: cardRef.id,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        nextReview: new Date()
-      };
+      const result = await requestStudyApi('/api/study/collections/flashcards', 'POST', { data: card });
+      const saved = result.data;
       setFlashcards((prev) => [saved, ...prev]);
-      console.info('[FLASHCARDS] Saved card:', cardRef.id);
       addToast('Flashcard saved!', 'success');
       return saved;
     } catch (error) {
-      console.error('[FLASHCARDS] Failed to save card:', error);
+      console.error('[FLASHCARDS] Failed to save card in D1:', error);
       addToast(`Failed to save flashcard: ${error.message || 'unknown error'}`, 'error');
       return null;
     }
   };
 
   const updateFlashcardReview = async (flashcardId, quality) => {
-    if (!currentUser || currentUser.isAnonymous || !db || !flashcardId) return false;
-
+    if (!currentUser || currentUser.isAnonymous || !flashcardId) return false;
     const numericQuality = Math.max(0, Math.min(5, Number(quality)));
     const flashcard = flashcards.find((item) => item.id === flashcardId);
     if (!flashcard) {
       console.error('[FLASHCARDS] Card not found in local state:', flashcardId);
       return false;
     }
-
     try {
       let interval = Number(flashcard.interval) || 1;
       let repetitions = Number(flashcard.repetitions) || 0;
       let easeFactor = Number(flashcard.easeFactor) || 2.5;
-
-      easeFactor = Math.max(
-        1.3,
-        easeFactor + (0.1 - (5 - numericQuality) * (0.08 + (5 - numericQuality) * 0.02))
-      );
-
+      easeFactor = Math.max(1.3, easeFactor + (0.1 - (5 - numericQuality) * (0.08 + (5 - numericQuality) * 0.02)));
       if (numericQuality >= 3) {
         repetitions += 1;
         interval = repetitions === 1 ? 1 : repetitions === 2 ? 6 : Math.max(1, Math.round(interval * easeFactor));
@@ -719,190 +484,147 @@ export const StudyProvider = ({ children }) => {
         repetitions = 0;
         interval = 1;
       }
-
       const nextReview = new Date();
       nextReview.setDate(nextReview.getDate() + interval);
-
-      await updateDoc(doc(db, 'users', currentUser.uid, 'flashcards', flashcardId), {
-        interval,
-        repetitions,
-        easeFactor,
-        nextReview,
-        updatedAt: serverTimestamp()
+      const updatedAt = new Date().toISOString();
+      await requestStudyApi(`/api/study/collections/flashcards/${encodeURIComponent(flashcardId)}`, 'PATCH', {
+        data: { interval, repetitions, easeFactor, nextReview: nextReview.toISOString(), updatedAt }
       });
-
       setFlashcards((prev) => prev.map((item) =>
-        item.id === flashcardId
-          ? { ...item, interval, repetitions, easeFactor, nextReview, updatedAt: new Date() }
-          : item
+        item.id === flashcardId ? { ...item, interval, repetitions, easeFactor, nextReview, updatedAt } : item
       ));
-      console.info('[FLASHCARDS] Review saved:', { flashcardId, quality: numericQuality, interval, nextReview });
       return true;
     } catch (error) {
-      console.error('[FLASHCARDS] Failed to save review:', error);
+      console.error('[FLASHCARDS] Failed to save review in D1:', error);
       addToast('Failed to save flashcard progress', 'error');
       return false;
     }
   };
 
   const createQuiz = async (questions, courseId = null, unitId = null) => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       addToast('Please sign in before creating a quiz', 'error');
       return null;
     }
     try {
-      const quizRef = doc(collection(db, 'users', currentUser.uid, 'quizzes'));
       const quiz = {
         questions: Array.isArray(questions) ? questions : [],
         courseId: courseId || null,
         unitId: unitId || null,
-        createdAt: serverTimestamp(),
+        createdAt: new Date().toISOString(),
         completed: false,
         score: 0
       };
-      await setDoc(quizRef, quiz);
-      const saved = { id: quizRef.id, ...quiz, createdAt: new Date() };
+      const result = await requestStudyApi('/api/study/collections/quizzes', 'POST', { data: quiz });
+      const saved = result.data;
       setQuizzes((prev) => [saved, ...prev]);
-      console.info('[QUIZ] Created quiz record:', quizRef.id);
       return saved;
     } catch (error) {
-      console.error('[QUIZ] Failed to create quiz:', error);
+      console.error('[QUIZ] Failed to create D1 quiz record:', error);
       addToast('Failed to create quiz', 'error');
       return null;
     }
   };
 
   const submitQuizResult = async (quizId, score, totalQuestions, metadata = {}) => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       addToast('Please sign in to save quiz progress', 'error');
       return false;
     }
-
     try {
       const scoreValue = Number(score) || 0;
       const totalValue = Number(totalQuestions) || 0;
-      const ref = doc(db, 'users', currentUser.uid, 'quizzes', String(quizId));
-
-      await setDoc(ref, {
+      const patch = {
         quizId: String(quizId),
         score: scoreValue,
         totalQuestions: totalValue,
         percentage: totalValue ? Math.round((scoreValue / totalValue) * 100) : 0,
         completed: true,
         ...metadata,
-        completedAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      }, { merge: true });
-
+        completedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      await requestStudyApi(`/api/study/collections/quizzes/${encodeURIComponent(String(quizId))}`, 'PATCH', { data: patch });
       setQuizzes((prev) => {
         const existing = prev.find((item) => item.id === String(quizId));
-        const updated = {
-          ...(existing || {}),
-          id: String(quizId),
-          quizId: String(quizId),
-          score: scoreValue,
-          totalQuestions: totalValue,
-          completed: true,
-          ...metadata
-        };
-        return existing
-          ? prev.map((item) => item.id === String(quizId) ? updated : item)
-          : [updated, ...prev];
+        const updated = { ...(existing || {}), id: String(quizId), ...patch };
+        return existing ? prev.map((item) => item.id === String(quizId) ? updated : item) : [updated, ...prev];
       });
-
       addToast(`Quiz saved! Score: ${scoreValue}/${totalValue}`, 'success');
-      console.info('[QUIZ] Result saved:', {
-        quizId: String(quizId),
-        score: scoreValue,
-        totalQuestions: totalValue
-      });
       return true;
     } catch (error) {
-      console.error('[QUIZ] Failed to save result:', error);
+      console.error('[QUIZ] Failed to save D1 result:', error);
       addToast(`Failed to save quiz result: ${error.message || 'unknown error'}`, 'error');
       return false;
     }
   };
 
   const addStudyNote = async (content, courseId = null, unitId = null, documentId = null) => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       addToast('Please sign in before saving notes', 'error');
       return null;
     }
-
     const cleanContent = String(content || '').trim();
     if (!cleanContent) {
       addToast('Write something before saving the note', 'error');
       return null;
     }
-
     try {
-      const noteRef = doc(collection(db, 'users', currentUser.uid, 'studyNotes'));
+      const now = new Date().toISOString();
       const note = {
         content: cleanContent,
         courseId: courseId || null,
         unitId: unitId || null,
         documentId: documentId || null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+        createdAt: now,
+        updatedAt: now,
         shared: false
       };
-
-      await setDoc(noteRef, note);
-      const saved = {
-        ...note,
-        id: noteRef.id,
-        createdAt: new Date(),
-        updatedAt: new Date()
-      };
+      const result = await requestStudyApi('/api/study/collections/studyNotes', 'POST', { data: note });
+      const saved = result.data;
       setStudyNotes((prev) => [saved, ...prev]);
-      console.info('[NOTES] Saved note:', noteRef.id);
       addToast('Note saved to your account!', 'success');
       return saved;
     } catch (error) {
-      console.error('[NOTES] Failed to save note:', error);
+      console.error('[NOTES] Failed to save D1 note:', error);
       addToast(`Failed to save note: ${error.message || 'unknown error'}`, 'error');
       return null;
     }
   };
 
   const updateStudyNote = async (noteId, content) => {
-    if (!currentUser || currentUser.isAnonymous || !db || !noteId) return false;
-    const cleanContent = String(content || '').trim();
-    if (!cleanContent) return false;
-
+    if (!currentUser || currentUser.isAnonymous || !noteId) return false;
     try {
-      await updateDoc(doc(db, 'users', currentUser.uid, 'studyNotes', noteId), {
-        content: cleanContent,
-        updatedAt: serverTimestamp()
+      const updatedAt = new Date().toISOString();
+      await requestStudyApi(`/api/study/collections/studyNotes/${encodeURIComponent(noteId)}`, 'PATCH', {
+        data: { content: String(content || '').trim(), updatedAt }
       });
       setStudyNotes((prev) => prev.map((note) =>
-        note.id === noteId ? { ...note, content: cleanContent, updatedAt: new Date() } : note
+        note.id === noteId ? { ...note, content: String(content || '').trim(), updatedAt } : note
       ));
+      addToast('Note updated successfully', 'success');
       return true;
     } catch (error) {
-      console.error('[NOTES] Failed to update note:', error);
+      console.error('[NOTES] Failed to update D1 note:', error);
       addToast('Failed to update note', 'error');
       return false;
     }
   };
 
   const shareStudyNote = async (noteId) => {
-    if (!currentUser || currentUser.isAnonymous || !db || !noteId) return false;
+    if (!currentUser || currentUser.isAnonymous || !noteId) return false;
     try {
-      await updateDoc(doc(db, 'users', currentUser.uid, 'studyNotes', noteId), {
-        shared: true,
-        sharedAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
+      const sharedAt = new Date().toISOString();
+      await requestStudyApi(`/api/study/collections/studyNotes/${encodeURIComponent(noteId)}`, 'PATCH', {
+        data: { shared: true, sharedAt, updatedAt: sharedAt }
       });
       setStudyNotes((prev) => prev.map((note) =>
-        note.id === noteId ? { ...note, shared: true, sharedAt: new Date() } : note
+        note.id === noteId ? { ...note, shared: true, sharedAt, updatedAt: sharedAt } : note
       ));
-      addToast('Note shared with classmates!', 'success');
+      addToast('Note marked as shared', 'success');
       return true;
     } catch (error) {
-      console.error('[NOTES] Failed to share note:', error);
-      addToast('Failed to share note', 'error');
+      console.error('[NOTES] Failed to update shared status in D1:', error);
       return false;
     }
   };

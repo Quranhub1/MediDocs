@@ -57,6 +57,8 @@ app.use((req, res, next) => {
   return express.static(path.join(__dirname, 'build'))(req, res, next);
 });
 
+// Register the public resource-read API after CORS, JSON parsing, and security middleware.
+
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
 const GROQ_API_KEY = process.env.REACT_APP_OPENAI_API_KEY || process.env.GROQ_API_KEY;
 const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
@@ -85,25 +87,21 @@ const PAYSTACK_VERIFY_PATH = '/transaction/verify';
 const aiMemoryCache = new Map();
 const AI_CACHE_MAX_ENTRIES = 500;
 
-// Short-lived admin profile cache prevents repeated Firestore reads/writes
+// Short-lived admin profile cache prevents repeated D1 reads/writes
 // when the frontend checks administrator access during startup/navigation.
 const adminProfileCache = new Map();
 const ADMIN_PROFILE_CACHE_MS = 5 * 60 * 1000;
 
-let adminDb = null;
 let adminAuth = null;
 
 try {
   const { cert, getApps, initializeApp } = require('firebase-admin/app');
   const { getAuth } = require('firebase-admin/auth');
-  const { getFirestore, FieldValue } = require('firebase-admin/firestore');
-  global.FirestoreFieldValue = FieldValue;
   if (process.env.FIREBASE_SERVICE_ACCOUNT) {
     const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
     const firebaseApp = getApps().length
       ? getApps()[0]
       : initializeApp({ credential: cert(serviceAccount) });
-    adminDb = getFirestore(firebaseApp);
     adminAuth = getAuth(firebaseApp);
     console.log('Firebase Admin initialized successfully');
   } else {
@@ -166,6 +164,8 @@ const authenticateAdminRequest = async (req, res) => {
   return decodedToken;
 };
 
+
+// User-owned activity data is scoped to the verified Firebase UID and stored in D1.
 app.get('/api/admin/d1-status', async (req, res) => {
   try {
     const actor = await authenticateAdminRequest(req, res);
@@ -324,9 +324,25 @@ app.put('/api/profile', async (req, res) => {
     const existing = current?.document?.data || {};
     const input = req.body || {};
     const patch = {};
+    if (input.activationNoticeRead === true && existing.activationNotice && typeof existing.activationNotice === 'object') {
+      patch.activationNotice = { ...existing.activationNotice, read: true };
+      patch.activationNoticeReadAt = new Date().toISOString();
+    }
     if (typeof input.name === 'string') patch.name = input.name.trim().slice(0, 100);
     if (typeof input.phone === 'string') patch.phone = input.phone.trim().slice(0, 40);
+    if (typeof input.photoURL === 'string') {
+      let photoUrl;
+      try { photoUrl = new URL(input.photoURL); } catch { return res.status(400).json({ success: false, error: 'Invalid profile photo URL' }); }
+      if (photoUrl.protocol !== 'https:' || photoUrl.hostname !== 'res.cloudinary.com') {
+        return res.status(400).json({ success: false, error: 'Profile photo must be hosted securely on Cloudinary' });
+      }
+      patch.photoURL = photoUrl.toString();
+      patch.photoUpdatedAt = new Date().toISOString();
+    }
     if (input.lastLoginAt) patch.lastLoginAt = new Date().toISOString();
+    if (typeof input.lastIP === 'string') patch.lastIP = input.lastIP.slice(0, 100);
+    if (typeof input.lastUserAgent === 'string') patch.lastUserAgent = input.lastUserAgent.slice(0, 300);
+    if (input.incrementLoginCount === true) patch.loginCount = (Number(existing.loginCount) || 0) + 1;
     if (!existing.uid) {
       patch.uid = user.uid;
       patch.email = String(user.email || '').trim().toLowerCase();
@@ -357,12 +373,37 @@ app.patch('/api/admin/user-profile', async (req, res) => {
     if (!/^[A-Za-z0-9:_-]{1,160}$/.test(uid) || !input || typeof input !== 'object' || Array.isArray(input)) {
       return res.status(400).json({ success: false, error: 'Invalid user profile update' });
     }
-    const allowed = new Set(['banned', 'subscription', 'subscriptionPlan', 'subscriptionApproved', 'subscriptionStatus', 'subscriptionExpiry']);
+    const allowed = new Set([
+      'banned', 'subscription', 'subscriptionPlan', 'subscriptionApproved',
+      'subscriptionStatus', 'subscriptionExpiry', 'activationNoticeId', 'activationNotice'
+    ]);
     const patch = {};
     for (const [key, value] of Object.entries(input)) {
       if (!allowed.has(key)) return res.status(400).json({ success: false, error: 'Unsupported profile field: ' + key });
       if (key === 'banned' || key === 'subscriptionApproved') {
         if (typeof value !== 'boolean') return res.status(400).json({ success: false, error: 'Invalid boolean profile field' });
+      } else if (key === 'activationNoticeId') {
+        if (typeof value !== 'string' || value.length > 180) return res.status(400).json({ success: false, error: 'Invalid activation notice ID' });
+      } else if (key === 'activationNotice') {
+        if (!value || typeof value !== 'object' || Array.isArray(value) ||
+            typeof value.title !== 'string' || value.title.length > 160 ||
+            typeof value.message !== 'string' || value.message.length > 1000 ||
+            typeof value.plan !== 'string' || value.plan.length > 100 ||
+            !Number.isFinite(Number(value.durationDays)) ||
+            typeof value.expiresAt !== 'string' || typeof value.createdAt !== 'string' ||
+            typeof value.read !== 'boolean') {
+          return res.status(400).json({ success: false, error: 'Invalid activation notice' });
+        }
+        patch[key] = {
+          title: value.title,
+          message: value.message,
+          plan: value.plan,
+          durationDays: Number(value.durationDays),
+          expiresAt: value.expiresAt,
+          createdAt: value.createdAt,
+          read: value.read
+        };
+        continue;
       } else if (value !== null && !['string', 'number'].includes(typeof value)) {
         return res.status(400).json({ success: false, error: 'Invalid profile field value' });
       }
@@ -384,9 +425,18 @@ app.get('/api/admin/users', async (req, res) => {
     const actor = await authenticateAdminRequest(req, res);
     if (!actor) return;
     const limit = Math.max(1, Math.min(1000, Number(req.query.limit) || 500));
-    const result = await d1Client.listDocuments('users', '', limit);
+    const offset = Math.max(0, Math.min(20000, Number(req.query.offset) || 0));
+    const result = await d1Client.listDocuments('users', '', limit, offset);
     const users = (result.documents || []).map((item) => ({ id: item.id, ...(item.data || {}) }));
-    return res.json({ success: true, data: users, count: users.length, capped: users.length === limit });
+    return res.json({
+      success: true,
+      data: users,
+      count: users.length,
+      offset,
+      nextOffset: offset + users.length,
+      hasMore: users.length === limit,
+      capped: offset + users.length >= 20000
+    });
   } catch (error) {
     console.error('[ADMIN_USERS] D1 list failed:', error?.message || error);
     return res.status(503).json({ success: false, error: 'Unable to load users from D1', data: [] });
@@ -498,78 +548,76 @@ app.post('/api/admin/subscriptions/lock-expired', async (req, res) => {
 
 app.post('/api/admin/seed-placeholder-documents', async (req, res) => {
   try {
-    if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
-      return res.status(503).json({ success: false, error: 'Admin Firestore is not configured' });
-    }
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    if (!token) return res.status(401).json({ success: false, error: 'Missing authorization token' });
-    let decodedToken;
-    try { decodedToken = await adminAuth.verifyIdToken(token); }
-    catch { return res.status(401).json({ success: false, error: 'Invalid authentication token' }); }
-    const email = (decodedToken.email || '').trim().toLowerCase();
-    if (!isConfiguredAdmin(email)) return res.status(403).json({ success: false, error: 'Administrator access required' });
-
-    await writeAdminAuditLog(decodedToken, 'documents.placeholder_seed.started', 'resource_collection', 'RESOURCES_STUDYPEDIA', req);
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    await writeAdminAuditLog(actor, 'documents.placeholder_seed.started', 'resource_collection', 'RESOURCES_STUDYPEDIA', req);
     const placeholderPdf = 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf';
     const placeholderThumbnail = 'https://img.magnific.com/free-vector/eye-catching-coming-soon-web-page-background-with-megaphone-design_1017-50903.jpg?semt=ais_hybrid&w=740&q=80';
     const normalizeCourseName = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    const coursesSnapshot = await adminDb.collection('RESOURCES_STUDYPEDIA').get();
+    const coursesResult = await d1Client.listDocuments('RESOURCES_STUDYPEDIA', '', 1000);
+    const courses = coursesResult.documents || [];
     let processedUnits = 0;
     let created = 0;
     let skipped = 0;
     let excludedCourses = 0;
-    const pendingRefs = [];
+    const pendingOperations = [];
 
-    for (const courseDoc of coursesSnapshot.docs) {
-      const courseData = courseDoc.data() || {};
-      const courseName = courseData.name || courseData.title || courseData.courseName || courseDoc.id;
+    for (const course of courses) {
+      const courseData = course.data || {};
+      const courseName = courseData.name || courseData.title || courseData.courseName || course.id;
       if (normalizeCourseName(courseName) === 'certificate in pharmacy') {
         excludedCourses += 1;
         continue;
       }
-      const semestersSnapshot = await courseDoc.ref.collection('semesters').get();
-      for (const semesterDoc of semestersSnapshot.docs) {
-        const unitsSnapshot = await semesterDoc.ref.collection('courseunits').get();
-        for (const unitDoc of unitsSnapshot.docs) {
+      const coursePath = 'RESOURCES_STUDYPEDIA/' + course.id;
+      const semestersResult = await d1Client.listDocuments('semesters', coursePath, 1000);
+      for (const semester of semestersResult.documents || []) {
+        const semesterPath = coursePath + '/semesters/' + semester.id;
+        const unitsResult = await d1Client.listDocuments('courseunits', semesterPath, 1000);
+        for (const unit of unitsResult.documents || []) {
           processedUnits += 1;
-          const documentsRef = unitDoc.ref.collection('documents');
-          const refs = Array.from({ length: 5 }, (_, index) => documentsRef.doc('medidocs-placeholder-' + (index + 1)));
-          const existing = await adminDb.getAll(...refs);
-          for (let index = 0; index < existing.length; index += 1) {
-            if (existing[index].exists) skipped += 1;
-            else pendingRefs.push({ ref: refs[index] });
+          const documentsPath = semesterPath + '/courseunits/' + unit.id;
+          for (let index = 1; index <= 5; index += 1) {
+            const placeholderId = 'medidocs-placeholder-' + index;
+            const existing = await d1Client.getDocument(documentsPath + '/documents/' + placeholderId);
+            if (existing?.document) {
+              skipped += 1;
+              continue;
+            }
+            pendingOperations.push({
+              type: 'set',
+              path: documentsPath + '/documents/' + placeholderId,
+              data: {
+                title: 'TO BE UPDATED SOON',
+                thumbnailUrl: placeholderThumbnail,
+                filePath: placeholderPdf,
+                fileUrl: placeholderPdf,
+                description: '',
+                time: 'normal',
+                status: 'free',
+                createdAt: new Date().toISOString()
+              }
+            });
           }
         }
       }
     }
 
-    for (let offset = 0; offset < pendingRefs.length; offset += 450) {
-      const batch = adminDb.batch();
-      const chunk = pendingRefs.slice(offset, offset + 450);
-      chunk.forEach((item) => batch.create(item.ref, {
-        title: 'TO BE UPDATED SOON',
-        thumbnailUrl: placeholderThumbnail,
-        filePath: placeholderPdf,
-        fileUrl: placeholderPdf,
-        description: '',
-        time: 'normal',
-        status: 'free',
-        createdAt: global.FirestoreFieldValue.serverTimestamp()
-      }));
-      await batch.commit();
+    for (let offset = 0; offset < pendingOperations.length; offset += 100) {
+      const chunk = pendingOperations.slice(offset, offset + 100);
+      await d1Client.batch(chunk);
       created += chunk.length;
     }
 
     try {
-      await writeAdminAuditLog(decodedToken, 'documents.placeholder_seed.completed', 'resource_collection', 'RESOURCES_STUDYPEDIA', req, { processedUnits, created, skipped, excludedCourses });
+      await writeAdminAuditLog(actor, 'documents.placeholder_seed.completed', 'resource_collection', 'RESOURCES_STUDYPEDIA', req, { processedUnits, created, skipped, excludedCourses });
     } catch (auditError) {
       console.error('[ADMIN_AUDIT] Placeholder seeding completed but completion log failed:', auditError?.message || auditError);
     }
     return res.json({ success: true, processedUnits, created, skipped, excludedCourses, totalPlaceholders: created + skipped });
   } catch (error) {
-    console.error('[PLACEHOLDER_SEEDER] Failed:', error);
-    return res.status(500).json({ success: false, error: error && error.message ? error.message : 'Unable to seed placeholder documents' });
+    console.error('[PLACEHOLDER_SEEDER] D1 seeding failed:', error);
+    return res.status(503).json({ success: false, error: error?.message || 'Unable to seed placeholder documents in D1' });
   }
 });
 
@@ -577,63 +625,39 @@ app.post('/api/admin/seed-placeholder-documents', async (req, res) => {
 // Delete a course and every nested Firestore document/subcollection.
 app.post('/api/admin/delete-course', async (req, res) => {
   try {
-    if (!adminAuth || !adminDb) {
-      return res.status(503).json({ success: false, error: 'Admin Firestore is not configured' });
-    }
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    if (!token) return res.status(401).json({ success: false, error: 'Missing authorization token' });
-
-    let decodedToken;
-    try { decodedToken = await adminAuth.verifyIdToken(token); }
-    catch { return res.status(401).json({ success: false, error: 'Invalid authentication token' }); }
-
-    const email = (decodedToken.email || '').trim().toLowerCase();
-    if (!isConfiguredAdmin(email)) {
-      return res.status(403).json({ success: false, error: 'Administrator access required' });
-    }
-
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
     const courseId = typeof req.body?.courseId === 'string' ? req.body.courseId.trim() : '';
-    if (!courseId || courseId.includes('/')) {
+    if (!/^[A-Za-z0-9._~-]{1,180}$/.test(courseId) || courseId === '.' || courseId === '..') {
       return res.status(400).json({ success: false, error: 'A valid course document ID is required' });
     }
-
-    const courseRef = adminDb.collection('RESOURCES_STUDYPEDIA').doc(courseId);
-    const courseSnapshot = await courseRef.get();
-    if (!courseSnapshot.exists) {
-      return res.status(404).json({ success: false, error: 'Course document not found' });
-    }
-
-    await writeAdminAuditLog(decodedToken, 'course.delete.started', 'course', courseId, req);
-    await adminDb.recursiveDelete(courseRef);
+    const coursePath = 'RESOURCES_STUDYPEDIA/' + courseId;
+    const course = await d1Client.getDocument(coursePath);
+    if (!course?.document) return res.status(404).json({ success: false, error: 'Course document not found' });
+    await writeAdminAuditLog(actor, 'course.delete.started', 'course', courseId, req);
+    const result = await d1Client.deletePrefix(coursePath);
     try {
-      await writeAdminAuditLog(decodedToken, 'course.deleted', 'course', courseId, req);
+      await writeAdminAuditLog(actor, 'course.deleted', 'course', courseId, req, { deletedDocuments: result.deleted || 0 });
     } catch (auditError) {
       console.error('[ADMIN_AUDIT] Course deleted but completion log failed:', auditError?.message || auditError);
     }
-    return res.json({ success: true, deletedCourseId: courseId });
+    return res.json({ success: true, deletedCourseId: courseId, deletedDocuments: result.deleted || 0 });
   } catch (error) {
-    console.error('[ADMIN_DELETE_COURSE] Failed:', error);
-    return res.status(500).json({
-      success: false,
-      error: error && error.message ? error.message : 'Unable to recursively delete course'
-    });
+    console.error('[ADMIN_DELETE_COURSE] D1 delete failed:', error);
+    return res.status(503).json({ success: false, error: error?.message || 'Unable to recursively delete course from D1' });
   }
 });
 
+
 async function loadPaystackConfig() {
   try {
-    if (!adminDb) return;
-    const docRef = adminDb.collection('config').doc('paystack');
-    const docSnap = await docRef.get();
-    if (docSnap.exists) {
-      const data = docSnap.data();
-      if (data.publicKey) paystackConfig.publicKey = data.publicKey;
-      if (data.secretKey) paystackConfig.secretKey = data.secretKey;
-      console.log('Paystack config loaded from Firestore');
-    }
+    const result = await d1Client.getDocument('config/paystack');
+    const data = result?.document?.data || {};
+    if (data.publicKey) paystackConfig.publicKey = data.publicKey;
+    if (data.secretKey) paystackConfig.secretKey = data.secretKey;
+    if (result?.document) console.log('Paystack config loaded from D1');
   } catch (error) {
-    console.error('Error loading Paystack config from Firestore:', error);
+    console.error('Error loading Paystack config from D1:', error?.message || error);
   }
 }
 
@@ -689,93 +713,23 @@ const debugLimiter = rateLimit({
 
 app.use(generalLimiter);
 
+// D1-backed resource and user-data APIs are registered after global middleware
+// so CORS, security headers, and request throttling apply consistently.
+require('./server/routes/resources')(app, d1Client);
+require('./server/routes/user-activity')(app, d1Client, authenticateUserRequest);
+require('./server/routes/study-groups')(app, d1Client, authenticateUserRequest);
+require('./server/routes/study-data')(app, d1Client, authenticateUserRequest);
+require('./server/routes/ai-chat')(app, d1Client, authenticateUserRequest);
+require('./server/routes/admin-resources')(app, d1Client, authenticateAdminRequest);
+require('./server/routes/anomaly')(app, d1Client, authenticateUserRequest, authenticateAdminRequest);
+
 // Submit manual mobile-money payments through the trusted backend.
-app.post('/api/payments/submit', manualPaymentLimiter, async (req, res) => {
-  try {
-    if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
-      return res.status(503).json({ success: false, error: 'Payment submission service is not configured' });
-    }
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    if (!token) return res.status(401).json({ success: false, error: 'Authentication is required' });
-
-    let decodedToken;
-    try { decodedToken = await adminAuth.verifyIdToken(token); } catch {
-      return res.status(401).json({ success: false, error: 'Invalid authentication token' });
-    }
-
-    const userId = decodedToken.uid;
-    const reference = String(req.body?.reference || '').trim().replace(/\s+/g, '').toUpperCase();
-    if (!reference) return res.status(400).json({ success: false, error: 'A transaction ID is required.' });
-    if (reference.length > 128 || !/^[A-Z0-9._~-]+$/.test(reference) ||
-        reference === '.' || reference === '..' || /^__.*__$/.test(reference)) {
-      return res.status(400).json({ success: false, error: 'Enter a valid transaction ID (up to 128 characters).' });
-    }
-
-    const phoneNumber = String(req.body?.phoneNumber || '').trim();
-    const email = String(req.body?.email || decodedToken.email || '').trim().toLowerCase();
-    const planKey = String(req.body?.plan || 'monthly');
-    const plans = {
-      weekly: { amount: 5000, label: 'Weekly · 7 days' },
-      monthly: { amount: 10000, label: 'Monthly · 30 days' },
-      quarterly: { amount: 25000, label: 'Quarterly · 13 weeks' },
-      semester: { amount: 30000, label: 'Semester · 6 months' },
-      yearly: { amount: 100000, label: 'Annual · 12 months' }
-    };
-    const plan = plans[planKey];
-    if (!phoneNumber || !email) return res.status(400).json({ success: false, error: 'A mobile money number and email address are required.' });
-    if (!plan) return res.status(400).json({ success: false, error: 'Select a valid subscription plan.' });
-
-    const paymentRef = adminDb.collection('payments').doc(reference);
-    const userRef = adminDb.collection('users').doc(userId);
-    const payments = adminDb.collection('payments');
-    await adminDb.runTransaction(async (transaction) => {
-      // Keep duplicate detection indexed and bounded. The canonical document ID
-      // blocks every new submission globally; these indexed lookups also cover
-      // legacy records that already store either reference field.
-      const [existingReference, normalizedMatches, exactMatches, userPayments, userSnapshot] = await Promise.all([
-        transaction.get(paymentRef),
-        transaction.get(payments.where('referenceNormalized', '==', reference)),
-        transaction.get(payments.where('reference', '==', reference)),
-        transaction.get(payments.where('userId', '==', userId)),
-        transaction.get(userRef)
-      ]);
-      if (existingReference.exists || !normalizedMatches.empty || !exactMatches.empty) {
-        throw new Error('This transaction ID has already been submitted. Check the ID or contact support if you believe this is an error.');
-      }
-      if (!userSnapshot.exists) throw new Error('Your account profile could not be found. Please sign in again.');
-      const profile = userSnapshot.data();
-      const pending = userPayments.docs.some((paymentDoc) =>
-        ['pending_review', 'pending_verification', 'pending'].includes(String(paymentDoc.data().status || '').toLowerCase())
-      );
-      if (pending || profile.pendingPaymentId) {
-        throw new Error('You already have a payment awaiting verification. Please wait for the review before submitting another payment.');
-      }
-      const rawExpiry = profile.subscriptionExpiry;
-      const expiry = rawExpiry && typeof rawExpiry.toDate === 'function' ? rawExpiry.toDate() : rawExpiry ? new Date(rawExpiry) : null;
-      if (profile.subscriptionApproved === true && expiry && expiry.getTime() > Date.now()) {
-        throw new Error(`Your subscription is already active until ${expiry.toLocaleDateString()}. A second payment submission is not required.`);
-      }
-      transaction.create(paymentRef, {
-        userId, reference, referenceNormalized: reference, amount: plan.amount,
-        phoneNumber, email, plan: planKey, planLabel: plan.label,
-        status: 'pending_review', createdAt: global.FirestoreFieldValue.serverTimestamp()
-      });
-      transaction.update(userRef, {
-        pendingPaymentId: reference,
-        pendingPaymentReference: reference,
-        updatedAt: global.FirestoreFieldValue.serverTimestamp()
-      });
-    });
-    return res.status(201).json({ success: true, id: reference });
-  } catch (error) {
-    const message = error?.message || 'Unable to submit payment for review.';
-    if (/already been submitted|awaiting verification|already active|profile could not be found/i.test(message)) {
-      return res.status(409).json({ success: false, error: message });
-    }
-    console.error('[PAYMENTS] Manual payment submission failed:', error);
-    return res.status(500).json({ success: false, error: 'Unable to submit payment for review. Please try again.' });
-  }
+// Payment submission and review are performed by D1-backed transactional Worker routes.
+require('./server/routes/payments')(app, d1Client, {
+  authenticateUserRequest,
+  authenticateAdminRequest,
+  manualPaymentLimiter,
+  writeAdminAuditLog
 });
 
 const icedrivePreviewCache = new Map();
@@ -1462,21 +1416,8 @@ const readShareToken = (token) => {
 };
 
 app.get('/api/document/content', async (req, res) => {
-  if (!adminAuth || !adminDb) {
-    return res.status(503).json({ success: false, error: 'Document access service is not configured' });
-  }
-
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!token) return res.status(401).json({ success: false, error: 'Sign in to open this document.' });
-
-  let decodedToken;
-  try {
-    decodedToken = await adminAuth.verifyIdToken(token);
-  } catch {
-    return res.status(401).json({ success: false, error: 'Your session has expired. Sign in again.' });
-  }
-
+  const decodedToken = await authenticateUserRequest(req, res);
+  if (!decodedToken) return;
   if (decodedToken.firebase?.sign_in_provider === 'anonymous') {
     return res.status(403).json({ success: false, error: 'A registered account is required to open documents.' });
   }
@@ -1497,72 +1438,16 @@ app.get('/api/document/content', async (req, res) => {
 
   const isAdmin = isConfiguredAdmin(decodedToken.email || '');
   try {
-    const documentRef = adminDb.doc(documentPath);
-    const userRef = adminDb.collection('users').doc(decodedToken.uid);
-    const accessId = require('crypto').createHash('sha256').update(documentPath).digest('hex');
-    const accessRef = userRef.collection('freeDocumentViews').doc(accessId);
-
-    const accessResult = await adminDb.runTransaction(async (transaction) => {
-      const [documentSnapshot, userSnapshot, accessSnapshot] = await Promise.all([
-        transaction.get(documentRef),
-        isAdmin ? Promise.resolve(null) : transaction.get(userRef),
-        isAdmin ? Promise.resolve(null) : transaction.get(accessRef)
-      ]);
-
-      if (!documentSnapshot.exists) return { errorStatus: 404, error: 'This document is no longer available.' };
-      const documentData = documentSnapshot.data() || {};
-      if (String(documentData.status || '').toLowerCase() === 'deleted') {
-        return { errorStatus: 404, error: 'This document is no longer available.' };
-      }
-      if (isAdmin) return { documentData };
-
-      if (!userSnapshot?.exists) {
-        return { errorStatus: 403, error: 'Your MediDocs account profile could not be verified.' };
-      }
-      const profile = userSnapshot.data() || {};
-      if (profile.banned === true) {
-        return { errorStatus: 403, error: 'This account is not permitted to access documents.' };
-      }
-
-      const expiry = toDate(profile.subscriptionExpiry);
-      const hasActiveSubscription =
-        profile.subscriptionApproved === true &&
-        profile.subscriptionStatus === 'active' &&
-        (!profile.subscriptionExpiry || (expiry && expiry.getTime() > Date.now()));
-      const isPremiumDocument = String(documentData.status || 'free').toLowerCase() === 'premium';
-
-      if (isPremiumDocument && !hasActiveSubscription) {
-        return { errorStatus: 403, error: 'An active subscription is required for this premium document.' };
-      }
-
-      // Enforce the same three-distinct-document free allowance on the server.
-      // The transaction makes concurrent requests for different documents safe.
-      if (!hasActiveSubscription && !accessSnapshot.exists) {
-        const freeDocumentViewCount = Math.max(0, Number(profile.freeDocumentViewCount) || 0);
-        if (freeDocumentViewCount >= 3) {
-          return { errorStatus: 429, error: 'Your three free document views have been used. An active subscription is required to continue.' };
-        }
-        const timestamp = global.FirestoreFieldValue.serverTimestamp();
-        transaction.create(accessRef, {
-          documentPath,
-          viewedAt: timestamp
-        });
-        transaction.update(userRef, {
-          freeDocumentViewCount: freeDocumentViewCount + 1,
-          freeDocumentLastViewedAt: timestamp
-        });
-      }
-
-      return { documentData };
+    const accessResult = await d1Client.authorizeDocumentAccess({
+      documentPath,
+      userId: decodedToken.uid,
+      isAdmin,
+      accessId: crypto.createHash('sha256').update(documentPath).digest('hex'),
+      accessToken: crypto.randomUUID().replace(/-/g, '')
     });
 
-    if (accessResult.errorStatus) {
-      return res.status(accessResult.errorStatus).json({
-        success: false,
-        error: accessResult.error,
-        limitReached: accessResult.errorStatus === 429
-      });
-    }
+    const documentData = accessResult?.document?.data;
+    if (!documentData) return res.status(404).json({ success: false, error: 'This document is no longer available.' });
 
     if (req.query.link === '1') {
       const extension = String(req.query.ext || '').toLowerCase();
@@ -1575,15 +1460,18 @@ app.get('/api/document/content', async (req, res) => {
       });
     }
 
-    return await sendDocument(accessResult.documentData, req, res);
+    return await sendDocument(documentData, req, res);
   } catch (error) {
-    console.error('[DOCUMENT] Authenticated cloud document request failed:', {
+    const status = Number(error?.status) || 502;
+    console.error('[DOCUMENT] D1 authenticated cloud document request failed:', {
       documentPath,
+      status,
       error: error?.message || String(error)
     });
-    return res.status(502).json({
+    return res.status([400, 403, 404, 429].includes(status) ? status : 502).json({
       success: false,
-      error: error?.message || 'Unable to retrieve the document from its cloud provider.'
+      error: error?.message || 'Unable to retrieve the document from its cloud provider.',
+      limitReached: status === 429
     });
   }
 });
@@ -1746,21 +1634,20 @@ const sendDocument = async (documentData, req, res) => {
 // student's sign-in token. It is only issued after the access checks above.
 app.get('/api/document/shared/:token/:name', async (req, res) => {
   const documentPath = readShareToken(req.params.token);
-  if (!adminDb || !documentPath) {
-    return res.status(403).json({ success: false, error: 'This document link has expired.' });
-  }
+  if (!documentPath) return res.status(403).json({ success: false, error: 'This document link has expired.' });
   try {
-    const snapshot = await adminDb.doc(documentPath).get();
-    const documentData = snapshot.exists ? snapshot.data() || {} : null;
+    const result = await d1Client.getDocument(documentPath);
+    const documentData = result?.document?.data || null;
     if (!documentData || String(documentData.status || '').toLowerCase() === 'deleted') {
       return res.status(404).json({ success: false, error: 'This document is no longer available.' });
     }
     return await sendDocument(documentData, req, res);
   } catch (error) {
-    console.error('[DOCUMENT] Shared link request failed:', error?.message || error);
+    console.error('[DOCUMENT] Shared D1 link request failed:', error?.message || error);
     return res.status(502).json({ success: false, error: 'Unable to retrieve the document.' });
   }
 });
+
 app.post('/api/debug/cloudinary', debugLimiter, (req, res) => {
   const {
     stage,
@@ -1789,24 +1676,11 @@ app.post('/api/debug/cloudinary', debugLimiter, (req, res) => {
   res.status(204).end();
 });
 
-const toDate = (value) => {
-  if (!value) return null;
-  if (typeof value.toDate === 'function') return value.toDate();
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-};
-
 const resourceIndexCache = { data: null, cachedAt: 0 };
-const RESOURCE_INDEX_CACHE_MS = 6 * 60 * 60 * 1000; // Reuse the catalogue index for six hours to reduce repeated full collection-group scans.
-const RESOURCE_INDEX_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
-let resourceIndexFailureAt = 0;
-let resourceIndexFailureError = null;
+const RESOURCE_INDEX_CACHE_MS = 6 * 60 * 60 * 1000; // Reuse the catalogue index for six hours to reduce repeated D1 collection-group scans.
 // Prevent several users hitting the first-load cache miss from launching
-// identical Firestore hierarchy scans at the same time.
+// identical D1 hierarchy scans at the same time.
 let resourceIndexRefreshPromise = null;
-let resourceCountCache = { value: null, cachedAt: 0 };
-const RESOURCE_COUNT_CACHE_MS = 6 * 60 * 60 * 1000;
-
 
 // Reuse the existing six-hour resource index for public SEO metadata. This
 // deliberately does not perform a second Firestore traversal or read document
@@ -1814,9 +1688,6 @@ const RESOURCE_COUNT_CACHE_MS = 6 * 60 * 60 * 1000;
 async function getSeoResourceIndex() {
   if (resourceIndexCache.data && Date.now() - resourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
     return resourceIndexCache.data;
-  }
-  if (resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
-    return resourceIndexCache.data || null;
   }
   if (!resourceIndexRefreshPromise) {
     resourceIndexRefreshPromise = buildResourceIndex()
@@ -2003,105 +1874,101 @@ const renderDynamicSeoPage = (page, base) => {
 };
 
 async function buildResourceIndex() {
-  if (!adminDb) throw new Error('Firebase Admin SDK is not initialized');
-
-  // Read the document catalogue once. The previous implementation separately
-  // scanned courses, semesters, units and documents, multiplying Firestore
-  // reads on every cold start. Derive hierarchy metadata from document paths
-  // and document fields, while retaining the small top-level course lookup.
-  const [coursesSnapshot, documentsSnapshot] = await Promise.all([
-    adminDb.collection('RESOURCES_STUDYPEDIA').get(),
-    adminDb.collectionGroup('documents').get()
+  const readGroup = async (collectionName) => {
+    const documents = [];
+    for (let offset = 0; offset < 20000; offset += 1000) {
+      const result = await d1Client.queryCollectionGroup(collectionName, [], 1000, offset);
+      const page = result.documents || [];
+      documents.push(...page);
+      if (page.length < 1000) break;
+    }
+    return documents;
+  };
+  const [courseResult, semesterRows, unitRows, documentRows] = await Promise.all([
+    d1Client.listDocuments('RESOURCES_STUDYPEDIA', '', 1000),
+    readGroup('semesters'),
+    readGroup('courseunits'),
+    readGroup('documents')
   ]);
-
-  const courses = coursesSnapshot.docs.map((item) => ({
+  const courses = (courseResult.documents || []).map((item) => ({
     id: item.id,
-    name: item.data()?.name || item.data()?.title || item.id
+    name: item.data?.name || item.data?.title || item.id
   }));
   const courseNames = new Map(courses.map((item) => [item.id, item.name]));
   const semestersByKey = new Map();
   const unitsByKey = new Map();
+  const semesterByPath = new Map(semesterRows.map((item) => [item.path, item.data || {}]));
+  const unitByPath = new Map(unitRows.map((item) => [item.path, item.data || {}]));
 
   const toMillis = (value) => {
     if (!value) return 0;
-    if (typeof value.toMillis === 'function') return value.toMillis();
-    if (typeof value.toDate === 'function') return value.toDate().getTime();
+    if (typeof value === 'number') return value < 1e12 ? value * 1000 : value;
+    if (typeof value === 'object') {
+      const seconds = Number(value.seconds ?? value._seconds);
+      if (Number.isFinite(seconds)) return seconds * 1000;
+    }
     const parsed = new Date(value).getTime();
     return Number.isFinite(parsed) ? parsed : 0;
   };
 
-  const allDocuments = documentsSnapshot.docs
-    .filter((document) => {
-      const parts = document.ref.path.split('/');
-      return parts.length === 8 &&
-        parts[0] === 'RESOURCES_STUDYPEDIA' &&
-        parts[2] === 'semesters' &&
-        parts[4] === 'courseunits' &&
-        parts[6] === 'documents';
-    })
-    .map((document) => {
-    const data = document.data() || {};
-    const parts = document.ref.path.split('/');
+  const allDocuments = documentRows.filter((item) => {
+    const parts = String(item.path || '').split('/');
+    return parts.length === 8 &&
+      parts[0] === 'RESOURCES_STUDYPEDIA' &&
+      parts[2] === 'semesters' &&
+      parts[4] === 'courseunits' &&
+      parts[6] === 'documents';
+  }).map((item) => {
+    const data = item.data || {};
+    const parts = item.path.split('/');
     const courseId = parts[1] || data.courseId || '';
     const semesterId = parts[3] || data.semesterId || '';
-    const unitId = parts[4] === 'courseunits' ? parts[5] : (data.unitId || null);
+    const unitId = parts[5] || data.unitId || '';
+    const semesterPath = 'RESOURCES_STUDYPEDIA/' + courseId + '/semesters/' + semesterId;
+    const unitPath = semesterPath + '/courseunits/' + unitId;
+    const semesterData = semesterByPath.get(semesterPath) || {};
+    const unitData = unitByPath.get(unitPath) || {};
     const courseName = data.courseName || data.course || courseNames.get(courseId) || courseId;
-    const semesterName = data.semesterName || semesterId;
-    const unitName = unitId ? (data.unitName || unitId) : null;
-
+    const semesterName = data.semesterName || semesterData.name || semesterId;
+    const unitName = data.unitName || data.unit || unitData.name || unitId;
     if (courseId && semesterId) {
       const key = courseId + '/' + semesterId;
-      if (!semestersByKey.has(key)) {
-        semestersByKey.set(key, { id: semesterId, name: semesterName, courseId });
-      }
+      if (!semestersByKey.has(key)) semestersByKey.set(key, { id: semesterId, name: semesterName, courseId });
     }
     if (courseId && semesterId && unitId) {
       const key = courseId + '/' + semesterId + '/' + unitId;
-      if (!unitsByKey.has(key)) {
-        unitsByKey.set(key, { id: unitId, name: unitName, courseId, semesterId });
-      }
+      if (!unitsByKey.has(key)) unitsByKey.set(key, { id: unitId, name: unitName, courseId, semesterId });
     }
-
     return {
-      id: document.id,
+      id: item.id,
       ...data,
+      status: data.status || 'free',
       courseId,
       courseName,
       semesterId,
       semesterName,
       unitId,
       unitName,
-      fullPath: document.ref.path
+      fullPath: item.path
     };
-  });
+  }).filter((item) => String(item.status || '').toLowerCase() !== 'deleted');
 
   allDocuments.sort((a, b) => {
-    if (a.time === 'latest' && b.time !== 'latest') return -1;
-    if (a.time !== 'latest' && b.time === 'latest') return 1;
+    if (String(a.time || '').toLowerCase() === 'latest' && String(b.time || '').toLowerCase() !== 'latest') return -1;
+    if (String(a.time || '').toLowerCase() !== 'latest' && String(b.time || '').toLowerCase() === 'latest') return 1;
     return toMillis(b.createdAt) - toMillis(a.createdAt);
   });
 
   const courseCounts = Object.values(allDocuments.reduce((counts, item) => {
     const key = item.courseId || item.courseName || 'Other';
-    if (!counts[key]) {
-      counts[key] = {
-        courseId: key,
-        courseName: item.courseName || key,
-        count: 0
-      };
-    }
+    if (!counts[key]) counts[key] = { courseId: key, courseName: item.courseName || key, count: 0 };
     counts[key].count += 1;
     return counts;
   }, {})).sort((a, b) => b.count - a.count);
 
   const data = allDocuments.map((item) => {
     const createdAtMillis = toMillis(item.createdAt);
-    return {
-      ...item,
-      createdAtDate: createdAtMillis
-        ? new Date(createdAtMillis).toISOString()
-        : null
-    };
+    return { ...item, createdAtDate: createdAtMillis ? new Date(createdAtMillis).toISOString() : null };
   });
 
   return {
@@ -2132,54 +1999,49 @@ const getFeaturedTimestampMillis = (value) => {
   if (!value) return 0;
   if (typeof value.toMillis === 'function') return value.toMillis();
   if (typeof value.toDate === 'function') return value.toDate().getTime();
+  if (typeof value === 'number') return value < 1e12 ? value * 1000 : value;
+  if (typeof value === 'object') {
+    const seconds = Number(value.seconds ?? value._seconds);
+    if (Number.isFinite(seconds)) return seconds * 1000;
+  }
   const parsed = new Date(value).getTime();
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
 async function rotateFeaturedDocuments() {
-  if (!adminDb || featuredRotationInProgress) return;
-  // Reuse the catalogue snapshot already fetched for the resource index.
-  // Never launch a second collection-group scan just to rotate the carousel.
+  if (featuredRotationInProgress) return;
   const cachedDocuments = resourceIndexCache.data?.data;
   if (!Array.isArray(cachedDocuments) || cachedDocuments.length === 0) {
-    console.info('[FEATURED] Rotation skipped: resource index is not cached; avoiding a full Firestore scan.');
+    console.info('[FEATURED] Rotation skipped: D1 resource index is not cached.');
     return;
   }
 
   featuredRotationInProgress = true;
   const now = new Date();
-  const lockRef = adminDb.collection('config').doc('featuredDocumentRotation');
+  const lockPath = 'config/featuredDocumentRotation';
   let lockAcquired = false;
-
   try {
-    lockAcquired = await adminDb.runTransaction(async (transaction) => {
-      const lockSnapshot = await transaction.get(lockRef);
-      const lockUntil = getFeaturedTimestampMillis(lockSnapshot.data()?.lockUntil);
-      if (lockUntil > now.getTime()) return false;
-      transaction.set(lockRef, {
-        lockUntil: new Date(now.getTime() + 20 * 60 * 1000),
-        lastStartedAt: now
-      }, { merge: true });
-      return true;
-    });
-
-    if (!lockAcquired) {
+    const lockResult = await d1Client.getDocument(lockPath);
+    const lockUntil = getFeaturedTimestampMillis(lockResult?.document?.data?.lockUntil);
+    if (lockUntil > now.getTime()) {
       console.info('[FEATURED] Another rotation process currently holds the lock.');
       return;
     }
+    await d1Client.writeDocument(lockPath, {
+      lockUntil: new Date(now.getTime() + 20 * 60 * 1000).toISOString(),
+      lastStartedAt: now.toISOString()
+    }, true);
+    lockAcquired = true;
 
     const available = cachedDocuments
       .filter((item) => item.fullPath && String(item.status || '').toLowerCase() !== 'deleted')
-      .map((item) => ({ id: item.id, ref: adminDb.doc(item.fullPath), data: item }));
-    const latest = available.filter(({ data }) =>
-      String(data.time || '').toLowerCase() === 'latest'
-    );
+      .map((item) => ({ path: item.fullPath, data: item }));
+    const latest = available.filter(({ data }) => String(data.time || '').toLowerCase() === 'latest');
     const updates = new Map();
 
-    // Standardize legacy markers only when those documents are in the cached index.
-    available.forEach(({ ref, data }) => {
+    available.forEach(({ path, data }) => {
       if (String(data.time || '').toLowerCase() === 'old') {
-        updates.set(ref.path, { ref, patch: { time: 'former' } });
+        updates.set(path, { path, patch: { time: 'former' } });
       }
     });
 
@@ -2189,11 +2051,11 @@ async function rotateFeaturedDocuments() {
         getFeaturedTimestampMillis(data.lastFeaturedAt) || now.getTime();
       const lastFeaturedAt = getFeaturedTimestampMillis(data.lastFeaturedAt) || featuredSince;
       if (!data.latestSince || !data.lastFeaturedAt) {
-        updates.set(item.ref.path, {
-          ref: item.ref,
+        updates.set(item.path, {
+          path: item.path,
           patch: {
-            latestSince: data.latestSince || new Date(featuredSince),
-            lastFeaturedAt: data.lastFeaturedAt || new Date(lastFeaturedAt)
+            latestSince: data.latestSince || new Date(featuredSince).toISOString(),
+            lastFeaturedAt: data.lastFeaturedAt || new Date(lastFeaturedAt).toISOString()
           }
         });
       }
@@ -2207,74 +2069,68 @@ async function rotateFeaturedDocuments() {
       now.getTime() - featuredSince < FEATURED_DOCUMENT_AGE_MS
     );
 
-    expired.forEach(({ ref }) => {
-      updates.set(ref.path, { ref, patch: { time: 'former', latestSince: null } });
+    expired.forEach(({ path }) => {
+      updates.set(path, { path, patch: { time: 'former', latestSince: null } });
     });
 
     retained.sort((a, b) => b.featuredSince - a.featuredSince);
     const overflow = retained.slice(FEATURED_DOCUMENT_LIMIT);
-    overflow.forEach(({ ref }) => {
-      updates.set(ref.path, { ref, patch: { time: 'old', latestSince: null } });
+    overflow.forEach(({ path }) => {
+      updates.set(path, { path, patch: { time: 'old', latestSince: null } });
     });
 
     const active = retained.slice(0, FEATURED_DOCUMENT_LIMIT);
     const slots = Math.max(0, FEATURED_DOCUMENT_LIMIT - active.length);
-    const retainedPaths = new Set(active.map(({ ref }) => ref.path));
-    const candidates = available.filter(({ ref }) => !retainedPaths.has(ref.path));
-
+    const retainedPaths = new Set(active.map(({ path }) => path));
+    const candidates = available.filter(({ path }) => !retainedPaths.has(path));
     const neverFeatured = candidates
       .filter(({ data }) => !getFeaturedTimestampMillis(data.lastFeaturedAt))
-      .sort((a, b) =>
-        getFeaturedTimestampMillis(a.data.createdAt) - getFeaturedTimestampMillis(b.data.createdAt)
-      );
+      .sort((a, b) => getFeaturedTimestampMillis(a.data.createdAt) - getFeaturedTimestampMillis(b.data.createdAt));
     const previouslyFeatured = candidates
       .filter(({ data }) => getFeaturedTimestampMillis(data.lastFeaturedAt) > 0)
-      .sort((a, b) =>
-        getFeaturedTimestampMillis(a.data.lastFeaturedAt) - getFeaturedTimestampMillis(b.data.lastFeaturedAt)
-      );
-
+      .sort((a, b) => getFeaturedTimestampMillis(a.data.lastFeaturedAt) - getFeaturedTimestampMillis(b.data.lastFeaturedAt));
     const promoted = [...neverFeatured, ...previouslyFeatured].slice(0, slots);
-    promoted.forEach(({ ref }) => {
-      updates.set(ref.path, {
-        ref,
-        patch: { time: 'latest', latestSince: now, lastFeaturedAt: now }
+    promoted.forEach(({ path }) => {
+      updates.set(path, {
+        path,
+        patch: { time: 'latest', latestSince: now.toISOString(), lastFeaturedAt: now.toISOString() }
       });
     });
 
     const writes = Array.from(updates.values());
-    for (let index = 0; index < writes.length; index += 400) {
-      const batch = adminDb.batch();
-      writes.slice(index, index + 400).forEach(({ ref, patch }) => batch.update(ref, patch));
-      await batch.commit();
+    for (let index = 0; index < writes.length; index += 100) {
+      await d1Client.batch(writes.slice(index, index + 100).map(({ path, patch }) => ({
+        type: 'update',
+        path,
+        data: patch,
+        merge: true
+      })));
     }
 
-    // Keep the in-memory index consistent so rotation does not force another
-    // full collection-group read immediately after the writes.
-    const patchesByPath = new Map(writes.map(({ ref, patch }) => [ref.path, patch]));
+    const patchesByPath = new Map(writes.map(({ path, patch }) => [path, patch]));
     resourceIndexCache.data.data = resourceIndexCache.data.data.map((item) => {
       const patch = patchesByPath.get(item.fullPath);
       return patch ? { ...item, ...patch } : item;
     });
     resourceIndexCache.cachedAt = Date.now();
 
-    console.info('[FEATURED] Document rotation completed from cached catalogue:', {
+    console.info('[FEATURED] D1 document rotation completed:', {
       indexedDocuments: available.length,
       expired: expired.length + overflow.length,
       promoted: promoted.length,
-      activeFeatured: active.length + promoted.length,
-      firestoreDocumentReadsForCatalogue: 0
+      activeFeatured: active.length + promoted.length
     });
   } catch (error) {
-    console.error('[FEATURED] Document rotation failed:', error?.message || error);
+    console.error('[FEATURED] D1 rotation failed:', error?.message || error);
   } finally {
     if (lockAcquired) {
       try {
-        await lockRef.set({
-          lockUntil: new Date(0),
-          lastFinishedAt: new Date()
-        }, { merge: true });
+        await d1Client.writeDocument(lockPath, {
+          lockUntil: new Date(0).toISOString(),
+          lastFinishedAt: new Date().toISOString()
+        }, true);
       } catch (lockError) {
-        console.error('[FEATURED] Could not release rotation lock:', lockError?.message || lockError);
+        console.error('[FEATURED] Could not release D1 rotation lock:', lockError?.message || lockError);
       }
     }
     featuredRotationInProgress = false;
@@ -2282,12 +2138,8 @@ async function rotateFeaturedDocuments() {
 }
 
 function scheduleFeaturedDocumentRotation() {
-  if (!adminDb) {
-    console.warn('[FEATURED] Automatic rotation is disabled because Firebase Admin is not configured.');
-    return;
-  }
-  // Avoid a full collection-group scan during cold starts/deploys. Rotation
-  // runs on the normal 24-hour cadence instead of immediately after startup.
+  // Avoid a full resource scan during cold starts/deploys. Rotation uses the
+  // cached D1 catalogue and runs on the normal 24-hour cadence.
   setInterval(() => { void rotateFeaturedDocuments(); }, FEATURED_ROTATION_CHECK_MS);
 }
 
@@ -2295,12 +2147,8 @@ function scheduleFeaturedDocumentRotation() {
 // Persist generated document thumbnails only for authenticated administrators.
 app.post('/api/resources/thumbnail', async (req, res) => {
   try {
-    if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
-      return res.status(503).json({ success: false, error: 'Thumbnail metadata service is not configured' });
-    }
-    const decodedToken = await authenticateAdminRequest(req, res);
-    if (!decodedToken) return;
-
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
     const documentPath = typeof req.body?.documentPath === 'string' ? req.body.documentPath.trim() : '';
     const thumbnailUrl = typeof req.body?.thumbnailUrl === 'string' ? req.body.thumbnailUrl.trim() : '';
     const pathParts = documentPath.split('/');
@@ -2320,133 +2168,30 @@ app.post('/api/resources/thumbnail', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Thumbnail must be a secure Cloudinary URL' });
     }
 
-    const documentRef = adminDb.doc(documentPath);
-    const result = await adminDb.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(documentRef);
-      if (!snapshot.exists) return { missing: true };
-      const existing = snapshot.data() || {};
-      const existingThumbnail = [
-        existing.thumbnailUrl, existing.thumbnail, existing.thumbnailURL,
-        existing.thumbnail_url, existing.previewUrl, existing.coverImageUrl
-      ].find((value) => typeof value === 'string' && value.trim());
-      if (existingThumbnail) return { skipped: true, thumbnailUrl: existingThumbnail.trim() };
-      transaction.update(documentRef, {
-        thumbnailUrl: parsedUrl.toString(),
-        thumbnailUpdatedAt: global.FirestoreFieldValue.serverTimestamp()
-      });
-      return { thumbnailUrl: parsedUrl.toString() };
-    });
-    if (result.missing) return res.status(404).json({ success: false, error: 'Document not found' });
-    if (!result.skipped) {
-      try {
-        await writeAdminAuditLog(decodedToken, 'document.thumbnail_generated', 'document', documentPath, req);
-      } catch (auditError) {
-        console.error('[ADMIN_AUDIT] Thumbnail saved but audit log failed:', auditError?.message || auditError);
-      }
+    const existingResult = await d1Client.getDocument(documentPath);
+    const existing = existingResult?.document?.data;
+    if (!existing) return res.status(404).json({ success: false, error: 'Document not found' });
+    const existingThumbnail = [
+      existing.thumbnailUrl, existing.thumbnail, existing.thumbnailURL,
+      existing.thumbnail_url, existing.previewUrl, existing.coverImageUrl
+    ].find((value) => typeof value === 'string' && value.trim());
+    if (existingThumbnail) {
+      return res.json({ success: true, thumbnailUrl: existingThumbnail.trim(), skipped: true });
     }
-    return res.json({ success: true, thumbnailUrl: result.thumbnailUrl, skipped: Boolean(result.skipped) });
+
+    await d1Client.writeDocument(documentPath, {
+      thumbnailUrl: parsedUrl.toString(),
+      thumbnailUpdatedAt: new Date().toISOString()
+    }, true);
+    try {
+      await writeAdminAuditLog(actor, 'document.thumbnail_generated', 'document', documentPath, req);
+    } catch (auditError) {
+      console.error('[ADMIN_AUDIT] Thumbnail saved but audit log failed:', auditError?.message || auditError);
+    }
+    return res.json({ success: true, thumbnailUrl: parsedUrl.toString(), skipped: false });
   } catch (error) {
-    console.error('[THUMBNAIL] Metadata persistence failed:', error?.message || error);
-    return res.status(500).json({ success: false, error: 'Unable to save document thumbnail metadata' });
-  }
-});
-
-app.get('/api/resources/count', async (req, res) => {
-  if (resourceCountCache.value !== null && Date.now() - resourceCountCache.cachedAt < RESOURCE_COUNT_CACHE_MS) {
-    return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true });
-  }
-  try {
-    if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available', totalDocuments: 0 });
-
-    // Firestore aggregation counts index entries without downloading all
-    // 8,000+ document payloads. Keep this endpoint independent from the
-    // full resource-index build so the homepage count stays inexpensive.
-    const snapshot = await adminDb.collectionGroup('documents').count().get();
-    const totalDocuments = Number(snapshot.data().count) || 0;
-    resourceCountCache = { value: totalDocuments, cachedAt: Date.now() };
-    console.info('[RESOURCES] Aggregate resource count refreshed:', totalDocuments);
-    return res.json({ success: true, totalDocuments });
-  } catch (error) {
-    const quotaExceeded = error?.code === 8 ||
-      String(error?.message || '').includes('RESOURCE_EXHAUSTED') ||
-      String(error?.message || '').includes('Quota exceeded');
-    console.error('[RESOURCES] Aggregate resource count failed:', { code: error?.code, message: error?.message });
-    if (resourceCountCache.value !== null) {
-      return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true, stale: true });
-    }
-    if (resourceIndexCache.data && Number.isFinite(Number(resourceIndexCache.data.totalDocuments))) {
-      const totalDocuments = Number(resourceIndexCache.data.totalDocuments) || 0;
-      resourceCountCache = { value: totalDocuments, cachedAt: resourceIndexCache.cachedAt };
-      return res.json({ success: true, totalDocuments, cached: true, stale: true });
-    }
-    return res.status(quotaExceeded ? 503 : 500).json({
-      success: false,
-      quotaExceeded,
-      totalDocuments: 0,
-      error: quotaExceeded ? 'Firestore quota temporarily exceeded' : 'Resource count unavailable'
-    });
-  }
-});
-
-app.get('/api/resources/index', async (req, res) => {
-  const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
-  try {
-    if (resourceIndexCache.data && Date.now() - resourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
-      return res.json({ ...resourceIndexCache.data, data: resourceIndexCache.data.data.slice(0, limit) });
-    }
-
-    if (resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
-      if (resourceIndexCache.data) {
-        return res.json({ ...resourceIndexCache.data, stale: true, data: resourceIndexCache.data.data.slice(0, limit) });
-      }
-      return res.status(503).json({ success: false, quotaExceeded: true, error: resourceIndexFailureError || 'Resource index temporarily unavailable', data: [], courseCounts: [], totalDocuments: 0 });
-    }
-
-    if (!resourceIndexRefreshPromise) {
-      resourceIndexRefreshPromise = buildResourceIndex()
-        .then((result) => {
-          resourceIndexCache.data = result;
-          resourceIndexCache.cachedAt = Date.now();
-          console.info('[RESOURCES] Resource index refreshed:', {
-            totalDocuments: result.totalDocuments,
-            courses: result.courseCounts.length
-          });
-          return result;
-        })
-        .finally(() => {
-          resourceIndexRefreshPromise = null;
-        });
-    }
-
-    const result = await resourceIndexRefreshPromise;
-    return res.json({ ...result, data: result.data.slice(0, limit) });
-  } catch (error) {
-    console.error('[RESOURCES] Resource index failed:', {
-      code: error?.code,
-      message: error?.message
-    });
-    if (error?.code === 8 || String(error?.message || '').includes('RESOURCE_EXHAUSTED') || String(error?.message || '').includes('Quota exceeded')) {
-      resourceIndexFailureAt = Date.now();
-      resourceIndexFailureError = 'Firestore quota temporarily exceeded';
-    }
-
-    // Keep serving the last known index during a temporary Firestore quota
-    // incident instead of making every request fail.
-    if (resourceIndexCache.data) {
-      return res.json({
-        ...resourceIndexCache.data,
-        stale: true,
-        data: resourceIndexCache.data.data.slice(0, limit)
-      });
-    }
-
-    return res.status(503).json({
-      success: false,
-      error: 'Resource index temporarily unavailable',
-      data: [],
-      courseCounts: [],
-      totalDocuments: 0
-    });
+    console.error('[THUMBNAIL] D1 metadata persistence failed:', error?.message || error);
+    return res.status(503).json({ success: false, error: 'Unable to save document thumbnail metadata' });
   }
 });
 
@@ -2454,31 +2199,16 @@ const dailyReportCache = { data: null, cachedAt: 0 };
 const ADMIN_REPORT_CACHE_MS = 10 * 60 * 1000;
 
 const verifyActivityUser = async (req, res) => {
-  if (!adminAuth || !adminDb) {
-    res.status(503).json({ success: false, error: 'Activity tracking is not configured' });
+  const decoded = await authenticateUserRequest(req, res);
+  if (!decoded) return null;
+  if (!decoded.uid || decoded.firebase?.sign_in_provider === 'anonymous') {
+    res.status(401).json({ success: false, error: 'A registered account is required' });
     return null;
   }
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  if (!token) {
-    res.status(401).json({ success: false, error: 'Authentication required' });
-    return null;
-  }
-  try {
-    const decoded = await adminAuth.verifyIdToken(token);
-    if (!decoded.uid || decoded.firebase?.sign_in_provider === 'anonymous') {
-      res.status(401).json({ success: false, error: 'A registered account is required' });
-      return null;
-    }
-    return decoded;
-  } catch {
-    res.status(401).json({ success: false, error: 'Invalid authentication token' });
-    return null;
-  }
+  return decoded;
 };
 
 const safeActivityId = (value) => String(value || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
-const activitySessionRef = (uid, sessionId) => adminDb.collection('userActivitySessions').doc(`${uid}_${sessionId}`);
 
 app.post('/api/activity/session', async (req, res) => {
   try {
@@ -2489,14 +2219,11 @@ app.post('/api/activity/session', async (req, res) => {
     if (!sessionId || !['start', 'heartbeat', 'end'].includes(action)) {
       return res.status(400).json({ success: false, error: 'Invalid session activity payload' });
     }
-    const ref = activitySessionRef(user.uid, sessionId);
-    const now = new Date();
+    let identity;
     if (action === 'start') {
-      // Profile data is needed only once when a session starts. Reading it on
-      // every heartbeat multiplied Firestore reads for every active user.
-      const profileSnap = await adminDb.collection('users').doc(user.uid).get();
-      const profile = profileSnap.exists ? profileSnap.data() || {} : {};
-      const identity = {
+      const profileResult = await d1Client.getDocument('users/' + user.uid);
+      const profile = profileResult?.document?.data || {};
+      identity = {
         uid: user.uid,
         email: String(user.email || profile.email || '').slice(0, 254),
         name: String(profile.name || user.name || user.email || 'Unknown user').slice(0, 120),
@@ -2505,39 +2232,19 @@ app.post('/api/activity/session', async (req, res) => {
         subscriptionApproved: profile.subscriptionApproved === true,
         subscriptionExpiry: profile.subscriptionExpiry || null
       };
-      await ref.set({
-        ...identity,
-        sessionId,
-        startedAt: global.FirestoreFieldValue.serverTimestamp(),
-        lastSeenAt: global.FirestoreFieldValue.serverTimestamp(),
-        endedAt: null,
-        activeSeconds: 0,
-        status: 'active',
-        userAgent: String(req.headers['user-agent'] || '').slice(0, 240)
-      }, { merge: true });
-    } else {
-      const snap = await ref.get();
-      if (!snap.exists) return res.status(404).json({ success: false, error: 'Session not found' });
-      const previous = snap.data() || {};
-      if (previous.endedAt) return res.json({ success: true, closed: true });
-      const lastSeen = previous.lastSeenAt?.toDate?.() || now;
-      const elapsedSinceHeartbeat = Math.floor((now.getTime() - lastSeen.getTime()) / 1000);
-      const elapsed = elapsedSinceHeartbeat >= 0 && elapsedSinceHeartbeat <= 90 ? elapsedSinceHeartbeat : 0;
-      const patch = {
-        lastSeenAt: global.FirestoreFieldValue.serverTimestamp(),
-        activeSeconds: global.FirestoreFieldValue.increment(elapsed)
-      };
-      if (action === 'end') {
-        patch.endedAt = global.FirestoreFieldValue.serverTimestamp();
-        patch.status = 'ended';
-      }
-      await ref.set(patch, { merge: true });
     }
+    await d1Client.recordActivitySession({
+      userId: user.uid,
+      sessionId,
+      action,
+      identity,
+      userAgent: String(req.headers['user-agent'] || '').slice(0, 240)
+    });
     if (action === 'start' || action === 'end') dailyReportCache.data = null;
     return res.json({ success: true });
   } catch (error) {
-    console.error('[ACTIVITY] Session tracking failed:', error);
-    return res.status(500).json({ success: false, error: 'Unable to record session activity' });
+    console.error('[ACTIVITY] D1 session tracking failed:', error?.message || error);
+    return res.status(503).json({ success: false, error: 'Unable to record session activity' });
   }
 });
 
@@ -2549,26 +2256,23 @@ app.post('/api/activity/document-progress', async (req, res) => {
     const documentId = String(req.body?.documentId || '').slice(0, 500);
     const title = String(req.body?.title || 'Untitled document').slice(0, 240);
     const seconds = Math.max(0, Math.min(90, Math.floor(Number(req.body?.seconds) || 0)));
-    if (!sessionId || !documentId || !seconds) return res.status(400).json({ success: false, error: 'Invalid document activity payload' });
-    // The session document is already namespaced by the authenticated UID.
-    // Avoid a read on every progress heartbeat; a failed analytics write must
-    // never interfere with document delivery.
-    const sessionRef = activitySessionRef(user.uid, sessionId);
+    if (!sessionId || !documentId || !seconds) {
+      return res.status(400).json({ success: false, error: 'Invalid document activity payload' });
+    }
     const safeDocId = crypto.createHash('sha256').update(documentId).digest('hex');
-    await sessionRef.collection('documents').doc(safeDocId).set({
+    await d1Client.recordDocumentActivity({
+      userId: user.uid,
+      sessionId,
       documentId,
+      safeDocId,
       title,
       courseName: String(req.body?.courseName || '').slice(0, 160),
-      seconds: global.FirestoreFieldValue.increment(seconds),
-      lastReadAt: global.FirestoreFieldValue.serverTimestamp()
-    }, { merge: true });
-    // The report is intentionally cached; do not invalidate it for every
-    // reading heartbeat, which would trigger expensive aggregate queries.
+      seconds
+    });
+    dailyReportCache.data = null;
     return res.json({ success: true });
   } catch (error) {
-    // Reading analytics are best-effort. Report the tracking failure without
-    // turning a successful document open into a client-visible failure.
-    console.warn('[ACTIVITY] Document progress write skipped:', error?.code || error?.message || error);
+    console.warn('[ACTIVITY] D1 document progress write skipped:', error?.message || error);
     return res.status(202).json({ success: true, tracked: false });
   }
 });
@@ -2580,138 +2284,123 @@ const isValidReportSecret = (provided) => {
   return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 };
 
+const parseReportDate = (value) => {
+  if (!value) return null;
+  if (typeof value === 'object') {
+    const seconds = Number(value.seconds ?? value._seconds);
+    if (Number.isFinite(seconds)) return new Date(seconds * 1000);
+  }
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
 app.get('/api/daily-report-data', async (req, res) => {
   try {
     const reportSecret = req.headers['x-report-secret'];
     if (!isValidReportSecret(reportSecret)) {
       if (!(await authenticateAdminRequest(req, res))) return;
     }
-    if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available' });
-
-    // This report is an administrative dashboard snapshot, not a live feed.
-    // Reuse the previous result to avoid repeatedly downloading every user
-    // and payment document whenever an administrator refreshes the page.
     if (dailyReportCache.data && Date.now() - dailyReportCache.cachedAt < ADMIN_REPORT_CACHE_MS) {
       return res.json({ ...dailyReportCache.data, cached: true });
     }
 
     const now = new Date();
     const previous24Hours = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const date = new Intl.DateTimeFormat('en-UG', { timeZone: 'Africa/Kampala', year: 'numeric', month: 'long', day: 'numeric' }).format(now);
-    // Aggregate counts and bounded date-range queries avoid downloading the
-    // complete users and payments collections for a dashboard snapshot.
-    const usersRef = adminDb.collection('users');
-    const paymentsRef = adminDb.collection('payments');
-    const count = async (query) => {
-      const result = await query.count().get();
-      return Number(result.data()?.count) || 0;
-    };
-    const countWithFallback = async (indexedQuery, fallbackQuery, predicate) => {
-      try {
-        return await count(indexedQuery);
-      } catch (indexError) {
-        // Keep the report functional when a composite index has not yet been
-        // created: scan only the single-field filtered subset, never all users.
-        const snapshot = await fallbackQuery.get();
-        return snapshot.docs.filter((item) => predicate(item.data() || {})).length;
+    const date = new Intl.DateTimeFormat('en-UG', {
+      timeZone: 'Africa/Kampala', year: 'numeric', month: 'long', day: 'numeric'
+    }).format(now);
+
+    const listAll = async (collectionName, maxRows = 20000) => {
+      const rows = [];
+      for (let offset = 0; offset < maxRows; offset += 1000) {
+        const result = await d1Client.listDocuments(collectionName, '', 1000, offset);
+        const page = result.documents || [];
+        rows.push(...page);
+        if (page.length < 1000) break;
       }
+      return rows;
     };
-    const recentPaymentsQuery = paymentsRef
-      .where('createdAt', '>=', previous24Hours)
-      .where('createdAt', '<=', now);
-    const [
-      totalUsers,
-      newUsers,
-      activeSubscriptions,
-      permanentAdmins,
-      expiredSubscriptions,
-      bannedAccounts,
-      recentPaymentsSnapshot
-    ] = await Promise.all([
-      count(usersRef),
-      count(usersRef.where('createdAt', '>=', previous24Hours).where('createdAt', '<=', now)),
-      countWithFallback(
-        usersRef.where('subscriptionStatus', '==', 'active').where('subscriptionApproved', '==', true),
-        usersRef.where('subscriptionStatus', '==', 'active'),
-        (user) => user.subscriptionApproved === true
-      ),
-      countWithFallback(
-        usersRef.where('role', '==', 'admin').where('accessLevel', '==', 'permanent'),
-        usersRef.where('role', '==', 'admin'),
-        (user) => user.accessLevel === 'permanent'
-      ),
-      countWithFallback(
-        usersRef.where('subscriptionExpiry', '<=', now).where('subscriptionApproved', '==', true),
-        usersRef.where('subscriptionExpiry', '<=', now),
-        (user) => user.subscriptionApproved === true
-      ),
-      count(usersRef.where('banned', '==', true)),
-      recentPaymentsQuery.get()
+
+    const [userRows, paymentRows, sessionRows, documentResult] = await Promise.all([
+      listAll('users'),
+      listAll('payments'),
+      d1Client.listDocuments('userActivitySessions', '', 1000),
+      d1Client.queryDocuments('documents', '', [
+        { field: 'lastReadAt', op: '>=', value: previous24Hours.toISOString() }
+      ], 500, 0)
     ]);
-    const activityStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const [sessionSnapshot, documentActivitySnapshot] = await Promise.all([
-      adminDb.collection('userActivitySessions')
-        .where('startedAt', '>=', activityStart)
-        .where('startedAt', '<=', now)
-        .orderBy('startedAt', 'desc')
-        .limit(100)
-        .get(),
-      adminDb.collectionGroup('documents')
-        .where('lastReadAt', '>=', activityStart)
-        .where('lastReadAt', '<=', now)
-        .limit(500)
-        .get()
-    ]);
-    const sessions = sessionSnapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-    // Identity and subscription fields are snapshotted at session start. Reuse
-    // them here instead of issuing up to 500 additional user-profile reads.
-    const activityProfiles = new Map(sessions.map((session) => [session.uid, {
-      name: session.name || 'Unknown user',
-      email: session.email || '',
-      subscription: session.subscription || 'free',
-      subscriptionStatus: session.subscriptionStatus || 'inactive',
-      subscriptionApproved: session.subscriptionApproved === true,
-      subscriptionExpiry: session.subscriptionExpiry || null
-    }]));
+
+    const users = userRows.map((item) => ({ id: item.id, ...(item.data || {}) }));
+    const payments = paymentRows.map((item) => ({ id: item.id, ...(item.data || {}) }));
+    const newUsers = users.filter((user) => {
+      const created = parseReportDate(user.createdAt);
+      return created && created >= previous24Hours && created <= now;
+    }).length;
+    const permanentAdmins = users.filter((user) => user.role === 'admin' && user.accessLevel === 'permanent').length;
+    const activeSubscriptions = users.filter((user) => {
+      const expiry = parseReportDate(user.subscriptionExpiry);
+      return user.subscriptionApproved === true &&
+        user.subscriptionStatus === 'active' &&
+        (!expiry || expiry > now);
+    }).length;
+    const expiredSubscriptions = users.filter((user) => {
+      const expiry = parseReportDate(user.subscriptionExpiry);
+      return user.subscriptionApproved === true && expiry && expiry <= now;
+    }).length;
+    const bannedAccounts = users.filter((user) => user.banned === true).length;
+    const recentPayments = payments.filter((payment) => {
+      const created = parseReportDate(payment.createdAt);
+      return created && created >= previous24Hours && created <= now;
+    });
+
+    const sessions = (sessionRows.documents || []).map((item) => ({ id: item.id, ...(item.data || {}) }))
+      .filter((session) => {
+        const started = parseReportDate(session.startedAt);
+        return started && started >= previous24Hours && started <= now;
+      })
+      .sort((a, b) => (parseReportDate(b.startedAt)?.getTime() || 0) - (parseReportDate(a.startedAt)?.getTime() || 0))
+      .slice(0, 100);
+
     const documentsBySession = new Map();
-    documentActivitySnapshot.docs.forEach((item) => {
-      const sessionId = item.ref.parent.parent?.id;
+    (documentResult.documents || []).forEach((item) => {
+      if (!String(item.parentPath || '').startsWith('userActivitySessions/')) return;
+      const sessionId = String(item.parentPath).split('/').pop();
       if (!sessionId) return;
       if (!documentsBySession.has(sessionId)) documentsBySession.set(sessionId, []);
-      const data = item.data() || {};
+      const data = item.data || {};
       documentsBySession.get(sessionId).push({
         title: data.title || 'Untitled document',
         courseName: data.courseName || '',
         seconds: Number(data.seconds) || 0,
-        lastReadAt: data.lastReadAt?.toDate?.()?.toISOString?.() || null
+        lastReadAt: parseReportDate(data.lastReadAt)?.toISOString() || null
       });
     });
+
     const userActivity = sessions.map((session) => {
       const sessionDocs = documentsBySession.get(session.id) || [];
-      const started = session.startedAt?.toDate?.() || null;
-      const ended = session.endedAt?.toDate?.() || null;
-      const lastSeen = session.lastSeenAt?.toDate?.() || null;
+      const started = parseReportDate(session.startedAt);
+      const ended = parseReportDate(session.endedAt);
+      const lastSeen = parseReportDate(session.lastSeenAt);
       const isRecentlyActive = lastSeen && (now.getTime() - lastSeen.getTime()) <= 90 * 1000;
-      const profile = activityProfiles.get(session.uid) || {};
-      const expiry = profile.subscriptionExpiry?.toDate?.() || (profile.subscriptionExpiry ? new Date(profile.subscriptionExpiry) : null);
+      const expiry = parseReportDate(session.subscriptionExpiry);
       return {
-        name: session.name || profile.name || 'Unknown user',
-        email: session.email || profile.email || '',
-        loginTime: started?.toISOString?.() || null,
-        logoutTime: ended?.toISOString?.() || null,
-        lastSeenTime: lastSeen?.toISOString?.() || null,
+        name: session.name || 'Unknown user',
+        email: session.email || '',
+        loginTime: started?.toISOString() || null,
+        logoutTime: ended?.toISOString() || null,
+        lastSeenTime: lastSeen?.toISOString() || null,
         activeSeconds: Number(session.activeSeconds) || 0,
         status: ended ? 'ended' : (isRecentlyActive ? 'active' : 'inactive / tab closed or idle'),
-        subscription: profile.subscriptionPlan || profile.subscription || 'free',
-        subscriptionStatus: profile.subscriptionStatus || (profile.subscriptionApproved ? 'active' : 'inactive'),
-        subscriptionApproved: profile.subscriptionApproved === true,
-        subscriptionExpiry: expiry && !Number.isNaN(expiry.getTime()) ? expiry.toISOString() : null,
+        subscription: session.subscription || 'free',
+        subscriptionStatus: session.subscriptionStatus || (session.subscriptionApproved ? 'active' : 'inactive'),
+        subscriptionApproved: session.subscriptionApproved === true,
+        subscriptionExpiry: expiry?.toISOString() || null,
         documentsRead: sessionDocs,
         documentsReadCount: sessionDocs.length,
         documentReadingSeconds: sessionDocs.reduce((sum, item) => sum + item.seconds, 0)
       };
     });
-    const recentPayments = recentPaymentsSnapshot.docs.map((item) => item.data() || {});
+
     const paymentsReceived = recentPayments.length;
     const approvedPayments = recentPayments.filter((payment) =>
       payment.status === 'approved' || payment.status === 'success'
@@ -2720,29 +2409,38 @@ app.get('/api/daily-report-data', async (req, res) => {
     const totalActiveSubscriptions = activeSubscriptions + permanentAdmins;
     const memory = process.memoryUsage();
     const payload = {
-      success: true, date, period: 'Last 24 hours', newUsers, totalUsers,
-      activeSubscriptions: totalActiveSubscriptions, expiredSubscriptions, bannedAccounts,
+      success: true,
+      date,
+      period: 'Last 24 hours',
+      newUsers,
+      totalUsers: users.length,
+      activeSubscriptions: totalActiveSubscriptions,
+      expiredSubscriptions,
+      bannedAccounts,
       userActivity,
       activeUsers: new Set(userActivity.map((item) => item.email || item.name)).size,
       totalTrackedActiveSeconds: userActivity.reduce((sum, item) => sum + item.activeSeconds, 0),
-      paymentsReceived, approvedPayments, declinedPayments,
+      paymentsReceived,
+      approvedPayments,
+      declinedPayments,
       application: {
-        uptimeSeconds: Math.round(process.uptime()), nodeVersion: process.version,
+        uptimeSeconds: Math.round(process.uptime()),
+        nodeVersion: process.version,
         memoryRssMb: Number((memory.rss / 1024 / 1024).toFixed(1)),
         heapUsedMb: Number((memory.heapUsed / 1024 / 1024).toFixed(1))
       },
-      httpRequests: 'Not tracked', p95Latency: 'Not tracked', cpuUsage: 'Not tracked',
+      httpRequests: 'Not tracked',
+      p95Latency: 'Not tracked',
+      cpuUsage: 'Not tracked',
       memoryUsage: `${(memory.rss / 1024 / 1024).toFixed(1)} MB RSS`
     };
     dailyReportCache.data = payload;
     dailyReportCache.cachedAt = Date.now();
     return res.json(payload);
   } catch (error) {
-    console.error('Daily report data error:', error);
-    if (dailyReportCache.data) {
-      return res.json({ ...dailyReportCache.data, cached: true, stale: true });
-    }
-    return res.status(500).json({ success: false, error: 'Unable to generate daily report data' });
+    console.error('D1 daily report data error:', error);
+    if (dailyReportCache.data) return res.json({ ...dailyReportCache.data, cached: true, stale: true });
+    return res.status(503).json({ success: false, error: 'Unable to generate daily report data' });
   }
 });
 
@@ -2823,26 +2521,20 @@ app.get('/api/config/paystack', (req, res) => {
 
 app.post('/api/config/paystack', generalLimiter, async (req, res) => {
   try {
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
-    if (!token) return res.status(401).json({ success: false, error: 'Missing authorization token' });
-    if (!adminDb || !adminAuth) return res.status(500).json({ success: false, error: 'Admin SDK not initialized' });
-    let decodedToken;
-    try { decodedToken = await adminAuth.verifyIdToken(token); }
-    catch (error) { return res.status(401).json({ success: false, error: 'Invalid token' }); }
-    if (!isConfiguredAdmin(decodedToken.email)) return res.status(403).json({ success: false, error: 'Forbidden' });
-    const { publicKey, secretKey } = req.body;
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const { publicKey, secretKey } = req.body || {};
     if (!publicKey && !secretKey) return res.status(400).json({ success: false, error: 'At least one key is required' });
     const updateData = { updatedAt: new Date().toISOString() };
-    if (publicKey) updateData.publicKey = publicKey;
-    if (secretKey) updateData.secretKey = secretKey;
-    await adminDb.collection('config').doc('paystack').set(updateData, { merge: true });
+    if (publicKey) updateData.publicKey = String(publicKey).slice(0, 500);
+    if (secretKey) updateData.secretKey = String(secretKey).slice(0, 1000);
+    await d1Client.writeDocument('config/paystack', updateData, true);
     if (publicKey) paystackConfig.publicKey = publicKey;
     if (secretKey) paystackConfig.secretKey = secretKey;
-    res.json({ success: true, message: 'Paystack config updated' });
+    return res.json({ success: true, message: 'Paystack config updated' });
   } catch (error) {
-    console.error('Error updating Paystack config:', error);
-    res.status(500).json({ success: false, error: error.message });
+    console.error('Error updating Paystack config in D1:', error);
+    return res.status(503).json({ success: false, error: 'Unable to update Paystack config' });
   }
 });
 
@@ -2956,38 +2648,30 @@ const expiringSubscriptionsCache = { data: null, cachedAt: 0 };
 
 app.get('/api/subscriptions/expiring', generalLimiter, async (req, res) => {
   try {
-    if (!(await authenticateAdminRequest(req, res))) return;
-    if (!adminDb) return res.status(503).json({ success: false, error: 'Admin SDK not initialized' });
-
-    // Avoid a full users-collection scan on every admin dashboard visit.
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
     if (expiringSubscriptionsCache.data && Date.now() - expiringSubscriptionsCache.cachedAt < ADMIN_REPORT_CACHE_MS) {
       return res.json({ success: true, data: expiringSubscriptionsCache.data, cached: true });
     }
-
     const now = new Date();
-    const fiveDaysFromNow = new Date(now);
-    fiveDaysFromNow.setDate(fiveDaysFromNow.getDate() + 5);
-    // Use indexed equality + range filters instead of reading every user account.
-    // Firestore may request a composite index for subscriptionApproved + subscriptionExpiry.
-    const snapshot = await adminDb.collection('users')
-      .where('subscriptionApproved', '==', true)
-      .where('subscriptionExpiry', '>', now)
-      .where('subscriptionExpiry', '<=', fiveDaysFromNow)
-      .orderBy('subscriptionExpiry', 'asc')
-      .limit(200)
-      .get();
-    const expiringUsers = snapshot.docs
-      .map(userDoc => ({ id: userDoc.id, ...userDoc.data() }))
-      .filter(user => !(user.role === 'admin' && user.accessLevel === 'permanent'));
+    const horizon = new Date(now.getTime() + 5 * 24 * 60 * 60 * 1000);
+    const result = await d1Client.queryDocuments('users', '', [
+      { field: 'subscriptionApproved', op: '==', value: true },
+      { field: 'subscriptionExpiry', op: '>', value: now.toISOString() },
+      { field: 'subscriptionExpiry', op: '<=', value: horizon.toISOString() }
+    ], 200);
+    const expiringUsers = (result.documents || [])
+      .map((item) => ({ id: item.id, ...(item.data || {}) }))
+      .filter((user) => !(user.role === 'admin' && user.accessLevel === 'permanent'));
     expiringSubscriptionsCache.data = expiringUsers;
     expiringSubscriptionsCache.cachedAt = Date.now();
     return res.json({ success: true, data: expiringUsers });
   } catch (error) {
-    console.error('Error fetching expiring subscriptions:', error);
+    console.error('D1 expiring subscription query failed:', error);
     if (expiringSubscriptionsCache.data) {
       return res.json({ success: true, data: expiringSubscriptionsCache.data, cached: true, stale: true });
     }
-    return res.status(500).json({ success: false, error: 'Unable to fetch expiring subscriptions' });
+    return res.status(503).json({ success: false, error: 'Unable to fetch expiring subscriptions' });
   }
 });
 

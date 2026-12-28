@@ -12,48 +12,25 @@ import {
   getSubscriptionCountdown,
   SUBSCRIPTION_PLANS,
   recordAdminAuditEvent,
-} from '../services/FirestoreService';
+} from '../services/D1Service';
 import { generateThumbnail } from '../utils/thumbnailGenerator';
-import {
-  collection,
-  onSnapshot,
-  doc as docRef,
-  updateDoc,
-  deleteDoc,
-  getDocs,
-  writeBatch,
-  addDoc,
-  serverTimestamp
-} from 'firebase/firestore';
-import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
-
-// Delete a Firestore collection in batches below Firestore's 500-write limit.
-// This helper is used for the documents subcollections beneath a course unit.
-const deleteCollectionInBatches = async (collectionPath) => {
-  if (!db || typeof collectionPath !== 'string' || !collectionPath.trim()) {
-    throw new Error('A valid Firestore collection path is required.');
-  }
-
-  const snapshot = await getDocs(collection(db, collectionPath));
-  if (snapshot.empty) return 0;
-
-  let deletedCount = 0;
-  const docs = snapshot.docs;
-  for (let index = 0; index < docs.length; index += 450) {
-    const batch = writeBatch(db);
-    docs.slice(index, index + 450).forEach((documentSnapshot) => {
-      batch.delete(documentSnapshot.ref);
-    });
-    await batch.commit();
-    deletedCount += Math.min(450, docs.length - index);
-  }
-
-  return deletedCount;
-};
 
 const AdminDashboard = ({ user, onViewChange }) => {
   const { createUser, banUser, currentUser, isAdmin } = useAuth();
+
+  const adminResourceRequest = async (method, body) => {
+    if (!currentUser?.getIdToken) throw new Error('Administrator sign-in is required');
+    const token = await currentUser.getIdToken();
+    const response = await fetch('/api/admin/resources/document', {
+      method,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) throw new Error(result.error || `Resource API returned HTTP ${response.status}`);
+    return result;
+  };
   const [activeTab, setActiveTab] = useState(() => {
     try {
       return localStorage.getItem('medidocs_admin_tab') || 'overview';
@@ -210,7 +187,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [seedError, setSeedError] = useState(null);
 
 
-  // Resource totals are cached locally so a temporary Firestore quota outage
+  // Resource totals are cached locally so a temporary D1 quota outage
   // never turns known course structure into misleading zero counts.
   const RESOURCE_COUNTS_CACHE_KEY = 'medidocs_admin_resource_counts_v1';
 
@@ -219,7 +196,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
   }, []);
 
   useEffect(() => {
-    if (!isAdmin || !db) return undefined;
+    if (!isAdmin) return undefined;
 
     setLoading(true);
     let mounted = true;
@@ -315,45 +292,53 @@ const AdminDashboard = ({ user, onViewChange }) => {
     };
   }, [isAdmin]);
 
-  // User and payment collections are expensive, full-collection realtime
-  // listeners. Keep them attached only while their management screens (or
-  // overview counters) are actually visible.
+  // D1 uses bounded polling for administrator lists instead of D1 listeners.
   useEffect(() => {
-    if (!isAdmin || !db) return undefined;
+    if (!isAdmin || !currentUser?.getIdToken) return undefined;
     const needsUsers = activeTab === 'overview' || activeTab === 'users';
     const needsPayments = activeTab === 'overview' || activeTab === 'payments';
-    let unsubscribeUsers = () => {};
-    let unsubscribePayments = () => {};
+    let disposed = false;
 
-    if (needsUsers) {
-      unsubscribeUsers = onSnapshot(
-        collection(db, 'users'),
-        (snapshot) => {
-          setUsers(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
-        },
-        (error) => console.error('[REALTIME] Admin users:', error)
-      );
-    }
-
-    if (needsPayments) {
-      unsubscribePayments = onSnapshot(
-        collection(db, 'payments'),
-        (snapshot) => {
-          setPayments(snapshot.docs.map((item) => ({
-            id: item.id,
-            ...item.data(),
-            createdAtDate: item.data().createdAt?.toDate?.() || null
-          })));
-        },
-        (error) => console.error('[REALTIME] Admin payments:', error)
-      );
-    }
-
-    return () => {
-      unsubscribeUsers();
-      unsubscribePayments();
+    const refreshAdminData = async () => {
+      try {
+        const token = await currentUser.getIdToken();
+        const headers = { Accept: 'application/json', Authorization: `Bearer ${token}` };
+        const requests = [];
+        if (needsUsers) requests.push(fetch('/api/admin/users?limit=1000', { headers }).then(async (response) => {
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || !result.success) throw new Error(result.error || 'Unable to load users');
+          return { type: 'users', data: result.data || [] };
+        }));
+        if (needsPayments) requests.push(fetch('/api/admin/payments?limit=1000', { headers }).then(async (response) => {
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || !result.success) throw new Error(result.error || 'Unable to load payments');
+          return { type: 'payments', data: result.data || [] };
+        }));
+        const results = await Promise.all(requests);
+        if (disposed) return;
+        results.forEach((result) => {
+          if (result.type === 'users') setUsers(result.data);
+          if (result.type === 'payments') {
+            setPayments(result.data.map((item) => ({
+              ...item,
+              createdAtDate: item.createdAt ? new Date(item.createdAt) : null
+            })));
+          }
+        });
+      } catch (error) {
+        console.error('[ADMIN_D1] User/payment refresh failed:', error?.message || error);
+      }
     };
-  }, [isAdmin, activeTab]);
+
+    void refreshAdminData();
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshAdminData();
+    }, 30000);
+    return () => {
+      disposed = true;
+      window.clearInterval(intervalId);
+    };
+  }, [isAdmin, activeTab, currentUser]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -494,14 +479,14 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!newCourseName.trim()) return;
     setAddingCourse(true);
     try {
-      const createdCourse = await addDoc(collection(db, 'RESOURCES_STUDYPEDIA'), {
-        name: newCourseName.trim(),
-        createdAt: serverTimestamp()
+      const createdCourse = await adminResourceRequest('POST', {
+        collectionPath: 'RESOURCES_STUDYPEDIA',
+        data: { name: newCourseName.trim(), createdAt: new Date().toISOString() }
       });
       await recordAdminAuditEvent('course.created', 'course', createdCourse.id, { name: newCourseName.trim() });
       setNewCourseName('');
       setShowCourseForm(false);
-      // Realtime listeners update courses immediately after the write.
+      await loadData();
     } catch (error) {
       console.error('Error adding course:', error);
       alert('Failed to add course: ' + error.message);
@@ -515,14 +500,14 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!newSemesterName.trim() || !newDoc.courseId) return;
     setAddingSemester(true);
     try {
-      const createdSemester = await addDoc(collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters`), {
-        name: newSemesterName.trim(),
-        createdAt: serverTimestamp()
+      const createdSemester = await adminResourceRequest('POST', {
+        collectionPath: `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters`,
+        data: { name: newSemesterName.trim(), createdAt: new Date().toISOString() }
       });
       await recordAdminAuditEvent('semester.created', 'semester', createdSemester.id, { courseId: newDoc.courseId, name: newSemesterName.trim() });
       setNewSemesterName('');
       setShowSemesterForm(false);
-      // Realtime listeners update semesters immediately after the write.
+      await loadData();
     } catch (error) {
       console.error('Error adding semester:', error);
       alert('Failed to add semester: ' + error.message);
@@ -536,14 +521,14 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!newUnitName.trim() || !newDoc.courseId || !newDoc.semesterId) return;
     setAddingUnit(true);
     try {
-      const createdUnit = await addDoc(collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits`), {
-        name: newUnitName.trim(),
-        createdAt: serverTimestamp()
+      const createdUnit = await adminResourceRequest('POST', {
+        collectionPath: `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits`,
+        data: { name: newUnitName.trim(), createdAt: new Date().toISOString() }
       });
       await recordAdminAuditEvent('unit.created', 'unit', createdUnit.id, { courseId: newDoc.courseId, semesterId: newDoc.semesterId, name: newUnitName.trim() });
       setNewUnitName('');
       setShowUnitForm(false);
-      // Realtime listeners update units immediately after the write.
+      await loadData();
     } catch (error) {
       console.error('Error adding unit:', error);
       alert('Failed to add unit: ' + error.message);
@@ -557,8 +542,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!editingCourse || !editCourseName.trim()) return;
     setUpdatingCourse(true);
     try {
-      await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${editingCourse.id}`), {
-        name: editCourseName.trim()
+      await adminResourceRequest('PATCH', {
+        documentPath: `RESOURCES_STUDYPEDIA/${editingCourse.id}`,
+        data: { name: editCourseName.trim() }
       });
       await recordAdminAuditEvent('course.updated', 'course', editingCourse.id, { name: editCourseName.trim() });
       setCourses((items) => items.map((item) => item.id === editingCourse.id ? { ...item, name: editCourseName.trim() } : item));
@@ -573,12 +559,12 @@ const AdminDashboard = ({ user, onViewChange }) => {
     }
   };
 
-  // Delete the complete course hierarchy server-side. Firestore's recursiveDelete
+  // Delete the complete course hierarchy server-side. D1's recursiveDelete
   // removes every nested document and subcollection, including unknown descendants.
   const handleDeleteCourse = async (courseId) => {
     const course = courses.find((item) => item.id === courseId);
     const courseName = course?.name || courseId;
-    if (!window.confirm('Permanently delete "' + courseName + '" and ALL documents and nested subcollections beneath it from Firestore? This cannot be undone.')) return;
+    if (!window.confirm('Permanently delete "' + courseName + '" and ALL documents and nested subcollections beneath it from the MediDocs database? This cannot be undone.')) return;
     if (!currentUser) {
       alert('You must be signed in as an administrator to delete a course.');
       return;
@@ -599,7 +585,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       setUnits((items) => items.filter((item) => item.courseId !== courseId));
       setDocuments((items) => items.filter((item) => item.courseId !== courseId));
       if (newDoc.courseId === courseId) setNewDoc((item) => ({ ...item, courseId: '', semesterId: '', unitId: '' }));
-      alert('Course "' + courseName + '" and all nested Firestore content were deleted successfully.');
+      alert('Course "' + courseName + '" and all nested D1 content were deleted successfully.');
     } catch (error) {
       console.error('Error deleting course hierarchy:', error);
       alert('Course deletion failed: ' + error.message);
@@ -611,8 +597,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!editingSemester || !editSemesterName.trim() || !newDoc.courseId) return;
     setUpdatingSemester(true);
     try {
-      await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${editingSemester.id}`), {
-        name: editSemesterName.trim()
+      await adminResourceRequest('PATCH', {
+        documentPath: `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${editingSemester.id}`,
+        data: { name: editSemesterName.trim() }
       });
       setSemesters((items) => items.map((item) => item.id === editingSemester.id && item.courseId === newDoc.courseId ? { ...item, name: editSemesterName.trim() } : item));
       setEditingSemester(null);
@@ -630,12 +617,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!window.confirm('Are you sure you want to delete this semester? This will also delete all units and documents under it.')) return;
     try {
       const semesterPath = `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}`;
-      const unitDocs = await getDocs(collection(db, `${semesterPath}/courseunits`));
-      for (const unit of unitDocs.docs) {
-        await deleteCollectionInBatches(`${semesterPath}/courseunits/${unit.id}/documents`);
-        await deleteDoc(unit.ref);
-      }
-      await deleteDoc(docRef(db, semesterPath));
+      await adminResourceRequest('DELETE', { documentPath: semesterPath });
       setSemesters((items) => items.filter((item) => !(item.id === semesterId && item.courseId === courseId)));
       setUnits((items) => items.filter((item) => !(item.semesterId === semesterId && item.courseId === courseId)));
       setDocuments((items) => items.filter((item) => !(item.semesterId === semesterId && item.courseId === courseId)));
@@ -651,8 +633,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!editingUnit || !editUnitName.trim() || !newDoc.courseId || !newDoc.semesterId) return;
     setUpdatingUnit(true);
     try {
-      await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${editingUnit.id}`), {
-        name: editUnitName.trim()
+      await adminResourceRequest('PATCH', {
+        documentPath: `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${editingUnit.id}`,
+        data: { name: editUnitName.trim() }
       });
       setUnits((items) => items.map((item) => item.id === editingUnit.id && item.courseId === newDoc.courseId && item.semesterId === newDoc.semesterId ? { ...item, name: editUnitName.trim() } : item));
       setEditingUnit(null);
@@ -670,8 +653,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!window.confirm('Are you sure you want to delete this unit? This will also delete all documents under it.')) return;
     try {
       const unitPath = `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits/${unitId}`;
-      await deleteCollectionInBatches(`${unitPath}/documents`);
-      await deleteDoc(docRef(db, unitPath));
+      await adminResourceRequest('DELETE', { documentPath: unitPath });
       setUnits((items) => items.filter((item) => item.id !== unitId));
       setDocuments((items) => items.filter((item) => item.unitId !== unitId || item.semesterId !== semesterId || item.courseId !== courseId));
       alert('Course unit and its documents deleted successfully!');
@@ -687,7 +669,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     setUpdatingDocument(true);
     try {
       const docPath = editingDocument.fullPath || `RESOURCES_STUDYPEDIA/${editDocForm.courseId}/semesters/${editDocForm.semesterId}/courseunits/${editDocForm.unitId}/documents/${editingDocument.id}`;
-      await updateDoc(docRef(db, docPath), {
+      const patch = {
         title: editDocForm.title.trim(),
         fileUrl: editDocForm.filePath.trim(),
         filePath: editDocForm.filePath.trim(),
@@ -695,18 +677,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
         description: editDocForm.description || '',
         time: editDocForm.time,
         status: editDocForm.status
-      });
-      await recordAdminAuditEvent('document.updated', 'document', docPath, { title: editDocForm.title.trim(), status: editDocForm.status });
-      setDocuments((items) => items.map((item) => item.id === editingDocument.id && item.fullPath === docPath ? {
-        ...item,
-        title: editDocForm.title.trim(),
-        fileUrl: editDocForm.filePath.trim(),
-        filePath: editDocForm.filePath.trim(),
-        thumbnailUrl: editDocForm.thumbnailUrl || '',
-        description: editDocForm.description || '',
-        time: editDocForm.time,
-        status: editDocForm.status
-      } : item));
+      };
+      await adminResourceRequest('PATCH', { documentPath: docPath, data: patch });
+      await recordAdminAuditEvent('document.updated', 'document', docPath, { title: patch.title, status: patch.status });
+      setDocuments((items) => items.map((item) => item.id === editingDocument.id && item.fullPath === docPath ? { ...item, ...patch } : item));
       setEditingDocument(null);
       setEditDocForm({
         title: '',
@@ -719,7 +693,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
         semesterId: '',
         unitId: ''
       });
-      // The active documents listener updates the dashboard immediately after the write.
       alert('Document updated successfully!');
     } catch (error) {
       console.error('Error updating document:', error);
@@ -800,8 +773,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
         }
       }
 
-      const documentsRef = collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${newDoc.unitId}/documents`);
-
       const documentData = {
         title: newDoc.title.trim(),
         fileUrl,
@@ -810,7 +781,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         description: newDoc.description.trim(),
         time: newDoc.time,
         status: newDoc.status,
-        createdAt: serverTimestamp()
+        createdAt: new Date().toISOString()
       };
 
       console.info('[AdminDashboard] adding document', {
@@ -822,7 +793,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
         uploadedFile: Boolean(newDoc.documentFile)
       });
 
-      const createdDocument = await addDoc(documentsRef, documentData);
+      const createdDocument = await adminResourceRequest('POST', {
+        collectionPath: `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${newDoc.unitId}/documents`,
+        data: documentData
+      });
       await recordAdminAuditEvent('document.created', 'document', createdDocument.id, { courseId: newDoc.courseId, semesterId: newDoc.semesterId, unitId: newDoc.unitId, title: documentData.title, status: documentData.status });
 
       alert('Document added successfully!');
@@ -853,45 +827,41 @@ const AdminDashboard = ({ user, onViewChange }) => {
 
   const markAsLatest = async (document) => {
     try {
-      const docRefUpdate = docRef(db, document.fullPath);
-      await updateDoc(docRefUpdate, { time: 'latest' });
+      await adminResourceRequest('PATCH', { documentPath: document.fullPath, data: { time: 'latest' } });
       await recordAdminAuditEvent('document.updated', 'document', document.fullPath, { time: 'latest' });
       setDocuments((items) => items.map((item) => item.fullPath === document.fullPath ? { ...item, time: 'latest' } : item));
       alert('Document marked as latest!');
       loadData();
     } catch (error) {
-      console.error('Error updating document:', error);
-      alert('Failed to update document');
+      console.error('Error updating document in D1:', error);
+      alert('Failed to update document: ' + error.message);
     }
   };
 
   const removeLatest = async (document) => {
     try {
-      const docRefUpdate = docRef(db, document.fullPath);
-      await updateDoc(docRefUpdate, { time: 'normal' });
+      await adminResourceRequest('PATCH', { documentPath: document.fullPath, data: { time: 'normal' } });
       await recordAdminAuditEvent('document.updated', 'document', document.fullPath, { time: 'normal' });
       setDocuments((items) => items.map((item) => item.fullPath === document.fullPath ? { ...item, time: 'normal' } : item));
       alert('Latest status removed!');
       loadData();
     } catch (error) {
-      console.error('Error updating document:', error);
-      alert('Failed to update document');
+      console.error('Error updating document in D1:', error);
+      alert('Failed to update document: ' + error.message);
     }
   };
 
   const deleteDocument = async (document) => {
     if (!window.confirm('Are you sure you want to delete this document?')) return;
-
     try {
-      const docRefDelete = docRef(db, document.fullPath);
-      await deleteDoc(docRefDelete);
+      await adminResourceRequest('DELETE', { documentPath: document.fullPath });
       await recordAdminAuditEvent('document.deleted', 'document', document.fullPath, { title: document.title || '' });
       setDocuments((items) => items.filter((item) => item.fullPath !== document.fullPath));
       alert('Document deleted!');
       loadData();
     } catch (error) {
-      console.error('Error deleting document:', error);
-      alert('Failed to delete document');
+      console.error('Error deleting document from D1:', error);
+      alert('Failed to delete document: ' + error.message);
     }
   };
 
@@ -1646,7 +1616,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
 
                 <div className="bg-white rounded-xl shadow-md p-6 border border-emerald-100">
                   <h3 className="text-lg font-semibold text-gray-900 mb-2">Add Document Entry</h3>
-                  <p className="text-sm text-gray-500 mb-6">Create a Firestore document entry. You can paste a hosted URL or upload the file to Firebase Storage.</p>
+                  <p className="text-sm text-gray-500 mb-6">Create a D1 document entry. You can paste a hosted URL or upload the file to Firebase Storage.</p>
                   <form onSubmit={addDocument} className="space-y-5">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                       <div>
@@ -1690,7 +1660,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                     </div>
                     <div className="flex items-center gap-3">
                       <button type="submit" disabled={addingDoc} className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-medium hover:bg-emerald-700 disabled:bg-gray-400">
-                        {addingDoc ? 'Saving Document...' : 'Add Document to Firestore'}
+                        {addingDoc ? 'Saving Document...' : 'Add Document to D1'}
                       </button>
                       {newDoc.documentFile && <span className="text-sm text-gray-600 truncate">{newDoc.documentFile.name}</span>}
                     </div>

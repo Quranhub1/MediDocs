@@ -1,6 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { collection, getDocs, onSnapshot } from 'firebase/firestore';
-import { db } from '../firebase';
 import AdUnit from './AdUnit';
 
 const Articles = () => {
@@ -10,89 +8,27 @@ const Articles = () => {
   const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
-    if (!db) {
-      setLoading(false);
-      setError('Database is not configured.');
-      return;
-    }
-
+    let active = true;
     setLoading(true);
     setError(null);
-
-    // Read the collection without orderBy so legacy articles missing createdAt
-    // are not silently omitted by Firestore's ordered-query semantics.
-    const articlesRef = collection(db, 'articles');
-    let active = true;
-    const normalizeArticles = (snapshot) => {
-      const data = snapshot.docs.map((articleDoc) => ({
-        ...articleDoc.data(),
-        id: articleDoc.id,
-      }));
-
-      const toMillis = (value) => {
-        if (!value) return 0;
-        if (typeof value.toDate === 'function') return value.toDate().getTime();
-        if (typeof value === 'number') return value;
-        const date = new Date(value);
-        return Number.isNaN(date.getTime()) ? 0 : date.getTime();
-      };
-
-      return data.sort((a, b) =>
-        toMillis(b.createdAt || b.publishedAt || b.updatedAt) -
-        toMillis(a.createdAt || a.publishedAt || a.updatedAt)
-      );
+    const loadArticles = async () => {
+      try {
+        const response = await fetch('/api/articles', { headers: { Accept: 'application/json' } });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.success) throw new Error(result.error || 'The articles service is temporarily unavailable.');
+        if (!active) return;
+        setArticles(result.data || []);
+        setLoading(false);
+        setError(null);
+      } catch (err) {
+        console.error('[ARTICLES] D1 read failed:', err);
+        if (!active) return;
+        setLoading(false);
+        setError('We could not retrieve articles from the MediDocs database. Please try again.');
+      }
     };
-
-    const handleLoadError = (err) => {
-      console.error('[ARTICLES] Firestore read failed:', {
-        code: err?.code,
-        message: err?.message,
-        error: err,
-      });
-      if (!active) return;
-      setLoading(false);
-      setError(
-        err?.code === 'permission-denied'
-          ? 'Firestore denied access to the articles collection. Confirm that the deployed rules allow public reads and that the app uses the intended Firebase project.'
-          : err?.code === 'unavailable'
-            ? 'The articles service is temporarily unavailable. Check your connection and try again.'
-            : 'We could not retrieve articles from the database. Please try again.'
-      );
-    };
-
-    let unsubscribe = () => {};
-    try {
-      unsubscribe = onSnapshot(
-        articlesRef,
-        (snapshot) => {
-          if (!active) return;
-          setArticles(normalizeArticles(snapshot));
-          setLoading(false);
-          setError(null);
-        },
-        async (listenerError) => {
-          // If the realtime listener fails, attempt a one-time read. This lets
-          // the tab still display articles when only snapshot listening fails.
-          console.warn('[ARTICLES] Realtime listener failed; trying one-time read.', listenerError);
-          try {
-            const snapshot = await getDocs(articlesRef);
-            if (!active) return;
-            setArticles(normalizeArticles(snapshot));
-            setLoading(false);
-            setError(null);
-          } catch (readError) {
-            handleLoadError(readError || listenerError);
-          }
-        }
-      );
-    } catch (err) {
-      handleLoadError(err);
-    }
-
-    return () => {
-      active = false;
-      unsubscribe();
-    };
+    void loadArticles();
+    return () => { active = false; };
   }, [retryCount]);
 
   if (loading) {

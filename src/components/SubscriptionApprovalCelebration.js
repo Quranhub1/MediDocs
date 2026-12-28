@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { db } from '../firebase';
+import { auth } from '../firebase';
 import './SubscriptionApprovalCelebration.css';
 
 const seenKey = (userId, noticeId) => `medidocs_activation_celebration_${userId}_${noticeId}`;
@@ -41,7 +40,7 @@ export default function SubscriptionApprovalCelebration({
         return;
       }
     } catch {
-      // Firestore's read flag remains the durable fallback when storage is unavailable.
+      // D1's read flag remains the durable fallback when storage is unavailable.
     }
 
     setVisible(true);
@@ -57,15 +56,19 @@ export default function SubscriptionApprovalCelebration({
     try {
       window.localStorage.setItem(seenKey(userId, noticeId), 'true');
     } catch {
-      // Continue; the Firestore acknowledgement below is the persistent record.
+      // Continue; the D1 acknowledgement below is the persistent record.
     }
 
-    if (!db || !userId || !noticeId || !notice || notice.read === true) return;
+    if (!auth.currentUser || !userId || !noticeId || !notice || notice.read === true) return;
     try {
-      await updateDoc(doc(db, 'users', userId), {
-        activationNotice: { ...notice, read: true },
-        activationNoticeReadAt: serverTimestamp()
+      const token = await auth.currentUser.getIdToken();
+      const response = await fetch('/api/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ activationNoticeRead: true })
       });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) throw new Error(result.error || 'Unable to acknowledge subscription notice');
     } catch (error) {
       console.warn('[ActivationCelebration] Could not mark notice as read:', error?.message || error);
     }

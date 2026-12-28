@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { collection, addDoc, getDocs, query, orderBy, serverTimestamp, limit } from 'firebase/firestore';
-import { db } from '../firebase';
+
 
 const StudyGroups = ({ onClose, user }) => {
   const [groups, setGroups] = useState([]);
@@ -10,33 +9,50 @@ const StudyGroups = ({ onClose, user }) => {
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const loadGroups = useCallback(async () => {
-    if (!user || user.isAnonymous) return;
-    setLoading(true);
-    try {
-      const snap = await getDocs(query(collection(db, 'studyGroups'), limit(50)));
-      setGroups(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(g => Array.isArray(g.memberIds) && g.memberIds.includes(user.uid)));
-    } catch (e) { console.error('[GROUPS] load failed', e); }
-    setLoading(false);
+  const apiRequest = useCallback(async (path, method = 'GET', body = null) => {
+    if (!user?.getIdToken) throw new Error('Sign in is required');
+    const token = await user.getIdToken();
+    const response = await fetch(path, {
+      method,
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...(body !== null ? { 'Content-Type': 'application/json' } : {})
+      },
+      ...(body !== null ? { body: JSON.stringify(body) } : {})
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) throw new Error(result.error || `Study groups API returned HTTP ${response.status}`);
+    return result;
   }, [user]);
 
-  const loadMessages = async (group) => {
+  const loadGroups = useCallback(async () => {
+    if (!user || user.isAnonymous || !user.getIdToken) return;
+    setLoading(true);
     try {
-      const snap = await getDocs(query(collection(db, 'studyGroups', group.id, 'messages'), orderBy('createdAt', 'desc'), limit(50)));
-      setMessages(snap.docs.map(d => ({ id: d.id, ...d.data() })).reverse());
+      const result = await apiRequest('/api/study-groups');
+      setGroups(result.data || []);
+    } catch (e) { console.error('[GROUPS] load failed', e); }
+    setLoading(false);
+  }, [user, apiRequest]);
+
+  const loadMessages = useCallback(async (group) => {
+    try {
+      const result = await apiRequest(`/api/study-groups/${encodeURIComponent(group.id)}/messages`);
+      setMessages(result.data || []);
     } catch (e) { console.error('[GROUPS] messages failed', e); }
-  };
+  }, [apiRequest]);
 
   useEffect(() => { loadGroups(); }, [loadGroups]);
-  useEffect(() => { if (selected) loadMessages(selected); }, [selected]);
+  useEffect(() => { if (selected) loadMessages(selected); }, [selected, loadMessages]);
 
   const createGroup = async (e) => {
     e.preventDefault();
     if (!name.trim() || !user || user.isAnonymous) return;
     try {
-      const ref = await addDoc(collection(db, 'studyGroups'), { name: name.trim(), ownerId: user.uid, memberIds: [user.uid], createdAt: serverTimestamp() });
+      const result = await apiRequest('/api/study-groups', 'POST', { name: name.trim() });
       setName('');
-      const group = { id: ref.id, name: name.trim(), ownerId: user.uid, memberIds: [user.uid] };
+      const group = result.data;
       setGroups(prev => [group, ...prev]);
       setSelected(group);
     } catch (e) { console.error('[GROUPS] create failed', e); }
@@ -46,9 +62,9 @@ const StudyGroups = ({ onClose, user }) => {
     e.preventDefault();
     if (!message.trim() || !selected || !user || user.isAnonymous) return;
     try {
-      await addDoc(collection(db, 'studyGroups', selected.id, 'messages'), { text: message.trim(), userId: user.uid, userName: user.displayName || user.email || 'Student', createdAt: serverTimestamp() });
+      await apiRequest(`/api/study-groups/${encodeURIComponent(selected.id)}/messages`, 'POST', { text: message.trim() });
       setMessage('');
-      loadMessages(selected);
+      await loadMessages(selected);
     } catch (e) { console.error('[GROUPS] send failed', e); }
   };
 

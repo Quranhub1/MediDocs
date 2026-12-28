@@ -1,6 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { collection, documentId, getDocs, limit, orderBy, query, startAfter } from 'firebase/firestore';
-import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 
 const toDate = (value) => {
@@ -28,7 +26,7 @@ const AdminUserRegistry = () => {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState(null);
-  const [lastVisible, setLastVisible] = useState(null);
+  const [nextOffset, setNextOffset] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const isAdmin = currentUser?.email?.toLowerCase() === 'kaigwaakram123@gmail.com' || currentUser?.phone === '256749846848';
@@ -38,28 +36,20 @@ const AdminUserRegistry = () => {
     if (append) setLoadingMore(true);
     else {
       setLoading(true);
-      setLastVisible(null);
+      setNextOffset(0);
       setHasMore(false);
     }
     try {
-      let usersQuery = query(
-        collection(db, 'users'),
-        orderBy(documentId(), 'asc'),
-        limit(100)
-      );
-      if (append && lastVisible) {
-        usersQuery = query(
-          collection(db, 'users'),
-          orderBy(documentId(), 'asc'),
-          startAfter(lastVisible),
-          limit(100)
-        );
-      }
-      const snapshot = await getDocs(usersQuery);
-      const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-      const nextLastVisible = snapshot.docs[snapshot.docs.length - 1] || null;
-      setLastVisible(nextLastVisible);
-      setHasMore(snapshot.docs.length === 100);
+      const offset = append ? nextOffset : 0;
+      const token = await currentUser.getIdToken();
+      const response = await fetch(`/api/admin/users?limit=100&offset=${offset}`, {
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` }
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) throw new Error(result.error || 'Unable to load users from D1');
+      const rows = result.data || [];
+      setNextOffset(result.nextOffset || offset + rows.length);
+      setHasMore(result.hasMore === true && result.capped !== true);
 
       setUsers((previous) => {
         const combined = (append ? [...previous, ...rows] : rows).sort((a, b) =>
@@ -83,7 +73,7 @@ const AdminUserRegistry = () => {
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [isAdmin, hasMore, loadingMore, lastVisible]);
+  }, [isAdmin, hasMore, loadingMore, nextOffset, currentUser]);
 
   useEffect(() => {
     void loadUsers(false);

@@ -1,6 +1,4 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { db } from '../firebase';
-import { collection, addDoc, serverTimestamp, query, orderBy, limit, getDocs } from 'firebase/firestore';
 import { fetchAllDocuments } from '../services/FirestoreService';
 
 const AI_CACHE_DB_NAME = 'medidocs_ai_cache';
@@ -190,12 +188,28 @@ const AIStudyAssistant = ({ show, onClose, user, userProfile, learningStatsByCou
   const inputRef = useRef(null);
 
 
+  const requestChatApi = useCallback(async (path, method = 'GET', body = null) => {
+    if (!user?.getIdToken) throw new Error('Sign in is required');
+    const token = await user.getIdToken();
+    const response = await fetch(path, {
+      method,
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...(body !== null ? { 'Content-Type': 'application/json' } : {})
+      },
+      ...(body !== null ? { body: JSON.stringify(body) } : {})
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) throw new Error(result.error || `Chat API returned HTTP ${response.status}`);
+    return result;
+  }, [user]);
+
   const loadChatHistory = useCallback(async () => {
     if (!show || !user) return;
     try {
-      const q = query(collection(db, 'chats', user.uid, 'messages'), orderBy('createdAt', 'desc'), limit(20));
-      const snapshot = await getDocs(q);
-      const history = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })).reverse();
+      const result = await requestChatApi('/api/ai-chat/messages');
+      const history = result.data || [];
       if (history.length > 0) {
         setMessages(history);
       } else {
@@ -203,7 +217,7 @@ const AIStudyAssistant = ({ show, onClose, user, userProfile, learningStatsByCou
           id: 1,
           text: "Hello! I'm MediDocs AI, your personal medical study assistant. I can help you with:\n\n- Finding documents and resources\n- Recommending study materials\n- Guiding you to specific pages\n- Summarizing content\n- Answering medical questions\n\nWhat would you like to learn today?",
           isUser: false,
-          createdAt: serverTimestamp()
+          createdAt: new Date().toISOString()
         }]);
       }
     } catch (error) {
@@ -212,10 +226,10 @@ const AIStudyAssistant = ({ show, onClose, user, userProfile, learningStatsByCou
         id: 1,
         text: "Hello! I'm MediDocs AI, your personal medical study assistant. I can help you with:\n\n- Finding documents and resources\n- Recommending study materials\n- Guiding you to specific pages\n- Summarizing content\n- Answering medical questions\n\nWhat would you like to learn today?",
         isUser: false,
-        createdAt: serverTimestamp()
+        createdAt: new Date().toISOString()
       }]);
     }
-  }, [show, user]);
+  }, [show, user, requestChatApi]);
 
   useEffect(() => {
     if (show) {
@@ -296,7 +310,7 @@ The learner's current adaptive-learning context is: ${performanceSummary || 'No 
     const userMessage = {
       text: input,
       isUser: true,
-      createdAt: serverTimestamp()
+      createdAt: new Date().toISOString()
     };
 
     setMessages(prev => [...prev, { ...userMessage, id: Date.now() }]);
@@ -375,7 +389,7 @@ The learner's current adaptive-learning context is: ${performanceSummary || 'No 
       const botMessage = {
         text: botResponse,
         isUser: false,
-        createdAt: serverTimestamp(),
+        createdAt: new Date().toISOString(),
         hasAudio: true
       };
 
@@ -383,8 +397,9 @@ The learner's current adaptive-learning context is: ${performanceSummary || 'No 
 
       if (user) {
         try {
-          await addDoc(collection(db, 'chats', user.uid, 'messages'), userMessage);
-          await addDoc(collection(db, 'chats', user.uid, 'messages'), botMessage);
+          await requestChatApi('/api/ai-chat/messages', 'POST', {
+            messages: [userMessage, botMessage]
+          });
         } catch (e) {
           // Chat save skipped
         }
@@ -396,7 +411,7 @@ The learner's current adaptive-learning context is: ${performanceSummary || 'No 
         id: Date.now() + 1,
         text: 'Sorry, something went wrong while contacting the AI service. Please try again.',
         isUser: false,
-        createdAt: serverTimestamp(),
+        createdAt: new Date().toISOString(),
         hasAudio: true
       }]);
     } finally {

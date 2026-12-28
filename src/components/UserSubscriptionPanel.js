@@ -1,6 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { collection, getDocs, query, where } from 'firebase/firestore';
-import { db } from '../firebase';
 import { SUBSCRIPTION_PLANS } from '../services/FirestoreService';
 
 const toDate = (value) => {
@@ -27,9 +25,14 @@ const UserSubscriptionPanel = ({ user, userProfile, onRenew }) => {
       if (!user?.uid) return;
       setLoadingPayments(true);
       try {
-        const snapshot = await getDocs(query(collection(db, 'payments'), where('userId', '==', user.uid)));
+        const token = await user.getIdToken();
+        const response = await fetch('/api/user/payments', {
+          headers: { Accept: 'application/json', Authorization: `Bearer ${token}` }
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.success) throw new Error(result.error || 'Unable to load payment history');
         if (active) {
-          const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+          const rows = [...(result.data || [])];
           rows.sort((a, b) => {
             const aDate = toDate(a.createdAt)?.getTime() || 0;
             const bDate = toDate(b.createdAt)?.getTime() || 0;
@@ -45,7 +48,7 @@ const UserSubscriptionPanel = ({ user, userProfile, onRenew }) => {
     };
     loadPayments();
     return () => { active = false; };
-  }, [user?.uid, paymentRefreshKey]);
+  }, [user, paymentRefreshKey]);
 
   const expiry = useMemo(() => toDate(userProfile?.subscriptionExpiry), [userProfile?.subscriptionExpiry]);
   const remaining = expiry ? expiry.getTime() - now : 0;

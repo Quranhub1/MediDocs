@@ -1,6 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { collection, doc, onSnapshot } from 'firebase/firestore';
-import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 
 const getDateKey = (date) => {
@@ -50,7 +48,7 @@ const AnalyticsDashboard = ({ onClose }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!isAuthenticated || !currentUser || !db) {
+    if (!isAuthenticated || !currentUser || !currentUser.getIdToken) {
       setLoading(false);
       setStats({
         documentsViewed: 0,
@@ -65,92 +63,73 @@ const AnalyticsDashboard = ({ onClose }) => {
       return undefined;
     }
 
-    setLoading(true);
-    let studyData = {};
-    let quizzes = [];
-    let badgeCount = 0;
-    let readyCount = 0;
+    let disposed = false;
+    const refresh = async () => {
+      try {
+        const token = await currentUser.getIdToken();
+        const headers = { Accept: 'application/json', Authorization: `Bearer ${token}` };
+        const [studyResponse, quizResponse, badgeResponse] = await Promise.all([
+          fetch('/api/study/data', { headers }),
+          fetch('/api/study/collections/quizzes?limit=1000', { headers }),
+          fetch('/api/study/collections/badges?limit=1000', { headers })
+        ]);
+        const [studyResult, quizResult, badgeResult] = await Promise.all([
+          studyResponse.json().catch(() => ({})),
+          quizResponse.json().catch(() => ({})),
+          badgeResponse.json().catch(() => ({}))
+        ]);
+        if (!studyResponse.ok || !studyResult.success) throw new Error(studyResult.error || 'Study statistics unavailable');
+        if (!quizResponse.ok || !quizResult.success) throw new Error(quizResult.error || 'Quiz analytics unavailable');
+        if (!badgeResponse.ok || !badgeResult.success) throw new Error(badgeResult.error || 'Badge analytics unavailable');
+        if (disposed) return;
 
-    const publish = () => {
-      const totalStudySeconds =
-        Number(studyData.totalStudySeconds) ||
-        Math.round((Number(studyData.totalStudyTime) || 0) * 60);
-      const dailyStudySeconds = studyData.dailyStudySeconds && typeof studyData.dailyStudySeconds === 'object'
-        ? studyData.dailyStudySeconds
-        : {};
+        const studyData = studyResult.data || {};
+        const quizzes = quizResult.data || [];
+        const badgeCount = (badgeResult.data || []).length;
+        const totalStudySeconds =
+          Number(studyData.totalStudySeconds) ||
+          Math.round((Number(studyData.totalStudyTime) || 0) * 60);
+        const dailyStudySeconds = studyData.dailyStudySeconds && typeof studyData.dailyStudySeconds === 'object'
+          ? studyData.dailyStudySeconds
+          : {};
+        const completedQuizzes = quizzes.filter((quiz) =>
+          quiz.completed === true &&
+          Number.isFinite(Number(quiz.score)) &&
+          Number.isFinite(Number(quiz.totalQuestions)) &&
+          Number(quiz.totalQuestions) > 0
+        );
+        const averageScore = completedQuizzes.length
+          ? completedQuizzes.reduce((sum, quiz) => sum + (Number(quiz.score) / Number(quiz.totalQuestions)) * 100, 0) / completedQuizzes.length
+          : null;
 
-      const completedQuizzes = quizzes.filter((quiz) =>
-        quiz.completed === true &&
-        Number.isFinite(Number(quiz.score)) &&
-        Number.isFinite(Number(quiz.totalQuestions)) &&
-        Number(quiz.totalQuestions) > 0
-      );
-      const averageScore = completedQuizzes.length
-        ? completedQuizzes.reduce((sum, quiz) => sum + (Number(quiz.score) / Number(quiz.totalQuestions)) * 100, 0) / completedQuizzes.length
-        : null;
-
-      setStats({
-        documentsViewed: Number(studyData.documentsViewed) || 0,
-        documentsDownloaded: Number(studyData.documentsDownloaded) || 0,
-        studyTimeSeconds: totalStudySeconds,
-        quizzesTaken: completedQuizzes.length,
-        averageScore,
-        streak: Number(studyData.currentStreak) || 0,
-        badges: badgeCount
-      });
-      setWeeklyActivity(getLastSevenDays().map(day => ({
-        ...day,
-        seconds: Math.max(0, Number(dailyStudySeconds[day.key]) || 0)
-      })));
-      if (readyCount >= 3) setLoading(false);
+        setStats({
+          documentsViewed: Number(studyData.documentsViewed) || 0,
+          documentsDownloaded: Number(studyData.documentsDownloaded) || 0,
+          studyTimeSeconds: totalStudySeconds,
+          quizzesTaken: completedQuizzes.length,
+          averageScore,
+          streak: Number(studyData.currentStreak) || 0,
+          badges: badgeCount
+        });
+        setWeeklyActivity(getLastSevenDays().map(day => ({
+          ...day,
+          seconds: Math.max(0, Number(dailyStudySeconds[day.key]) || 0)
+        })));
+        setLoading(false);
+      } catch (error) {
+        console.error('[ANALYTICS] D1 analytics refresh failed:', error);
+        if (!disposed) setLoading(false);
+      }
     };
 
-    const unsubStudy = onSnapshot(
-      doc(db, 'userStudyData', currentUser.uid),
-      (snapshot) => {
-        studyData = snapshot.exists() ? snapshot.data() : {};
-        readyCount = Math.min(3, readyCount + 1);
-        publish();
-      },
-      (error) => {
-        console.error('[REALTIME] Analytics study listener failed:', error);
-        readyCount = Math.min(3, readyCount + 1);
-        publish();
-      }
-    );
-
-    const unsubQuizzes = onSnapshot(
-      collection(db, 'users', currentUser.uid, 'quizzes'),
-      (snapshot) => {
-        quizzes = snapshot.docs.map((item) => item.data());
-        readyCount = Math.min(3, readyCount + 1);
-        publish();
-      },
-      (error) => {
-        console.error('[REALTIME] Analytics quiz listener failed:', error);
-        readyCount = Math.min(3, readyCount + 1);
-        publish();
-      }
-    );
-
-    const unsubBadges = onSnapshot(
-      collection(db, 'users', currentUser.uid, 'badges'),
-      (snapshot) => {
-        badgeCount = snapshot.size;
-        readyCount = Math.min(3, readyCount + 1);
-        publish();
-      },
-      (error) => {
-        console.error('[REALTIME] Analytics badge listener failed:', error);
-        readyCount = Math.min(3, readyCount + 1);
-        publish();
-      }
-    );
-
+    setLoading(true);
+    void refresh();
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refresh();
+    }, 30000);
     return () => {
-      unsubStudy();
-      unsubQuizzes();
-      unsubBadges();
+      disposed = true;
+      window.clearInterval(intervalId);
     };
   }, [currentUser, isAuthenticated]);
 
