@@ -87,7 +87,8 @@ test('deletes only within the authenticated owner path', async () => {
 test('recent search records accept only bounded terms', async () => {
   let saved = null;
   const routes = harness({ async verifyIdToken() { return { uid: 'owner' }; } }, {
-    async writeDocument(path, data) { saved = { path, data }; }
+    async writeDocument(path, data) { saved = { path, data }; },
+    async listDocuments() { return { documents: [] }; }
   });
   const res = response();
   await routes.post('POST /api/user-data/:collection')(
