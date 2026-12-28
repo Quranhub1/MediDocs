@@ -49,7 +49,7 @@ const sanitizeResourceDocument = (item) => {
   const data = item?.data && typeof item.data === 'object' ? item.data : {};
   const sourceValues = collectSourceValues(data);
   const firebaseStorageReference = sourceValues.map(parseFirebaseStorageUrl).find(Boolean) || null;
-  const requiresAuthenticatedContent = sourceValues.some((value) => isAbsoluteHttpUrl(value) && !parseFirebaseStorageUrl(value));
+  const requiresAuthenticatedContent = sourceValues.some((value) => isAbsoluteHttpUrl(value));
   const safeData = Object.create(null);
 
   for (const [key, value] of Object.entries(data)) {
@@ -65,11 +65,7 @@ const sanitizeResourceDocument = (item) => {
     ...safeData,
     fullPath: item.path,
     ...(requiresAuthenticatedContent ? { requiresAuthenticatedContent: true } : {}),
-    ...(!requiresAuthenticatedContent && firebaseStorageReference ? {
-      requiresFirebaseStorageAuth: true,
-      legacyStorageBucket: firebaseStorageReference.bucket,
-      legacyStoragePath: firebaseStorageReference.objectPath
-    } : {})
+    
   };
 };
 
