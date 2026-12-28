@@ -2150,12 +2150,8 @@ function scheduleFeaturedDocumentRotation() {
 // Persist generated document thumbnails only for authenticated administrators.
 app.post('/api/resources/thumbnail', async (req, res) => {
   try {
-    if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
-      return res.status(503).json({ success: false, error: 'Thumbnail metadata service is not configured' });
-    }
-    const decodedToken = await authenticateAdminRequest(req, res);
-    if (!decodedToken) return;
-
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
     const documentPath = typeof req.body?.documentPath === 'string' ? req.body.documentPath.trim() : '';
     const thumbnailUrl = typeof req.body?.thumbnailUrl === 'string' ? req.body.thumbnailUrl.trim() : '';
     const pathParts = documentPath.split('/');
@@ -2175,34 +2171,30 @@ app.post('/api/resources/thumbnail', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Thumbnail must be a secure Cloudinary URL' });
     }
 
-    const documentRef = adminDb.doc(documentPath);
-    const result = await adminDb.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(documentRef);
-      if (!snapshot.exists) return { missing: true };
-      const existing = snapshot.data() || {};
-      const existingThumbnail = [
-        existing.thumbnailUrl, existing.thumbnail, existing.thumbnailURL,
-        existing.thumbnail_url, existing.previewUrl, existing.coverImageUrl
-      ].find((value) => typeof value === 'string' && value.trim());
-      if (existingThumbnail) return { skipped: true, thumbnailUrl: existingThumbnail.trim() };
-      transaction.update(documentRef, {
-        thumbnailUrl: parsedUrl.toString(),
-        thumbnailUpdatedAt: global.FirestoreFieldValue.serverTimestamp()
-      });
-      return { thumbnailUrl: parsedUrl.toString() };
-    });
-    if (result.missing) return res.status(404).json({ success: false, error: 'Document not found' });
-    if (!result.skipped) {
-      try {
-        await writeAdminAuditLog(decodedToken, 'document.thumbnail_generated', 'document', documentPath, req);
-      } catch (auditError) {
-        console.error('[ADMIN_AUDIT] Thumbnail saved but audit log failed:', auditError?.message || auditError);
-      }
+    const existingResult = await d1Client.getDocument(documentPath);
+    const existing = existingResult?.document?.data;
+    if (!existing) return res.status(404).json({ success: false, error: 'Document not found' });
+    const existingThumbnail = [
+      existing.thumbnailUrl, existing.thumbnail, existing.thumbnailURL,
+      existing.thumbnail_url, existing.previewUrl, existing.coverImageUrl
+    ].find((value) => typeof value === 'string' && value.trim());
+    if (existingThumbnail) {
+      return res.json({ success: true, thumbnailUrl: existingThumbnail.trim(), skipped: true });
     }
-    return res.json({ success: true, thumbnailUrl: result.thumbnailUrl, skipped: Boolean(result.skipped) });
+
+    await d1Client.writeDocument(documentPath, {
+      thumbnailUrl: parsedUrl.toString(),
+      thumbnailUpdatedAt: new Date().toISOString()
+    }, true);
+    try {
+      await writeAdminAuditLog(actor, 'document.thumbnail_generated', 'document', documentPath, req);
+    } catch (auditError) {
+      console.error('[ADMIN_AUDIT] Thumbnail saved but audit log failed:', auditError?.message || auditError);
+    }
+    return res.json({ success: true, thumbnailUrl: parsedUrl.toString(), skipped: false });
   } catch (error) {
-    console.error('[THUMBNAIL] Metadata persistence failed:', error?.message || error);
-    return res.status(500).json({ success: false, error: 'Unable to save document thumbnail metadata' });
+    console.error('[THUMBNAIL] D1 metadata persistence failed:', error?.message || error);
+    return res.status(503).json({ success: false, error: 'Unable to save document thumbnail metadata' });
   }
 });
 
