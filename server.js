@@ -87,25 +87,21 @@ const PAYSTACK_VERIFY_PATH = '/transaction/verify';
 const aiMemoryCache = new Map();
 const AI_CACHE_MAX_ENTRIES = 500;
 
-// Short-lived admin profile cache prevents repeated Firestore reads/writes
+// Short-lived admin profile cache prevents repeated D1 reads/writes
 // when the frontend checks administrator access during startup/navigation.
 const adminProfileCache = new Map();
 const ADMIN_PROFILE_CACHE_MS = 5 * 60 * 1000;
 
-let adminDb = null;
 let adminAuth = null;
 
 try {
   const { cert, getApps, initializeApp } = require('firebase-admin/app');
   const { getAuth } = require('firebase-admin/auth');
-  const { getFirestore, FieldValue } = require('firebase-admin/firestore');
-  global.FirestoreFieldValue = FieldValue;
   if (process.env.FIREBASE_SERVICE_ACCOUNT) {
     const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
     const firebaseApp = getApps().length
       ? getApps()[0]
       : initializeApp({ credential: cert(serviceAccount) });
-    adminDb = getFirestore(firebaseApp);
     adminAuth = getAuth(firebaseApp);
     console.log('Firebase Admin initialized successfully');
   } else {
