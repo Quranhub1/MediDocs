@@ -319,15 +319,15 @@ async function dynamicObject(request,env,url) {
     for(const bucket of buckets) {
       if(existing) {
         const lock=await env.MEDIDOCS_STORAGE_DB.prepare(
-          "UPDATE medidocs_storage_objects SET state='pending',updated_at=? WHERE object_key=? AND state='ready'"
-        ).bind(new Date().toISOString(),key).run();
+          "UPDATE medidocs_storage_objects SET state='pending',pending_previous_updated_at=updated_at,pending_size_bytes=?,pending_content_type=?,pending_visibility=?,pending_reserved_bytes=?,updated_at=? WHERE object_key=? AND state='ready'"
+        ).bind(bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",url.searchParams.get("visibility")==="public"?"public":"private",reserveBytes,new Date().toISOString(),key).run();
         if(!(lock.meta?.changes>0)) return json({success:false,error:"This object changed during the upload. Retry the request."},409);
         locked=true;
       } else {
         try {
           await env.MEDIDOCS_STORAGE_DB.prepare(
-            "INSERT INTO medidocs_storage_objects(id,provider,account_id,bucket_id,object_key,size_bytes,content_type,visibility,state,created_at,updated_at) VALUES(?,?,?,?,?,0,?,'private','pending',?,?)"
-          ).bind(objectId,bucket.provider,bucket.account_id,bucket.id,key,request.headers.get("content-type")||"application/octet-stream",new Date().toISOString(),new Date().toISOString()).run();
+            "INSERT INTO medidocs_storage_objects(id,provider,account_id,bucket_id,object_key,size_bytes,content_type,visibility,state,created_at,updated_at,pending_size_bytes,pending_content_type,pending_visibility,pending_reserved_bytes,pending_previous_updated_at) VALUES(?,?,?,?,?,0,?,'private','pending',?,?,?,?,?,NULL)"
+          ).bind(objectId,bucket.provider,bucket.account_id,bucket.id,key,request.headers.get("content-type")||"application/octet-stream",new Date().toISOString(),new Date().toISOString(),bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",url.searchParams.get("visibility")==="public"?"public":"private",reserveBytes).run();
           locked=true;
         } catch {
           return json({success:false,error:"An upload for this object has already started. Retry shortly."},409);
@@ -335,7 +335,7 @@ async function dynamicObject(request,env,url) {
       }
 
       if(!await reserveBucket(env,bucket,reserveBytes)) {
-        if(existing) await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=? WHERE object_key=? AND state='pending'").bind(existing.updated_at,key).run();
+        if(existing) await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE object_key=? AND state='pending'").bind(existing.updated_at,key).run();
         else await env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE object_key=? AND state='pending'").bind(key).run();
         locked=false;
         attempts.push(bucket.bucket_name+": capacity was concurrently reserved.");
@@ -368,7 +368,7 @@ async function dynamicObject(request,env,url) {
         const now=new Date().toISOString();
         await env.MEDIDOCS_STORAGE_DB.batch([
           env.MEDIDOCS_STORAGE_DB.prepare(
-            "UPDATE medidocs_storage_objects SET provider=?,account_id=?,bucket_id=?,size_bytes=?,content_type=?,etag=?,visibility=?,state='ready',updated_at=? WHERE object_key=? AND state='pending'"
+            "UPDATE medidocs_storage_objects SET provider=?,account_id=?,bucket_id=?,size_bytes=?,content_type=?,etag=?,visibility=?,state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE object_key=? AND state='pending'"
           ).bind(bucket.provider,bucket.account_id,bucket.id,bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",result.etag,url.searchParams.get("visibility")==="public"?"public":"private",now,key),
           env.MEDIDOCS_STORAGE_DB.prepare(
             "UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=?"
@@ -388,7 +388,7 @@ async function dynamicObject(request,env,url) {
         // about capacity or making the object appear readable prematurely.
         if(uploaded||providerOutcomeAmbiguous||error?.providerOutcomeAmbiguous) return json({success:false,error:"The provider may have accepted this upload; the object remains pending and its reservation is retained for reconciliation. Do not retry with a different key.",objectId,reconciliationRequired:true},503);
         await finishBucket(env,bucket,reserveBytes,0);
-        if(existing) await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=? WHERE object_key=? AND state='pending'").bind(existing.updated_at,key).run();
+        if(existing) await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE object_key=? AND state='pending'").bind(existing.updated_at,key).run();
         else await env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE object_key=? AND state='pending'").bind(key).run();
         locked=false;
         attempts.push(bucket.bucket_name+": "+(error?.message||"upload failed"));
