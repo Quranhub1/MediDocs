@@ -1659,16 +1659,13 @@ const toDate = (value) => {
 };
 
 const resourceIndexCache = { data: null, cachedAt: 0 };
-const RESOURCE_INDEX_CACHE_MS = 6 * 60 * 60 * 1000; // Reuse the catalogue index for six hours to reduce repeated full collection-group scans.
+const RESOURCE_INDEX_CACHE_MS = 6 * 60 * 60 * 1000; // Reuse the catalogue index for six hours to reduce repeated D1 collection-group scans.
 const RESOURCE_INDEX_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
 let resourceIndexFailureAt = 0;
 let resourceIndexFailureError = null;
 // Prevent several users hitting the first-load cache miss from launching
-// identical Firestore hierarchy scans at the same time.
+// identical D1 hierarchy scans at the same time.
 let resourceIndexRefreshPromise = null;
-let resourceCountCache = { value: null, cachedAt: 0 };
-const RESOURCE_COUNT_CACHE_MS = 6 * 60 * 60 * 1000;
-
 
 // Reuse the existing six-hour resource index for public SEO metadata. This
 // deliberately does not perform a second Firestore traversal or read document
