@@ -21,10 +21,9 @@ import {
   getDocumentFullPath,
   getDocumentHostName,
   getDocumentUrl,
-  isCloudDocumentUrl,
   isValidDocumentUrl
 } from '../utils/documentActions';
-import { getBlob, getDownloadURL, ref } from 'firebase/storage';
+import { getBlob, getDownloadURL, getStorage, ref } from 'firebase/storage';
 import { auth, storage } from '../firebase';
 import AdUnit from './AdUnit';
 import PdfViewer from './PdfViewer';
@@ -158,10 +157,8 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
   const validUrl = isValidDocumentUrl(normalizedDoc);
   const provider = getDocumentHostName(filePath);
   const fileName = getDocumentFileName(normalizedDoc);
-  const cloudSource = validUrl && isCloudDocumentUrl(filePath);
-  const contentUrl = cloudSource
-    ? getDocumentContentUrl(normalizedDoc)
-    : (validUrl ? filePath : '');
+  const contentUrl = getDocumentContentUrl(normalizedDoc);
+  const cloudSource = Boolean(contentUrl);
   const badge = getFileTypeBadge(fileName);
   const bookmarked = Boolean(doc?.id && isBookmarked?.(doc.id));
   const medianetAdUnitId = (process.env.REACT_APP_MEDIANET_AD_UNIT_ID || '').trim();
@@ -295,11 +292,25 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
         getExtension(fileName) ||
         getMimeExtension(currentDoc.mimeType || currentDoc.contentType);
 
+      const kind = getViewerKind(hint || 'pdf') || 'pdf';
+
+      if (currentDoc.requiresFirebaseStorageAuth && currentDoc.legacyStoragePath) {
+        if (!storage || !auth?.currentUser || auth.currentUser.isAnonymous) {
+          throw new Error('Sign in with a registered MediDocs account to open this document.');
+        }
+        const firebaseStorage = currentDoc.legacyStorageBucket
+          ? getStorage(storage.app, `gs://${currentDoc.legacyStorageBucket}`)
+          : storage;
+        const fileRef = ref(firebaseStorage, currentDoc.legacyStoragePath);
+        if (kind === 'office') return { kind, src: officeViewerUrl(await getDownloadURL(fileRef)) };
+        const blob = await getBlob(fileRef);
+        if (kind === 'image') return { kind, src: URL.createObjectURL(blob) };
+        return { kind, source: { data: await new Response(blob).arrayBuffer() } };
+      }
+
       if (cloudSource && contentUrl) {
         return openCloudDocument(contentUrl, hint, abortController.signal);
       }
-
-      const kind = getViewerKind(hint || 'pdf') || 'pdf';
       if (validUrl && !cloudSource) {
         if (kind === 'office') return { kind, src: officeViewerUrl(new URL(filePath, window.location.origin).href) };
         return kind === 'image' ? { kind, src: filePath } : { kind, source: { url: filePath } };
