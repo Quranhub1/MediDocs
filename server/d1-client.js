@@ -31,12 +31,12 @@ async function request(route, payload = {}) {
 module.exports = {
   health: () => request('/v1/health'),
   getDocument: (path) => request('/v1/documents/get', { path }),
-  listDocuments: (collectionName, parentPath = '', limit = 100) =>
-    request('/v1/documents/list', { collectionName, parentPath, limit }),
-  queryDocuments: (collectionName, parentPath = '', filters = [], limit = 100) =>
-    request('/v1/documents/query', { collectionName, parentPath, filters, limit }),
-  queryCollectionGroup: (collectionName, filters = [], limit = 100) =>
-    request('/v1/documents/group', { collectionName, filters, limit }),
+  listDocuments: (collectionName, parentPath = '', limit = 100, offset = 0) =>
+    request('/v1/documents/list', { collectionName, parentPath, limit, offset }),
+  queryDocuments: (collectionName, parentPath = '', filters = [], limit = 100, offset = 0) =>
+    request('/v1/documents/query', { collectionName, parentPath, filters, limit, offset }),
+  queryCollectionGroup: (collectionName, filters = [], limit = 100, offset = 0) =>
+    request('/v1/documents/group', { collectionName, filters, limit, offset }),
   writeDocument: (path, data, merge = false) =>
     request('/v1/documents/write', { path, data, merge }),
   deleteDocument: (path) => request('/v1/documents/delete', { path }),
