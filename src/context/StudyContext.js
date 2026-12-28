@@ -1,19 +1,4 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import {
-  collection,
-  doc,
-  setDoc,
-  getDoc,
-  updateDoc,
-  increment,
-  serverTimestamp,
-  query,
-  orderBy,
-  getDocs,
-  runTransaction,
-  limit
-} from 'firebase/firestore';
-import { db } from '../firebase';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 
