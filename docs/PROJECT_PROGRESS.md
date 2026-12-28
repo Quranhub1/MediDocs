@@ -876,3 +876,14 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 ### Production impact
 - This session performed read-only production inspection only. No production app deploy, D1 write, Firestore write, R2 upload/delete, Worker deployment, secret change, or DNS change was made.
 - Progress record committed on `migration/cloudflare-d1`; production remains on `main` and unchanged.
+
+## 2026-12-28 — Production D1 progressive resource reads
+
+- User confirmed production is the target and approved wiring the existing imported D1 records into the live application while the Firestore export resumes after quota reset.
+- Production D1 read-only audit: 8,153 rows total; 6,395 `documents`, 1,243 `courseunits`, 222 `semesters`, 47 `RESOURCES_STUDYPEDIA` course records, and 40 `users`. Export checkpoint remains incomplete.
+- Created production-target branch `production/d1-progressive-resource-reads` from `main`.
+- Added a D1-first resource read bridge with Firestore fallback for missing/unavailable D1 records. D1 catalogue responses are explicitly marked `partial: true` while the export is incomplete.
+- Added safe public resource projection: provider/download URLs are stripped; document open/download uses the existing authenticated MediDocs content endpoint. Existing Firestore transaction continues to enforce subscription and free-view rules.
+- Added offset pagination to the production D1 Worker source. The deployed Worker has not yet been updated; pagination SQL was validated read-only against production D1 with EXPLAIN.
+- Added regression tests for D1 resource projection and Firestore fallback; CI result pending.
+- No production app deploy, Worker deploy, D1 mutation, file migration, R2 upload, secret change, or DNS change has been performed.
