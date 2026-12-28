@@ -370,7 +370,10 @@ async function dynamicObject(request,env,url) {
             "INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) VALUES(?,?,?,?,?,?,?,?)"
           ).bind(makeId(),existing?"object.overwritten":"object.uploaded",bucket.account_id,bucket.id,objectId,usageDelta,JSON.stringify({key,previousSizeBytes:oldSize,newSizeBytes:bytes.byteLength}),now)
         ]);
-        const isPublic=url.searchParams.get("visibility")==="public";\n        const assetUrl=new URL("/v2/public-assets",url.origin);\n        assetUrl.searchParams.set("key",key);\n        assetUrl.searchParams.set("v",now);\n        return json({success:true,provider:bucket.provider,accountId:bucket.account_id,bucketId:bucket.id,key,size:bytes.byteLength,etag:result.etag,objectId,overwritten:Boolean(existing),version:now,...(isPublic?{publicUrl:assetUrl.toString()}: {})},existing?200:201);
+        const isPublic=url.searchParams.get("visibility")==="public";
+        const assetUrl=new URL("/v2/public-assets",url.origin);
+        assetUrl.searchParams.set("key",key);
+        assetUrl.searchParams.set("v",now);\n        return json({success:true,provider:bucket.provider,accountId:bucket.account_id,bucketId:bucket.id,key,size:bytes.byteLength,etag:result.etag,objectId,overwritten:Boolean(existing),version:now,...(isPublic?{publicUrl:assetUrl.toString()}: {})},existing?200:201);
       } catch(error) {
         // If the provider accepted the object but D1 failed, leave the pending
         // record and reservation intact for reconciliation rather than lying
@@ -432,7 +435,10 @@ export default {
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
       try { return await registerAccount(request,env); } catch(e) { return json({success:false,error:e?.message||"Account registration failed."},400); }
     }
-    if(url.pathname==="/v2/public-assets") {\n      try { return await publicAsset(request,env,url); } catch(e) { return json({success:false,error:e?.message||"Public asset delivery failed."},502); }\n    }\n    if(url.pathname==="/v2/object") {
+    if(url.pathname==="/v2/public-assets") {
+      try { return await publicAsset(request,env,url); } catch(e) { return json({success:false,error:e?.message||"Public asset delivery failed."},502); }
+    }
+    if(url.pathname==="/v2/object") {
       const auth=request.headers.get("authorization")||"";
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
       try { return await dynamicObject(request,env,url); } catch(e) { return json({success:false,error:e?.message||"Storage operation failed."},502); }
