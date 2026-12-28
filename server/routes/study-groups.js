@@ -1,5 +1,3 @@
-'use strict';
-
 const crypto = require('crypto');
 
 const toItem = (item) => ({ id: item.id, ...(item.data || {}), fullPath: item.path });
