@@ -157,11 +157,11 @@ async function registerAccount(request,env) {
     env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_accounts(id,provider,label,account_email,credential_ciphertext,credential_iv,credential_fingerprint,status,priority,created_at,updated_at,last_verified_at) VALUES(?,?,?,?,?,?,?, 'paused',?,?,?,NULL)")
       .bind(id,provider,label,provider==="backblaze-b2"?accountEmail:null,encrypted.ciphertext,encrypted.iv,fingerprint,Number(body.priority)||100,now,now),
     env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_buckets(id,account_id,bucket_name,endpoint,region,capacity_bytes,used_bytes,reserved_bytes,enabled,priority,created_at,updated_at) VALUES(?,?,?,?,?,?,0,0,1,?,?,?)")
-      .bind(bucketId,id,bucketName,endpoint||null,region||null,capacity,Number(body.priority)||100,now,now)
+      .bind(bucketId,id,bucketName,endpoint||null,region||null,capacity,Number(body.priority)||100,now,now),
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,details_json,created_at) VALUES(?,?,?,?,?,?)")
+      .bind(makeId(),"account.bucket.registered",id,bucketId,JSON.stringify({provider,label,bucketName}),now)
   ]);
-  await env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,details_json,created_at) VALUES(?,?,?,?,?,?)")
-    .bind(makeId(),"account.bucket.registered",id,bucketId,JSON.stringify({provider,label,bucketName}),now).run();
-  return json({success:true,account:{id,provider,label,status:"active"},bucket:{id:bucketId,bucketName,capacityBytes:capacity}},201);
+  return json({success:true,account:{id,provider,label,status:"paused"},bucket:{id:bucketId,bucketName,capacityBytes:capacity}},201);
 }
 async function selectBuckets(env, bytes, requestedBucketId) {
   const query=requestedBucketId
