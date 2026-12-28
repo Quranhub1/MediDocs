@@ -1,5 +1,3 @@
-'use strict';
-
 const crypto = require('crypto');
 
 const validateResourcePath = (value, expectDocument) => {
@@ -10,7 +8,7 @@ const validateResourcePath = (value, expectDocument) => {
   const collectionNames = ['RESOURCES_STUDYPEDIA', 'semesters', 'courseunits', 'documents'];
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index];
-    if (!part || part.length > 180 || part === '.' || part === '..' || /[\u0000-\u001f]/.test(part)) return null;
+    if (!/^[A-Za-z0-9._~-]{1,180}$/.test(part) || part === '.' || part === '..') return null;
     if (index % 2 === 0) {
       if (part !== collectionNames[index / 2]) return null;
     }
