@@ -251,7 +251,7 @@ app.post('/api/admin/audit-log', async (req, res) => {
 
 app.get('/api/admin/status', async (req, res) => {
   try {
-    if (!adminAuth || !adminDb) {
+    if (!adminAuth) {
       return res.status(503).json({ success: false, isAdmin: false, error: 'Admin authentication is not configured' });
     }
     const authHeader = req.headers.authorization || '';
@@ -267,21 +267,15 @@ app.get('/api/admin/status', async (req, res) => {
       return res.json({ success: true, isAdmin: true, profile: cached.profile });
     }
 
-    const userRef = adminDb.collection('users').doc(decodedToken.uid);
     let existing = {};
     try {
-      const userSnap = await userRef.get();
-      existing = userSnap.exists ? userSnap.data() : {};
+      const userResult = await d1Client.getDocument('users/' + decodedToken.uid);
+      existing = userResult.document?.data || {};
     } catch (error) {
-      console.error('[AdminStatus] Firestore profile read failed:', {
-        code: error?.code,
-        message: error?.message
-      });
-      // The configured admin email has already been verified by Firebase Auth.
-      // Do not turn a temporary Firestore quota failure into an admin lockout.
-      const profile = getAdminProfile(decodedToken.uid, email, {});
-      adminProfileCache.set(decodedToken.uid, { profile, cachedAt: Date.now() });
-      return res.json({ success: true, isAdmin: true, profile });
+      console.error('[AdminStatus] Cloudflare D1 profile read failed:', error?.message || error);
+      // The configured administrator email has already been verified by
+      // Firebase Authentication. Keep admin identity available without a
+      // Firestore profile read; optional profile fields can load after D1 recovers.
     }
 
     const profile = getAdminProfile(decodedToken.uid, email, existing);
