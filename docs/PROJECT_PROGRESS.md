@@ -394,3 +394,33 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The latest validated PR #87 code head is `cf0f740da429caaa167a826b788734b899823d08`. The later commits `9769307e5be4bcfd10b3f99ce76bd34a9f081dcb` and `9ccccefbc4920f100d5d396b7404eec813af0497` update only this progress log; they do not change source code.
 - PR #85, #86 and #87 are all open, draft, unmerged and currently reported mergeable. Correct merge order remains #85 → #86 → #87.
 - No production resources or data were changed. Keep the stack unmerged and do not deploy/apply migrations until explicit approval.
+
+
+## 2026-12-28 — Atomic rollback and reconciliation concurrency hardening
+
+### Defects identified and corrected
+- Final review found that definite provider/pre-provider upload failures released bucket reservations separately from restoring/deleting the pending object row. Concurrent operator reconciliation could therefore release the same reservation twice and undercount another upload's reservation.
+- Added `rollbackPendingUpload()`: pending-row restoration/deletion, capacity-reservation release and audit event now execute in one D1 batch. The capacity release is guarded by `changes()=1` from the state transition. The old unguarded `finishBucket()` helper was removed.
+- Reconciliation finalize and rollback transitions now require the bucket row to exist, guard the reservation update and audit insert with the prior statement's change count, and return HTTP 409 if another operation already changed the pending row.
+- Normal upload finalization now uses the same bucket-existence guard and checks D1 change counts before reporting success. If provider bytes were accepted but the pending row was concurrently changed, the API reports reconciliation required rather than claiming success.
+- Added/updated tests for atomic failed-upload rollback and concurrent reconciliation conflict handling.
+- Updated `docs/STORAGE_RECONCILIATION.md` to instruct operators to refresh the pending list after HTTP 409 and avoid acting on stale rows.
+
+### Commits on PR #87
+- `70f98b26108e6ef91448ccacb9cf918803ba02d9` — atomic upload rollback/reservation release.
+- `53f2101d5e3d0acd9ddf85ceeb48e68830ac58d6` — reconciliation state and reservation guards.
+- `dec4855132d296ac5d3964ac7eb28252f740f1c1` — upload-finalization concurrency guard.
+- `660fdd8d037038ed77db717134d633e789a90fe2` — atomic rollback regression coverage.
+- `747db4198327987b2cf0291f3c46f1bcf1d61250` — concurrent reconciliation regression test.
+- `64313681306fca110453b75d1f358ce7aabcffff` — corrected SQL guard assertions in tests.
+- `26802c5c73b2c61468aa2dbfff5ade6daa5d1956` — removed obsolete non-atomic cleanup helper.
+- `0994641c283772737d386a505a430456917bdf48` — documented concurrent reconciliation handling.
+
+### Validation checkpoint
+- Earlier run `52349219339` failed only because two test assertions escaped the SQL `changes()` expression incorrectly; the assertions were corrected in `64313681306fca110453b75d1f358ce7aabcffff`.
+- Latest PR #87 storage feature run `52349341220` on code commit `26802c5c73b2c61468aa2dbfff5ade6daa5d1956` — **PASS**: server syntax, Worker syntax, all 17 Worker tests, and production build.
+- Latest PR #87 general CI run `52349341219` on the same code commit — lint passed; production build and output verification were still running at this checkpoint. Do not mark general CI green until completion is confirmed.
+- The latest PR #87 head is `0994641c283772737d386a505a430456917bdf48`; the final commit only updates the reconciliation runbook.
+- PR #85, #86 and #87 remain open, draft and unmerged. PR #87 is currently reported mergeable. Merge order remains #85 → #86 → #87.
+- No production Worker deployment, D1 migration or data mutation, provider object operation, bucket change, secret change, Render deployment or DNS change was performed. Migration 0004 remains unapplied.
+- Next: confirm general CI completion, then continue review of deletion/inventory accounting and operational migration readiness. Keep the stack unmerged pending explicit approval.
