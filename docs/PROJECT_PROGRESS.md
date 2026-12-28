@@ -565,3 +565,14 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - B2 overwrites and name-only deletes remain HTTP 409. This is intentional until paginated version inventory is staged and compared by exact version IDs, B2 PUT responses persist their provider version IDs, and version-specific delete/reconciliation is implemented and tested.
 - PR #87 remains on `feature/storage-hardening`; no merge, production migration, Worker deployment, D1 mutation, provider inventory scan, provider object mutation, Render deployment, DNS change, or secret change was performed.
 - Next: implement version-aware B2 inventory staging and exact-set reconciliation; add B2 version-specific upload finalization and delete state machine; test multiple versions, delete markers, pagination, ambiguous deletes, and capacity accounting; then run storage CI and update this log again.
+
+
+## 2026-12-28 — B2 inventory parser and staging foundation
+
+- Confirmed storage workflow run 258 (52355136944) passed all steps: server syntax, Worker syntax, Worker test suite, and production build. PR #87 refreshed to mergeable=true and remains draft/open/unmerged.
+- Added migration 0008_storage_version_inventory.sql, a scan-scoped staging table keyed by scan ID, bucket, object key, and provider version ID. It is preparatory; current Worker code does not yet write staged pages into it.
+- Updated the B2 ListObjectVersions XML parser to enumerate both Version and DeleteMarker entries, require each key/version ID, validate sizes, and capture ETag/latest/last-modified metadata. Delete markers count as version records but contribute zero stored bytes.
+- Updated the B2 pagination regression fixture to include a delete marker and assert that provider inventory does not incorrectly verify against the legacy one-row-per-key ledger.
+- Commits: 0a00e286cd16e94bb8fe1ef6141d3b6341bbb65b (staging schema); abe1be62d6cc73267e5d124467671cb89b66847e (parser); 5bc6caf6be5c1122e61a2a5fa6171fd8f347b577 (regression test).
+- Exact-set inventory reconciliation is not complete: provider pages are not yet staged and final inventory still uses legacy aggregate count/bytes. B2 remains fail-closed for overwrite/delete; do not apply migrations 0007/0008 or deploy production until the complete workflow is implemented and explicitly approved.
+- Next: persist every B2 page into staging under scan ID; compare exact provider version IDs and metadata against durable version ledger; add provider-version ID capture to B2 PUT finalization; implement version-specific delete and reconciliation; test pagination, delete markers, ambiguous outcomes, and capacity accounting.
