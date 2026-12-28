@@ -173,3 +173,37 @@ test('profile writes reject invalid profile fields', async () => {
   await routes.post('POST /api/user-data/profile')(request({}, { name: { admin: true } }), res);
   assert.equal(res.statusCode, 400);
 });
+
+test('study summary is read from D1 using the verified Firebase UID', async () => {
+  let pathSeen = '';
+  const routes = harness({ async verifyIdToken() { return { uid: 'study-owner' }; } }, {
+    async getDocument(path) { pathSeen = path; return { document: { data: { currentStreak: 4 } } }; }
+  });
+  const res = response();
+  await routes.get('GET /api/user-data/study-summary')(request({ uid: 'attacker' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.source, 'cloudflare-d1');
+  assert.equal(res.body.data.currentStreak, 4);
+  assert.equal(pathSeen, 'userStudyData/study-owner');
+  assert.equal(res.headers['Cache-Control'], 'private, no-store');
+});
+
+test('study collection reads are allowlisted and scoped to the verified UID', async () => {
+  let querySeen = null;
+  const routes = harness({ async verifyIdToken() { return { uid: 'study-owner' }; } }, {
+    async listDocuments(collection, parentPath, limit, offset) {
+      querySeen = { collection, parentPath, limit, offset };
+      return { documents: [{ id: 'card-1', data: { front: 'Q', back: 'A' } }] };
+    }
+  });
+  const allowed = response();
+  await routes.get('GET /api/user-data/:collection')(request({ collection: 'flashcards' }), allowed);
+  assert.equal(allowed.statusCode, 200);
+  assert.equal(allowed.body.source, 'cloudflare-d1');
+  assert.equal(allowed.body.data[0].id, 'card-1');
+  assert.deepEqual(querySeen, { collection: 'flashcards', parentPath: 'users/study-owner', limit: 100, offset: 0 });
+
+  const denied = response();
+  await routes.get('GET /api/user-data/:collection')(request({ collection: 'payments' }), denied);
+  assert.equal(denied.statusCode, 404);
+});
