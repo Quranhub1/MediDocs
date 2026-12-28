@@ -171,12 +171,6 @@ async function selectBuckets(env, bytes, requestedBucketId) {
   const result=requestedBucketId ? await stmt.bind(requestedBucketId,bytes).all() : await stmt.bind(bytes).all();
   return result.results || [];
 }
-async function finishBucket(env,bucket,reservedBytes,usageDelta) {
-  const now=new Date().toISOString();
-  await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=?")
-    .bind(reservedBytes,usageDelta,now,bucket.id).run();
-}
-
 async function rollbackPendingUpload(env,existing,bucket,key,objectId,reservedBytes,previousUpdatedAt) {
   const now=new Date().toISOString();
   const transition=existing
