@@ -149,10 +149,13 @@ async function gatewayRequest(baseUrl, secret, method, key, body, contentType, b
   });
 }
 
-async function verifyProviderObject(baseUrl, secret, key, expectedHash, expectedSize) {
+async function verifyProviderObject(baseUrl, secret, key, expectedHash, expectedSize, expectedProvider) {
   const response = await gatewayRequest(baseUrl, secret, 'GET', key);
   if (response.status === 404) return false;
   if (!response.ok) throw new Error('Storage read-back failed for ' + key + ': HTTP ' + response.status);
+  const observedProvider = response.headers.get('x-storage-provider');
+  const expectedHeader = expectedProvider === 'cloudflare-r2' ? 'r2' : 'backblaze-b2';
+  if (observedProvider !== expectedHeader) throw new Error('Storage read-back provider mismatch for ' + key + ': expected ' + expectedHeader + ', received ' + (observedProvider || 'missing header'));
   const bytes = Buffer.from(await response.arrayBuffer());
   const actualHash = crypto.createHash('sha256').update(bytes).digest('hex');
   if (bytes.byteLength !== expectedSize || actualHash !== expectedHash) {
@@ -162,7 +165,7 @@ async function verifyProviderObject(baseUrl, secret, key, expectedHash, expected
 }
 
 async function ensureProviderCopy(baseUrl, secret, key, bucketId, bytes, contentType, expectedHash, expectedProvider) {
-  const alreadyVerified = await verifyProviderObject(baseUrl, secret, key, expectedHash, bytes.byteLength);
+  const alreadyVerified = await verifyProviderObject(baseUrl, secret, key, expectedHash, bytes.byteLength, expectedProvider);
   if (alreadyVerified) return { reused: true };
   const upload = await gatewayRequest(baseUrl, secret, 'PUT', key, bytes, contentType, bucketId);
   const uploadResult = await upload.json().catch(() => ({}));
