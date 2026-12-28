@@ -739,10 +739,10 @@ const ICEDRIVE_PREVIEW_CACHE_MS = 5 * 60 * 1000;
 const isAllowedIcedriveShareUrl = (value) => {
   try {
     const parsed = new URL(String(value || '').trim());
-    const hostname = parsed.hostname.replace(/^www\\./, '').toLowerCase();
+    const hostname = parsed.hostname.replace(/^www\./, '').toLowerCase();
     return parsed.protocol === 'https:' &&
       hostname === 'icedrive.net' &&
-      /^\\/s\\/[A-Za-z0-9_-]+$/.test(parsed.pathname);
+      /^\/s\/[A-Za-z0-9_-]+$/.test(parsed.pathname);
   } catch {
     return false;
   }
@@ -750,7 +750,7 @@ const isAllowedIcedriveShareUrl = (value) => {
 
 const normalizeRemoteUrl = (value) => {
   if (typeof value !== 'string' || !value.trim()) return '';
-  return value.trim().replace(/\\\\\\//g, '/').replace(/&amp;/g, '&');
+  return value.trim().replace(/\\\//g, '/').replace(/&amp;/g, '&');
 };
 
 const findPreviewResource = (node, found = { direct: '', thumbnail: '' }) => {
