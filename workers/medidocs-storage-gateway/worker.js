@@ -551,7 +551,7 @@ async function providerInventoryPage(env,bucket,credentials,cursor) {
   if(!response.ok) throw new Error("Backblaze version inventory returned HTTP "+response.status+".");
   const xml=await response.text();
   const entries=[];
-  for(const match of xml.matchAll(/<(Version|DeleteMarker)(?:\\s[^>]*)?>([\\s\\S]*?)<\\/\\1>/gi)) {
+  for(const match of xml.matchAll(/<(Version|DeleteMarker)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi)) {
     const body=match[2];
     const isDeleteMarker=match[1].toLowerCase()==="deletemarker";
     const key=xmlValue(body,"Key");
