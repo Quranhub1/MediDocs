@@ -187,32 +187,6 @@ const listAdminD1Collection = async (req, res, collectionName) => {
 app.get('/api/admin/users', (req, res) => listAdminD1Collection(req, res, 'users'));
 app.get('/api/admin/payments', (req, res) => listAdminD1Collection(req, res, 'payments'));
 
-app.get('/api/admin/subscriptions/expiring', async (req, res) => {
-  const actor = await authenticateAdminRequest(req, res);
-  if (!actor) return;
-  const now = new Date();
-  const until = new Date(now.getTime() + 5 * 24 * 60 * 60 * 1000);
-  try {
-    const result = await d1Client.listDocuments('users', '', 100, 0);
-    const data = (result.documents || []).map((item) => ({ id: item.id, ...(item.data || {}) }))
-      .filter((user) => {
-        const expiry = user.subscriptionExpiry?.toDate
-          ? user.subscriptionExpiry.toDate()
-          : new Date(user.subscriptionExpiry);
-        return user.subscriptionApproved === true &&
-          Number.isFinite(expiry.getTime()) &&
-          expiry > now && expiry <= until &&
-          !(user.role === 'admin' && user.accessLevel === 'permanent');
-      })
-      .sort((a, b) => new Date(a.subscriptionExpiry) - new Date(b.subscriptionExpiry));
-    res.setHeader('Cache-Control', 'private, no-store');
-    return res.json({ success: true, source: 'cloudflare-d1', data });
-  } catch (error) {
-    console.error('[ADMIN_D1] Expiring subscription read failed:', error?.message || error);
-    return res.status(502).json({ success: false, source: 'cloudflare-d1', error: 'Subscription data is temporarily unavailable' });
-  }
-});
-
 const writeAdminAuditLog = async (actor, action, targetType, targetId, req, metadata = {}) => {
   if (!adminDb || !global.FirestoreFieldValue) throw new Error('Admin audit logging is not configured');
   const safeMetadata = Object.fromEntries(
