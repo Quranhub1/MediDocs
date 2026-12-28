@@ -44,8 +44,11 @@ module.exports = function registerD1UserDataRoutes(app, { adminAuth, d1Client })
     const collection = req.params.collection;
     if (!COLLECTIONS.has(collection)) return res.status(404).json({ success: false, error: 'User data collection not found' });
     try {
-      const result = await d1Client.listDocuments(collection, 'users/' + actor.uid, collection === 'bookmarks' ? 100 : 10, 0);
-      return res.json({ success: true, source: 'cloudflare-d1', data: (result.documents || []).map((item) => ({ id: item.id, ...(item.data || {}) })) });
+      const result = await d1Client.listDocuments(collection, 'users/' + actor.uid, collection === 'bookmarks' ? 100 : 100, 0);
+      const data = (result.documents || []).map((item) => ({ id: item.id, ...(item.data || {}) }))
+        .sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0))
+        .slice(0, collection === 'bookmarks' ? 100 : 10);
+      return res.json({ success: true, source: 'cloudflare-d1', data });
     } catch (error) {
       console.error('[D1_USER_DATA] Read failed:', error?.message || error);
       return res.status(502).json({ success: false, error: 'User data is temporarily unavailable' });
@@ -74,6 +77,13 @@ module.exports = function registerD1UserDataRoutes(app, { adminAuth, d1Client })
     data.createdAt = now;
     try {
       await d1Client.writeDocument('users/' + actor.uid + '/' + collection + '/' + id, data);
+      if (collection === 'recentSearches') {
+        const history = await d1Client.listDocuments('recentSearches', 'users/' + actor.uid, 100, 0);
+        const ordered = (history.documents || []).sort((a, b) => Number(b.data?.createdAt || 0) - Number(a.data?.createdAt || 0));
+        await Promise.all(ordered.slice(10).filter((item) => safeId(item.id)).map((item) =>
+          d1Client.deleteDocument('users/' + actor.uid + '/recentSearches/' + item.id)
+        ));
+      }
       return res.status(201).json({ success: true, source: 'cloudflare-d1', data: { id, ...data } });
     } catch (error) {
       console.error('[D1_USER_DATA] Write failed:', error?.message || error);
