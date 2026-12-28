@@ -176,6 +176,23 @@ async function finishBucket(env,bucket,reservedBytes,usageDelta) {
   await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=?")
     .bind(reservedBytes,usageDelta,now,bucket.id).run();
 }
+
+async function rollbackPendingUpload(env,existing,bucket,key,objectId,reservedBytes,previousUpdatedAt) {
+  const now=new Date().toISOString();
+  const transition=existing
+    ? env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE id=? AND object_key=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+        .bind(previousUpdatedAt,objectId,key,bucket.id)
+    : env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE id=? AND object_key=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+        .bind(objectId,key,bucket.id);
+  const results=await env.MEDIDOCS_STORAGE_DB.batch([
+    transition,
+    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),updated_at=? WHERE id=? AND changes()=1")
+      .bind(reservedBytes,now,bucket.id),
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
+      .bind(makeId(),"object.upload.rejected",bucket.account_id,bucket.id,objectId,0,JSON.stringify({key,reason:"provider_rejected_before_acceptance"}),now)
+  ]);
+  return Number(results?.[0]?.meta?.changes||0)===1 && Number(results?.[1]?.meta?.changes||0)===1;
+}
 async function dynamicB2Fetch(method,bucket,key,credentials,body,range,queryString="") {
   const request=new Request("https://gateway.invalid/"+key,{method,headers:{"content-type":"application/octet-stream",...(range?{range}: {})}});
   const endpoint=new URL(bucket.endpoint);
@@ -409,9 +426,12 @@ async function dynamicObject(request,env,url) {
         // record and reservation intact for reconciliation rather than lying
         // about capacity or making the object appear readable prematurely.
         if(uploaded||providerOutcomeAmbiguous||error?.providerOutcomeAmbiguous) return json({success:false,error:"The provider may have accepted this upload; the object remains pending and its reservation is retained for reconciliation. Do not retry with a different key.",objectId,reconciliationRequired:true},503);
-        await finishBucket(env,bucket,reserveBytes,0);
-        if(existing) await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE object_key=? AND state='pending'").bind(existing.updated_at,key).run();
-        else await env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE object_key=? AND state='pending'").bind(key).run();
+        try {
+          const rolledBack=await rollbackPendingUpload(env,existing,bucket,key,objectId,reserveBytes,existing?.updated_at);
+          if(!rolledBack) return json({success:false,error:"The provider rejected the upload, but another operation changed its pending state. Check reconciliation before retrying.",objectId},409);
+        } catch {
+          return json({success:false,error:"The provider rejected the upload, but D1 cleanup could not be confirmed. Inspect this object in reconciliation before retrying.",objectId,reconciliationRequired:true},503);
+        }
         locked=false;
         attempts.push(bucket.bucket_name+": "+(error?.message||"upload failed"));
         if(existing) break;
