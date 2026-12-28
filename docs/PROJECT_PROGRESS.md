@@ -163,7 +163,7 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 ### Tests and CI
 - Added `workers/medidocs-storage-gateway/worker.test.mjs` using Node's built-in test runner. It covers anonymous public delivery, cache MISS/HIT behavior, D1 visibility gating before cache lookup, stale-version rejection, unsupported methods, and range-request cache bypass.
 - Updated `.github/workflows/storage-feature-checks.yml` to run `node --test workers/medidocs-storage-gateway/worker.test.mjs`.
-- GitHub Actions run records and combined commit statuses were not yet visible for the latest head at the time of this log update. Treat tests as **added but not yet CI-confirmed**; do not describe the workflow as passing until a completed run is inspected.
+- The storage feature workflow was queued for the source-fix commit `371e7d82745099d6f4896673443095bd2b016476` (run `52327773329`). It has not yet completed; treat tests as **added but not yet CI-confirmed**.
 
 ### Commits in this implementation
 - `c99292d7280f1c09b6b0ef4f3837d0e006f3eceb` — public-only D1-gated asset route and Cache API integration.
@@ -172,6 +172,7 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - `736b1a151ab139f469cca0b2da198478e5469dda` — execute CDN tests in storage feature workflow.
 - `45dead52dcdc8dce597a42992792b8823054b96c` — enforce no-store on authenticated B2 reads.
 - `7780552358b91d4b100a3966a47b16008445632c` — cover range-request cache bypass.
+- `371e7d82745099d6f4896673443095bd2b016476` — correct escaped newline characters in the Worker source; verified the source contains no literal `\\n` sequences from the generated insertion.
 
 ### Current state and production impact
 - PR #87 remains open and draft on `feature/storage-hardening`; it is not merged.
