@@ -292,3 +292,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Migration 0004 remains unapplied in production.
 - Next: verify the new B2 regression and both workflows on the updated PR #87 head; inspect the full reconciliation code and test concurrent finalize/rollback paths; rerun validation for the stacked parent PRs and resolve any remaining parent-branch checks before considering merge.
 - Keep PRs #85/#86/#87 in draft and do not deploy or apply production migrations without explicit approval.
+
+
+### Final validation checkpoint — 2026-12-28
+- The B2 ambiguous-outcome regression passed in storage workflow run 52331751548 (run #120), including Worker syntax, all storage tests, and production build.
+- General CI run 52331751568 (run #774) passed lint, production build, and build-output verification.
+- Progress-only head f340da117fe3e890f78c203851068b922a3731b1 also passed the full storage feature workflow in run 52331824926 (run #121).
+- Latest implementation commit: 5699286b9c56b44951900f9a6f5be62e951fb05a. Latest progress commit before this checkpoint: f340da117fe3e890f78c203851068b922a3731b1.
+- PR #87 description/title were updated to accurately describe the CDN, storage reliability, reconciliation, migration, validation, and deployment boundaries. PR remains draft/open/unmerged.
+- No production resources were changed. Parent PRs #85 and #86 remain draft and need a fresh, coordinated validation pass before any merge.
