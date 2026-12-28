@@ -24,7 +24,7 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Resource projection regression tests
-        run: node --test server/resource-sanitizer.test.js server/routes/d1-resource-reads.test.js
+        run: node --test server/resource-sanitizer.test.js server/routes/d1-resource-reads.test.js server/routes/d1-user-data.test.js
 
       - name: Lint
         run: npx eslint src server server.js --ext .js --max-warnings 0
