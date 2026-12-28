@@ -717,6 +717,7 @@ require('./server/routes/user-activity')(app, d1Client, authenticateUserRequest)
 require('./server/routes/study-groups')(app, d1Client, authenticateUserRequest);
 require('./server/routes/study-data')(app, d1Client, authenticateUserRequest);
 require('./server/routes/ai-chat')(app, d1Client, authenticateUserRequest);
+require('./server/routes/admin-resources')(app, d1Client, authenticateAdminRequest);
 
 // Submit manual mobile-money payments through the trusted backend.
 // Payment submission and review are performed by D1-backed transactional Worker routes.
