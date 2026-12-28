@@ -230,7 +230,7 @@ export const subscribeToDocuments = (courseId, semesterId, unitId, onData, onErr
 // Latest resources follow Studypedia's collec// Latest resources are served from the backend resource index. This keeps the
 // homepage independent of collection-group Firestore permissions and avoids a
 // collection-group read against the entire documents hierarchy.
-const LATEST_DOCUMENTS_CACHE_KEY = 'medidocs_latest_documents_v1';
+const LATEST_DOCUMENTS_CACHE_KEY = 'medidocs_latest_documents_v2';
 
 const normalizeLatestDocuments = (items, maxItems) => (Array.isArray(items) ? items : [])
   .map((item) => ({
@@ -243,20 +243,15 @@ const normalizeLatestDocuments = (items, maxItems) => (Array.isArray(items) ? it
 
 const readCachedLatestDocuments = (maxItems) => {
   try {
-    // This dedicated last-known-good cache survives API errors, Firestore quota
-    // exhaustion, and browser restarts. Do not expire it during an outage.
+    // Discard pre-redaction browser caches: they may contain provider download URLs.
+    localStorage.removeItem('medidocs_latest_documents_v1');
+    localStorage.removeItem('medidocs_resource_index_v1');
+    // This dedicated last-known-good cache survives API errors and browser restarts.
     const stored = JSON.parse(localStorage.getItem(LATEST_DOCUMENTS_CACHE_KEY) || 'null');
     if (Array.isArray(stored?.data) && stored.data.length > 0) {
       return normalizeLatestDocuments(stored.data, maxItems);
     }
 
-    // Migrate previously cached full resource indexes into the dedicated cache.
-    const legacy = JSON.parse(localStorage.getItem('medidocs_resource_index_v1') || 'null');
-    if (Array.isArray(legacy?.data?.data) && legacy.data.data.length > 0) {
-      const data = normalizeLatestDocuments(legacy.data.data, 50);
-      localStorage.setItem(LATEST_DOCUMENTS_CACHE_KEY, JSON.stringify({ cachedAt: legacy.cachedAt || Date.now(), data }));
-      return normalizeLatestDocuments(data, maxItems);
-    }
   } catch (error) {
     console.info('[CACHE] Latest documents cache unavailable:', error?.message || error);
   }
@@ -355,7 +350,8 @@ const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) =>
       return { ...resourceIndexCache, data: resourceIndexCache.data.slice(0, maxItems) };
     }
     try {
-      const stored = localStorage.getItem('medidocs_resource_index_v1');
+      localStorage.removeItem('medidocs_resource_index_v1');
+      const stored = localStorage.getItem('medidocs_resource_index_v2');
       if (stored) {
         const parsed = JSON.parse(stored);
         if (parsed?.data?.success && Array.isArray(parsed.data.data) && (!parsed.data.partial || maxItems <= 50)) {
@@ -406,7 +402,7 @@ const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) =>
     resourceIndexCache = result;
     resourceIndexCacheAt = Date.now();
     try {
-      localStorage.setItem('medidocs_resource_index_v1', JSON.stringify({ cachedAt: resourceIndexCacheAt, data: result }));
+      localStorage.setItem('medidocs_resource_index_v2', JSON.stringify({ cachedAt: resourceIndexCacheAt, data: result }));
     } catch (error) {
       console.info('[CACHE] Resource index too large for local storage');
     }
