@@ -21,7 +21,6 @@ import {
   getDocumentFullPath,
   getDocumentHostName,
   getDocumentUrl,
-  isCloudDocumentUrl,
   isValidDocumentUrl
 } from '../utils/documentActions';
 import { getBlob, getDownloadURL, ref } from 'firebase/storage';
