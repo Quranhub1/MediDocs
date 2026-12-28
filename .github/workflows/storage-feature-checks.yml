@@ -30,4 +30,5 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: node --check server.js
       - run: node --check workers/medidocs-storage-gateway/worker.js
+      - run: node --test workers/medidocs-storage-gateway/worker.test.mjs
       - run: npm run build
