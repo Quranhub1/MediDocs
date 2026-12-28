@@ -499,3 +499,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - General CI run 820 (52352021834) passed lint, production build, and build-output verification on the inventory scanner changes before the final B2 test and regex correction. A fresh general CI run for the latest head is still required.
 - PR #87 currently reports mergeable=true after PR metadata refresh; all PRs remain open and draft. No production migration, deployment, inventory scan, or provider object operation was performed.
 - Next: confirm run 214 passes syntax and all Worker tests; inspect any failing B2/R2 inventory test; then implement provider deletion as a pending, reconcilable state transition. Keep production unchanged.
+
+
+### Inventory test fixture corrections — 2026-12-28
+- Storage run 214 (52352171361) passed server syntax and Worker syntax checks. The Worker test suite ran 22 tests: 19 passed and 3 inventory tests failed.
+- Two R2 tests supplied raw object arrays to a helper that now expects paginated list-page objects. Corrected both fixtures to return {objects,truncated} pages.
+- The B2 ListObjectVersions test returned an error response before asserting scan completion. Added the response body to the failing assertion so the next run will expose the exact cause; this test is not yet validated.
+- Commits after run 214: 542ac68d5686d012d28570dd31f8343a62b27902 (R2 fixtures and B2 diagnostic assertion). The latest test source has not yet completed a fresh CI run.
+- Do not claim inventory scanner validation complete. No production inventory call or provider mutation was made.
