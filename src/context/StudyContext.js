@@ -462,6 +462,7 @@ export const StudyProvider = ({ children }) => {
     for (const badge of newBadges) {
       try {
         const result = await requestStudyApi('/api/study/collections/badges', 'POST', {
+          id: badge.type,
           data: { ...badge, earnedAt: new Date().toISOString() }
         });
         if (result.data) savedBadges.push(result.data);
