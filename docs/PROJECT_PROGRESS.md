@@ -653,3 +653,13 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - PR #85 and #86 remain draft/open/unmerged and currently report mergeable. PR #87 remains draft/open/unmerged and currently reports mergeable. Its description still contains earlier B2 wording that predates the version-ledger implementation and should be reconciled before review/merge.
 - No production migration, Worker deployment, D1 mutation, provider inventory scan, provider object mutation, Render deployment, DNS change, or secret change was performed.
 - Next: verify storage run 320 and general CI 871; update PR #87 description so it accurately describes current B2 version ledger constraints; continue migration and endpoint review before seeking production approval.
+
+
+## 2026-12-28 — B2 reconciliation CI and migration-stack review
+
+- Rechecked PR #87 current head `2b84483e12eac5e49c0295c490fddfbe39873270`. Storage feature workflow run 52359671903 completed successfully; general CI run 52359671619 completed successfully. Both jobs report success on this head.
+- Rechecked PRs #85, #86, and #87: all remain open, draft, unmerged, and currently report mergeable=true. Required stack order remains #85 → #86 → #87.
+- Reviewed migrations 0003–0008 on the feature branch. Migration 0003 creates the account/bucket/object/event base tables; 0004 adds pending-upload metadata; 0005 adds fail-closed inventory and resumable scan state; 0006 adds upload/delete operation discriminator; 0007 adds durable B2 provider-version rows; 0008 adds scan-scoped version-inventory staging. Migrations 0004–0008 depend on the tables introduced by 0003 and must be applied after 0003, in numeric order.
+- Found stale statements in `docs/STORAGE_RECONCILIATION.md` that still described B2 version-history cleanup and exact-version reconciliation as unimplemented. Corrected those passages to reflect the implemented exact noncurrent-version deletion, upload version capture, and pending-delete reconciliation. Latest documentation commit: `a754d1e41f504b77956e282f6e79f7aae73af2d2`.
+- No production D1 migration, Worker deployment, D1 mutation, provider inventory scan, provider object mutation, Render deployment, DNS change, or secret change was performed.
+- Next: run both workflows against the documentation-only head; inspect PR #85/#86 changed code and migration compatibility as a full stack; keep all PRs draft and production unchanged pending explicit approval.
