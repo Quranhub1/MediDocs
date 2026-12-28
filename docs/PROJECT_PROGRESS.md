@@ -1114,3 +1114,10 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - PR #90 remains blocked: the production D1-only catalogue must not be merged/deployed until a live authenticated D1 read succeeds and the resource export is complete enough for every catalogue path. PR #91 remains blocked: D1 user/profile/study/admin read paths need data-preservation/backfill verification and signed-in end-to-end checks before legacy Firestore reads are removed.
 - Both PRs remain draft and unmerged. Production remains on Render branch `main`. No production deployment, secret access/change, D1/Firestore/R2 mutation, or customer-data mutation was performed.
 - Next validation step: refresh the already signed-in MediDocs `/documents` browser tab to generate fresh production traffic, then inspect Render logs and the resulting D1 responses. After that, verify export/backfill parity before merging in dependency order.
+
+
+### 2026-12-29 — Post-refresh production log check
+- User confirmed refreshing the signed-in MediDocs page. Re-read the existing Browser tab and queried Render service logs after that confirmation.
+- The Render log API returned no application/request entries in the current-day window. An unbounded latest-log query still ended at 2026-12-28 22:01 UTC. D1-filtered logs show only the previously recorded 2026-12-28 20:23–20:43 UTC `Unauthorized` responses; there is no newer successful D1 response to verify the credential rotation.
+- Browser page context still shows the signed-in document catalogue, but the read-only browser integration does not expose a verifiable refresh/network trace. Therefore this does not establish whether the user's refresh generated new requests.
+- PR #90 remains blocked on a verified authenticated D1 read and complete resource export. PR #91 remains blocked on user-data backfill/parity and signed-in end-to-end verification. No merge, production deployment, or data mutation was performed.
