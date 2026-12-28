@@ -416,6 +416,91 @@ async function dynamicObject(request,env,url) {
   return json({success:false,error:"Method not allowed."},405);
 }
 
+
+async function reconcilePending(request,env) {
+  if(request.method==="GET") {
+    const rows=await env.MEDIDOCS_STORAGE_DB.prepare(
+      "SELECT o.id,o.object_key,o.provider,o.account_id,o.bucket_id,o.size_bytes,o.pending_size_bytes,o.pending_content_type,o.pending_visibility,o.pending_reserved_bytes,o.pending_previous_updated_at,o.updated_at,b.bucket_name FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id WHERE o.state='pending' ORDER BY o.updated_at"
+    ).all();
+    return json({success:true,pending:rows.results||[]});
+  }
+  if(request.method!=="POST") return json({success:false,error:"Method not allowed."},405);
+  const body=await request.json();
+  const objectId=String(body.objectId||"");
+  const action=String(body.action||"");
+  if(!objectId||!["finalize","rollback"].includes(action)) return json({success:false,error:"objectId and action (finalize or rollback) are required."},400);
+  const row=await env.MEDIDOCS_STORAGE_DB.prepare(
+    "SELECT o.*,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.id=? AND o.state='pending'"
+  ).bind(objectId).first();
+  if(!row) return json({success:false,error:"Pending object not found."},404);
+
+  let providerExists=false, providerSize=null, providerEtag="";
+  if(row.provider==="cloudflare-r2") {
+    const head=await env.MEDIDOCS_R2.head(row.object_key);
+    if(head) { providerExists=true; providerSize=Number(head.size); providerEtag=head.httpEtag||head.etag||""; }
+  } else {
+    const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) :
+      (row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+    if(!credentials) return json({success:false,error:"Storage account credentials are unavailable for reconciliation."},503);
+    const head=await dynamicB2Fetch("HEAD",row, row.object_key,credentials,null);
+    if(head.status===404) providerExists=false;
+    else if(!head.ok) return json({success:false,error:"Provider HEAD check returned HTTP "+head.status+"; pending state was retained."},502);
+    else { providerExists=true; providerSize=Number(head.headers.get("content-length")||0); providerEtag=head.headers.get("etag")||""; }
+  }
+
+  const oldSize=Number(row.size_bytes||0);
+  const intendedSize=Number(row.pending_size_bytes);
+  const reserved=Number(row.pending_reserved_bytes||0);
+  if(!Number.isSafeInteger(intendedSize)||intendedSize<=0) return json({success:false,error:"Pending upload metadata is incomplete; manual investigation is required."},409);
+
+  if(action==="finalize") {
+    if(!providerExists||providerSize!==intendedSize) return json({success:false,error:"Provider object does not match the pending upload size; pending state was retained.",providerExists,providerSize,intendedSize},409);
+    if(oldSize===intendedSize&&!body.confirmSameSizeOverwrite) return json({success:false,error:"Same-size overwrite cannot be distinguished by HEAD metadata alone. Verify the provider object, then retry with confirmSameSizeOverwrite=true.",providerSize,intendedSize},409);
+    const now=new Date().toISOString();
+    const visibility=row.pending_visibility==="public"?"public":"private";
+    await env.MEDIDOCS_STORAGE_DB.batch([
+      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET size_bytes=?,content_type=?,etag=?,visibility=?,state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE id=? AND state='pending'")
+        .bind(intendedSize,row.pending_content_type||"application/octet-stream",providerEtag,visibility,now,objectId),
+      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=?")
+        .bind(reserved,intendedSize-oldSize,now,row.bucket_id),
+      env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) VALUES(?,?,?,?,?,?,?,?)")
+        .bind(makeId(),"object.upload.reconciled",row.account_id,row.bucket_id,objectId,intendedSize-oldSize,JSON.stringify({key:row.object_key,providerSize,action:"finalize"}),now)
+    ]);
+    return json({success:true,action:"finalized",objectId,size:intendedSize,visibility,version:now});
+  }
+
+  if(!providerExists) {
+    if(oldSize>0) return json({success:false,error:"Existing provider object is missing; automatic rollback is unsafe. Pending state was retained."},409);
+  } else if(oldSize>0&&providerSize===oldSize&&providerSize!==intendedSize) {
+    // The provider still has the previous object, so the overwrite did not take effect.
+  } else if(oldSize===intendedSize&&providerSize===oldSize&&body.confirmProviderRejected===true&&String(body.reason||"").trim().length>=12) {
+    // Same-size writes cannot be distinguished by size; require explicit operator attestation.
+  } else {
+    return json({success:false,error:"Provider object state is ambiguous; rollback was refused and pending state was retained.",providerExists,providerSize,oldSize,intendedSize},409);
+  }
+
+  const now=new Date().toISOString();
+  if(oldSize>0) {
+    if(!row.pending_previous_updated_at) return json({success:false,error:"Previous object version metadata is missing; rollback was refused."},409);
+    await env.MEDIDOCS_STORAGE_DB.batch([
+      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE id=? AND state='pending'")
+        .bind(row.pending_previous_updated_at,objectId),
+      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),updated_at=? WHERE id=?")
+        .bind(reserved,now,row.bucket_id),
+      env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) VALUES(?,?,?,?,?,?,?,?)")
+        .bind(makeId(),"object.upload.reconciled_rollback",row.account_id,row.bucket_id,objectId,0,JSON.stringify({key:row.object_key,providerSize,action:"rollback"}),now)
+    ]);
+  } else {
+    await env.MEDIDOCS_STORAGE_DB.batch([
+      env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE id=? AND state='pending'").bind(objectId),
+      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),updated_at=? WHERE id=?").bind(reserved,now,row.bucket_id),
+      env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) VALUES(?,?,?,?,?,?,?,?)")
+        .bind(makeId(),"object.upload.reconciled_rollback",row.account_id,row.bucket_id,objectId,0,JSON.stringify({key:row.object_key,providerSize,action:"rollback"}),now)
+    ]);
+  }
+  return json({success:true,action:"rolled_back",objectId});
+}
+
 export default {
   async fetch(request,env) {
     const url=new URL(request.url);
@@ -427,6 +512,11 @@ export default {
       serviceAuthenticationConfigured:!!env.MEDIDOCS_STORAGE_SECRET,
       credentialVaultConfigured:!!env.MEDIDOCS_STORAGE_VAULT_KEY
     });
+    if(url.pathname==="/v1/admin/reconciliation") {
+      const auth=request.headers.get("authorization")||"";
+      if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
+      try { return await reconcilePending(request,env); } catch(e) { return json({success:false,error:e?.message||"Storage reconciliation failed."},502); }
+    }
     if(url.pathname==="/v1/admin/registry"&&request.method==="GET") {
       const auth=request.headers.get("authorization")||"";
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
