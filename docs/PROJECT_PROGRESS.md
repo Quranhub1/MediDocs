@@ -424,3 +424,10 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - PR #85, #86 and #87 remain open, draft and unmerged. PR #87 is currently reported mergeable. Merge order remains #85 → #86 → #87.
 - No production Worker deployment, D1 migration or data mutation, provider object operation, bucket change, secret change, Render deployment or DNS change was performed. Migration 0004 remains unapplied.
 - Next: confirm general CI completion, then continue review of deletion/inventory accounting and operational migration readiness. Keep the stack unmerged pending explicit approval.
+
+
+### CI completion update — 2026-12-28
+- PR #87 general CI run `52349341219` on code commit `26802c5c73b2c61468aa2dbfff5ade6daa5d1956` — **PASS**: ESLint, production build and build-output verification.
+- PR #87 storage feature run `52349341220` on the same code commit — **PASS**: syntax checks, 17 Worker tests and production build.
+- Latest PR #87 branch head after progress-only commit: `0b1b2ee666d318ac560f717b689dbf745f7b9f74`.
+- GitHub returned `mergeable=false` during recalculation at this poll; this is not treated as a confirmed merge conflict. Recheck before any merge decision.
