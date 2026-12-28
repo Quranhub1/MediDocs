@@ -158,10 +158,8 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
   const validUrl = isValidDocumentUrl(normalizedDoc);
   const provider = getDocumentHostName(filePath);
   const fileName = getDocumentFileName(normalizedDoc);
-  const cloudSource = validUrl && isCloudDocumentUrl(filePath);
-  const contentUrl = cloudSource
-    ? getDocumentContentUrl(normalizedDoc)
-    : (validUrl ? filePath : '');
+  const contentUrl = getDocumentContentUrl(normalizedDoc);
+  const cloudSource = Boolean(contentUrl);
   const badge = getFileTypeBadge(fileName);
   const bookmarked = Boolean(doc?.id && isBookmarked?.(doc.id));
   const medianetAdUnitId = (process.env.REACT_APP_MEDIANET_AD_UNIT_ID || '').trim();
