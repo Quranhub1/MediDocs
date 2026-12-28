@@ -20,7 +20,7 @@ module.exports = function registerStudyDataRoutes(app, d1Client, authenticateUse
   const validCollection = (value) => ALLOWED_COLLECTIONS.has(String(value || ''));
   const validId = (value) => {
     const id = String(value || '');
-    return id.length > 0 && id.length <= 1200 && !id.includes('/') && id !== '.' && id !== '..' && !/[\\u0000-\\u001f]/.test(id);
+    return id.length > 0 && id.length <= 1200 && !id.includes('/') && id !== '.' && id !== '..' && !/[\u0000-\u001f]/.test(id);
   };
 
   app.get('/api/study/data', async (req, res) => {
