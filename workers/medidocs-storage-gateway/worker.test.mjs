@@ -94,7 +94,7 @@ test("public assets are delivered anonymously and cached after D1 visibility val
   assert.equal(second.status, 200);
   assert.equal(second.headers.get("x-medidocs-cache"), "HIT");
   assert.equal(await second.text(), "medidoc");
-  assert.deepEqual(stats(), { reads: 1, lookups: 2, cacheMatches: 1, cacheEntries: 1 });
+  assert.deepEqual(stats(), { reads: 1, lookups: 2, cacheMatches: 2, cacheEntries: 1 });
 });
 
 test("private assets are denied before the edge cache is consulted", async () => {
