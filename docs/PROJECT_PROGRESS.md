@@ -431,3 +431,9 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - PR #87 storage feature run `52349341220` on the same code commit — **PASS**: syntax checks, 17 Worker tests and production build.
 - Latest PR #87 branch head after progress-only commit: `0b1b2ee666d318ac560f717b689dbf745f7b9f74`.
 - GitHub briefly returned `mergeable=false` during recalculation; a subsequent poll returned `mergeable=true`. PR #87 is currently reported mergeable.
+
+
+### Repository handoff pointer
+- Progress-log latest branch commit at this update: `b755dc6f7d719fcd3d1dfeb0bfdd17f937561252`.
+- PR #87's branch head is updated by progress-only commits after the validated code commit `26802c5c73b2c61468aa2dbfff5ade6daa5d1956`; no Worker source changed after that CI run.
+- PR #85 and #86 are currently reported mergeable. PR #87 mergeability has fluctuated during GitHub's recalculation after branch updates; recheck it before any merge operation. All remain draft and unmerged.
