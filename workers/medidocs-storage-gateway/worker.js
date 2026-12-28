@@ -330,6 +330,70 @@ async function beginPendingUpload(env,existing,bucket,key,bytes,request,visibili
   return Number(results?.[0]?.meta?.changes||0)===1 && Number(results?.[1]?.meta?.changes||0)===1;
 }
 
+
+async function rollbackPendingDelete(env,row,reason) {
+  const now=new Date().toISOString();
+  const results=await env.MEDIDOCS_STORAGE_DB.batch([
+    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',pending_operation='upload',pending_previous_updated_at=NULL,updated_at=? WHERE id=? AND state='pending' AND pending_operation='delete' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+      .bind(row.pending_previous_updated_at||row.updated_at, row.id,row.bucket_id),
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
+      .bind(makeId(),"object.delete.rejected",row.account_id,row.bucket_id,row.id,0,JSON.stringify({key:row.object_key,reason}),now)
+  ]);
+  return Number(results?.[0]?.meta?.changes||0)===1;
+}
+async function finalizePendingDelete(env,row,reason) {
+  const now=new Date().toISOString();
+  const size=Number(row.size_bytes||0);
+  const results=await env.MEDIDOCS_STORAGE_DB.batch([
+    env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE id=? AND state='pending' AND pending_operation='delete' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+      .bind(row.id,row.bucket_id),
+    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET used_bytes=MAX(0,used_bytes-?),updated_at=? WHERE id=? AND changes()=1")
+      .bind(size,now,row.bucket_id),
+    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
+      .bind(makeId(),"object.deleted",row.account_id,row.bucket_id,row.id,-size,JSON.stringify({key:row.object_key,sizeBytes:size,reason}),now)
+  ]);
+  return Number(results?.[0]?.meta?.changes||0)===1 && Number(results?.[1]?.meta?.changes||0)===1;
+}
+async function deleteDynamicObject(env,key) {
+  const row=await env.MEDIDOCS_STORAGE_DB.prepare(
+    "SELECT o.*,b.bucket_name,b.endpoint,b.region,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready'"
+  ).bind(key).first();
+  if(!row) return json({success:false,error:"Ready object not found in storage ledger."},404);
+  if(row.account_status!=="active") return json({success:false,error:"Storage account is not active; deletion was not started."},409);
+  const previousVersion=row.updated_at;
+  const locked=await env.MEDIDOCS_STORAGE_DB.prepare(
+    "UPDATE medidocs_storage_objects SET state='pending',pending_operation='delete',pending_previous_updated_at=updated_at,updated_at=? WHERE id=? AND state='ready'"
+  ).bind(new Date().toISOString(),row.id).run();
+  if(Number(locked?.meta?.changes||0)!==1) return json({success:false,error:"Object changed before deletion could start. Refresh its state."},409);
+  row.pending_previous_updated_at=previousVersion;
+  try {
+    if(row.provider==="cloudflare-r2") {
+      if(!env.MEDIDOCS_R2) throw new Error("Cloudflare R2 binding is unavailable.");
+      await env.MEDIDOCS_R2.delete(key);
+    } else {
+      const credentials=row.credential_ciphertext?await decryptCredentials(env,row.credential_ciphertext,row.credential_iv):
+        (row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+      if(!credentials) {
+        const restored=await rollbackPendingDelete(env,row,"credentials_unavailable");
+        return json({success:false,error:"Storage credentials are unavailable; deletion was not sent.",reconciled:restored},503);
+      }
+      let response;
+      try { response=await dynamicB2Fetch("DELETE",row,key,credentials,null,null); }
+      catch(error) { return json({success:false,error:"The provider delete outcome is ambiguous; object remains pending for reconciliation.",objectId:row.id,reconciliationRequired:true},503); }
+      if(response.status!==404&&!response.ok) {
+        if(response.status>=500) return json({success:false,error:"The provider delete outcome is ambiguous; object remains pending for reconciliation.",objectId:row.id,reconciliationRequired:true},503);
+        const restored=await rollbackPendingDelete(env,row,"provider_rejected_http_"+response.status);
+        return json({success:false,error:"Provider rejected deletion with HTTP "+response.status+".",reconciled:restored},502);
+      }
+    }
+  } catch(error) {
+    return json({success:false,error:"The provider delete outcome is ambiguous; object remains pending for reconciliation.",objectId:row.id,reconciliationRequired:true},503);
+  }
+  const finalized=await finalizePendingDelete(env,row,"provider_delete_confirmed");
+  if(!finalized) return json({success:false,error:"Provider deletion was confirmed, but D1 finalization could not be confirmed. Reconcile this pending object.",objectId:row.id,reconciliationRequired:true},503);
+  return json({success:true,deleted:true,objectId:row.id,key,sizeBytes:Number(row.size_bytes||0)});
+}
+
 async function dynamicObject(request,env,url) {
   const key=validKey(url.searchParams.get("key"));
   if(!key) return json({success:false,error:"A valid documents/ object key is required."},400);
@@ -435,6 +499,7 @@ async function dynamicObject(request,env,url) {
     if(locked) return json({success:false,error:"The object remains pending and requires storage reconciliation.",objectId},503);
     return json({success:false,error:"Upload failed on all eligible storage buckets.",details:attempts},507);
   }
+  if(request.method==="DELETE") return deleteDynamicObject(env,key);
   if(request.method==="GET") {
     const row=await env.MEDIDOCS_STORAGE_DB.prepare(
       "SELECT o.*,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv,a.provider AS account_provider FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready'"
