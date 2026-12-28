@@ -301,3 +301,14 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Latest implementation commit: 5699286b9c56b44951900f9a6f5be62e951fb05a. Latest progress commit before this checkpoint: f340da117fe3e890f78c203851068b922a3731b1.
 - PR #87 description/title were updated to accurately describe the CDN, storage reliability, reconciliation, migration, validation, and deployment boundaries. PR remains draft/open/unmerged.
 - No production resources were changed. Parent PRs #85 and #86 remain draft and need a fresh, coordinated validation pass before any merge.
+
+
+## 2026-12-28 — CDN cache failure isolation
+
+- Hardened the public asset route so Cache API lookup or write failures do not turn a successful origin read into an HTTP 502. Cache failures now fail open: the asset is delivered with x-medidocs-cache=BYPASS.
+- Added regression tests for Cache API match() failure and put() failure.
+- Worker code commit: 63c5ac5799ce89d6c4e2393233510b68685480c7.
+- Test commit: fcef92b018bf3a2331416d3719da704ad5ade260.
+- The previous B2 network-outcome fix and regression passed both storage and general CI: storage run 52331751548 and general CI run 52331751568. The progress-only commit f340da117fe3e890f78c203851068b922a3731b1 also passed storage run 52331824926.
+- CI for the new cache-failure tests is running on PR #87 head fcef92b018bf3a2331416d3719da704ad5ade260: storage run 52332226926 and general CI run 52332226897. At this log update, both are still in progress; do not mark the latest cache-failure change validated until they complete.
+- PR #87 remains draft/open/unmerged and targets feature/multi-account-storage-ledger. Parent PRs #85 and #86 remain draft/open/unmerged. No production deployment, D1 migration, storage mutation, secret change, Render deployment, or DNS change was performed.
