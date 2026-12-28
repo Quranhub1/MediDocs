@@ -458,7 +458,17 @@ async function handle(request, env) {
         "updated_at_ms = ?4"
       ).bind(path, userId, JSON.stringify(initial), now, dailyPath, seconds, wholeMinutes, status, nowIso, dateKey);
       await statement.run();
-      return json({ success: true });
+      const updatedRow = await env.MEDIDOCS_DB.prepare(
+        "SELECT data_json FROM firestore_documents WHERE path = ?1 LIMIT 1"
+      ).bind(path).first();
+      let updatedData = {};
+      try { updatedData = JSON.parse(updatedRow?.data_json || "{}"); } catch { updatedData = {}; }
+      return json({
+        success: true,
+        currentStreak: Number(updatedData.currentStreak) || 0,
+        longestStreak: Number(updatedData.longestStreak) || 0,
+        totalStudySeconds: Number(updatedData.totalStudySeconds) || 0
+      });
     }
 
     if (url.pathname === "/v1/study/document-event") {
