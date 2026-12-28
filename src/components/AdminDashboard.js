@@ -479,14 +479,14 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!newCourseName.trim()) return;
     setAddingCourse(true);
     try {
-      const createdCourse = await addDoc(collection(db, 'RESOURCES_STUDYPEDIA'), {
-        name: newCourseName.trim(),
-        createdAt: serverTimestamp()
+      const createdCourse = await adminResourceRequest('POST', {
+        collectionPath: 'RESOURCES_STUDYPEDIA',
+        data: { name: newCourseName.trim(), createdAt: new Date().toISOString() }
       });
       await recordAdminAuditEvent('course.created', 'course', createdCourse.id, { name: newCourseName.trim() });
       setNewCourseName('');
       setShowCourseForm(false);
-      // Realtime listeners update courses immediately after the write.
+      await loadData();
     } catch (error) {
       console.error('Error adding course:', error);
       alert('Failed to add course: ' + error.message);
@@ -500,14 +500,14 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!newSemesterName.trim() || !newDoc.courseId) return;
     setAddingSemester(true);
     try {
-      const createdSemester = await addDoc(collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters`), {
-        name: newSemesterName.trim(),
-        createdAt: serverTimestamp()
+      const createdSemester = await adminResourceRequest('POST', {
+        collectionPath: `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters`,
+        data: { name: newSemesterName.trim(), createdAt: new Date().toISOString() }
       });
       await recordAdminAuditEvent('semester.created', 'semester', createdSemester.id, { courseId: newDoc.courseId, name: newSemesterName.trim() });
       setNewSemesterName('');
       setShowSemesterForm(false);
-      // Realtime listeners update semesters immediately after the write.
+      await loadData();
     } catch (error) {
       console.error('Error adding semester:', error);
       alert('Failed to add semester: ' + error.message);
@@ -521,14 +521,14 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!newUnitName.trim() || !newDoc.courseId || !newDoc.semesterId) return;
     setAddingUnit(true);
     try {
-      const createdUnit = await addDoc(collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits`), {
-        name: newUnitName.trim(),
-        createdAt: serverTimestamp()
+      const createdUnit = await adminResourceRequest('POST', {
+        collectionPath: `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits`,
+        data: { name: newUnitName.trim(), createdAt: new Date().toISOString() }
       });
       await recordAdminAuditEvent('unit.created', 'unit', createdUnit.id, { courseId: newDoc.courseId, semesterId: newDoc.semesterId, name: newUnitName.trim() });
       setNewUnitName('');
       setShowUnitForm(false);
-      // Realtime listeners update units immediately after the write.
+      await loadData();
     } catch (error) {
       console.error('Error adding unit:', error);
       alert('Failed to add unit: ' + error.message);
@@ -542,8 +542,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!editingCourse || !editCourseName.trim()) return;
     setUpdatingCourse(true);
     try {
-      await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${editingCourse.id}`), {
-        name: editCourseName.trim()
+      await adminResourceRequest('PATCH', {
+        documentPath: `RESOURCES_STUDYPEDIA/${editingCourse.id}`,
+        data: { name: editCourseName.trim() }
       });
       await recordAdminAuditEvent('course.updated', 'course', editingCourse.id, { name: editCourseName.trim() });
       setCourses((items) => items.map((item) => item.id === editingCourse.id ? { ...item, name: editCourseName.trim() } : item));
@@ -596,8 +597,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!editingSemester || !editSemesterName.trim() || !newDoc.courseId) return;
     setUpdatingSemester(true);
     try {
-      await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${editingSemester.id}`), {
-        name: editSemesterName.trim()
+      await adminResourceRequest('PATCH', {
+        documentPath: `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${editingSemester.id}`,
+        data: { name: editSemesterName.trim() }
       });
       setSemesters((items) => items.map((item) => item.id === editingSemester.id && item.courseId === newDoc.courseId ? { ...item, name: editSemesterName.trim() } : item));
       setEditingSemester(null);
@@ -615,12 +617,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!window.confirm('Are you sure you want to delete this semester? This will also delete all units and documents under it.')) return;
     try {
       const semesterPath = `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}`;
-      const unitDocs = await getDocs(collection(db, `${semesterPath}/courseunits`));
-      for (const unit of unitDocs.docs) {
-        await deleteCollectionInBatches(`${semesterPath}/courseunits/${unit.id}/documents`);
-        await deleteDoc(unit.ref);
-      }
-      await deleteDoc(docRef(db, semesterPath));
+      await adminResourceRequest('DELETE', { documentPath: semesterPath });
       setSemesters((items) => items.filter((item) => !(item.id === semesterId && item.courseId === courseId)));
       setUnits((items) => items.filter((item) => !(item.semesterId === semesterId && item.courseId === courseId)));
       setDocuments((items) => items.filter((item) => !(item.semesterId === semesterId && item.courseId === courseId)));
@@ -636,8 +633,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!editingUnit || !editUnitName.trim() || !newDoc.courseId || !newDoc.semesterId) return;
     setUpdatingUnit(true);
     try {
-      await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${editingUnit.id}`), {
-        name: editUnitName.trim()
+      await adminResourceRequest('PATCH', {
+        documentPath: `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${editingUnit.id}`,
+        data: { name: editUnitName.trim() }
       });
       setUnits((items) => items.map((item) => item.id === editingUnit.id && item.courseId === newDoc.courseId && item.semesterId === newDoc.semesterId ? { ...item, name: editUnitName.trim() } : item));
       setEditingUnit(null);
@@ -655,8 +653,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!window.confirm('Are you sure you want to delete this unit? This will also delete all documents under it.')) return;
     try {
       const unitPath = `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits/${unitId}`;
-      await deleteCollectionInBatches(`${unitPath}/documents`);
-      await deleteDoc(docRef(db, unitPath));
+      await adminResourceRequest('DELETE', { documentPath: unitPath });
       setUnits((items) => items.filter((item) => item.id !== unitId));
       setDocuments((items) => items.filter((item) => item.unitId !== unitId || item.semesterId !== semesterId || item.courseId !== courseId));
       alert('Course unit and its documents deleted successfully!');
@@ -672,7 +669,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     setUpdatingDocument(true);
     try {
       const docPath = editingDocument.fullPath || `RESOURCES_STUDYPEDIA/${editDocForm.courseId}/semesters/${editDocForm.semesterId}/courseunits/${editDocForm.unitId}/documents/${editingDocument.id}`;
-      await updateDoc(docRef(db, docPath), {
+      const patch = {
         title: editDocForm.title.trim(),
         fileUrl: editDocForm.filePath.trim(),
         filePath: editDocForm.filePath.trim(),
@@ -680,18 +677,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
         description: editDocForm.description || '',
         time: editDocForm.time,
         status: editDocForm.status
-      });
-      await recordAdminAuditEvent('document.updated', 'document', docPath, { title: editDocForm.title.trim(), status: editDocForm.status });
-      setDocuments((items) => items.map((item) => item.id === editingDocument.id && item.fullPath === docPath ? {
-        ...item,
-        title: editDocForm.title.trim(),
-        fileUrl: editDocForm.filePath.trim(),
-        filePath: editDocForm.filePath.trim(),
-        thumbnailUrl: editDocForm.thumbnailUrl || '',
-        description: editDocForm.description || '',
-        time: editDocForm.time,
-        status: editDocForm.status
-      } : item));
+      };
+      await adminResourceRequest('PATCH', { documentPath: docPath, data: patch });
+      await recordAdminAuditEvent('document.updated', 'document', docPath, { title: patch.title, status: patch.status });
+      setDocuments((items) => items.map((item) => item.id === editingDocument.id && item.fullPath === docPath ? { ...item, ...patch } : item));
       setEditingDocument(null);
       setEditDocForm({
         title: '',
@@ -704,7 +693,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
         semesterId: '',
         unitId: ''
       });
-      // The active documents listener updates the dashboard immediately after the write.
       alert('Document updated successfully!');
     } catch (error) {
       console.error('Error updating document:', error);
