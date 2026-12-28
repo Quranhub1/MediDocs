@@ -620,7 +620,7 @@ async function inventoryBucket(request,env) {
 async function reconcilePending(request,env) {
   if(request.method==="GET") {
     const rows=await env.MEDIDOCS_STORAGE_DB.prepare(
-      "SELECT o.id,o.object_key,o.provider,o.account_id,o.bucket_id,o.size_bytes,o.pending_size_bytes,o.pending_content_type,o.pending_visibility,o.pending_reserved_bytes,o.pending_previous_updated_at,o.updated_at,b.bucket_name FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id WHERE o.state='pending' ORDER BY o.updated_at"
+      "SELECT o.id,o.object_key,o.provider,o.account_id,o.bucket_id,o.size_bytes,o.pending_operation,o.pending_size_bytes,o.pending_content_type,o.pending_visibility,o.pending_reserved_bytes,o.pending_previous_updated_at,o.updated_at,b.bucket_name FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id WHERE o.state='pending' ORDER BY o.updated_at"
     ).all();
     return json({success:true,pending:rows.results||[]});
   }
@@ -646,6 +646,19 @@ async function reconcilePending(request,env) {
     if(head.status===404) providerExists=false;
     else if(!head.ok) return json({success:false,error:"Provider HEAD check returned HTTP "+head.status+"; pending state was retained."},502);
     else { providerExists=true; providerSize=Number(head.headers.get("content-length")||0); providerEtag=head.headers.get("etag")||""; }
+  }
+
+  if(row.pending_operation==="delete") {
+    if(action==="finalize") {
+      if(providerExists) return json({success:false,error:"Provider still contains the object; deletion cannot be finalized. Use rollback to restore the ready ledger row."},409);
+      const finalized=await finalizePendingDelete(env,row,"reconciled_provider_object_absent");
+      if(!finalized) return json({success:false,error:"Pending deletion changed during reconciliation; refresh the pending-object list."},409);
+      return json({success:true,action:"delete_finalized",objectId,sizeBytes:Number(row.size_bytes||0)});
+    }
+    if(!providerExists) return json({success:false,error:"Provider object is absent; deletion cannot be rolled back to a ready object."},409);
+    const restored=await rollbackPendingDelete(env,row,"reconciled_provider_object_present");
+    if(!restored) return json({success:false,error:"Pending deletion changed during reconciliation; refresh the pending-object list."},409);
+    return json({success:true,action:"delete_rolled_back",objectId});
   }
 
   const oldSize=Number(row.size_bytes||0);
