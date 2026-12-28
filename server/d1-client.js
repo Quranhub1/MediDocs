@@ -40,6 +40,7 @@ module.exports = {
   writeDocument: (path, data, merge = false) =>
     request('/v1/documents/write', { path, data, merge }),
   deleteDocument: (path) => request('/v1/documents/delete', { path }),
+  deletePrefix: (prefix) => request('/v1/documents/delete-prefix', { prefix }),
   batch: (operations) => request('/v1/documents/batch', { operations }),
   submitPayment: (payload) => request('/v1/payments/submit', payload),
   approvePayment: (payload) => request('/v1/payments/approve', payload),
