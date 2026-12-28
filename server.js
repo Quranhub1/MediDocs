@@ -5,7 +5,6 @@ const path = require('path');
 const rateLimit = require('express-rate-limit');
 const app = express();
 const d1Client = require('./server/d1-client');
-require('./server/routes/resources')(app, d1Client);
 
 app.set('trust proxy', 1);
 
@@ -57,6 +56,9 @@ app.use((req, res, next) => {
   if (req.path === '/sitemap.xml') return next();
   return express.static(path.join(__dirname, 'build'))(req, res, next);
 });
+
+// Register the public resource-read API after CORS, JSON parsing, and security middleware.
+require('./server/routes/resources')(app, d1Client);
 
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
 const GROQ_API_KEY = process.env.REACT_APP_OPENAI_API_KEY || process.env.GROQ_API_KEY;
