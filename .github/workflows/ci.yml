@@ -23,8 +23,11 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Resource projection regression tests
+        run: node --test server/resource-sanitizer.test.js server/routes/d1-resource-reads.test.js
+
       - name: Lint
-        run: npx eslint src server.js --ext .js --max-warnings 0
+        run: npx eslint src server server.js --ext .js --max-warnings 0
 
       - name: Production build
         run: npm run build
