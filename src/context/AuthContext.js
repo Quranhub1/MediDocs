@@ -9,7 +9,7 @@ import {
   setPersistence,
   browserLocalPersistence
 } from 'firebase/auth';
-import { doc, setDoc, getDoc, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { doc, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 
 const AuthContext = createContext();
@@ -48,6 +48,23 @@ const restoreAdminState = async (user) => {
   }
 };
 
+const requestUserProfile = async (user, method = 'GET', payload = null) => {
+  if (!user) throw new Error('Authentication is required');
+  const token = await user.getIdToken();
+  const response = await fetch('/api/user-data/profile', {
+    method,
+    headers: {
+      Accept: 'application/json',
+      Authorization: 'Bearer ' + token,
+      ...(payload ? { 'Content-Type': 'application/json' } : {})
+    },
+    ...(payload ? { body: JSON.stringify(payload) } : {})
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.success) throw new Error(result.error || 'Cloudflare profile service is unavailable');
+  return result.data || null;
+};
+
 export const AuthProvider = ({ children }) => {
   const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -56,7 +73,7 @@ export const AuthProvider = ({ children }) => {
   const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
-    if (!auth || !db) {
+    if (!auth) {
       console.warn('Firebase not initialized - skipping auth state listener');
       setLoading(false);
       return;
@@ -99,10 +116,9 @@ export const AuthProvider = ({ children }) => {
             if (!active) return;
             setIsAdmin(adminState.isAdmin);
 
-            const userDoc = await getDoc(doc(db, 'users', user.uid));
+            const profile = await requestUserProfile(user);
             if (!active) return;
-            if (userDoc.exists()) {
-              const profile = userDoc.data();
+            if (profile) {
               setUserProfile(profile);
               setIsBanned(!!profile.banned);
             } else if (adminState.profile) {
@@ -155,24 +171,27 @@ export const AuthProvider = ({ children }) => {
     };
   }, []);
 
-  // Keep the signed-in user's profile synchronized with Firestore. Admin payment
-  // approvals update this document from a separate session; the listener ensures
-  // subscription access changes reach an already-open user page immediately.
+  // Profile state is read from Cloudflare D1. Polling replaces the former
+  // Firestore snapshot listener while keeping subscription/ban changes visible.
   useEffect(() => {
-    if (!auth || !db || !currentUser || currentUser.isAnonymous) return undefined;
-
-    const unsubscribe = onSnapshot(
-      doc(db, 'users', currentUser.uid),
-      (snapshot) => {
-        if (!snapshot.exists()) return;
-        const profile = snapshot.data();
+    if (!currentUser || currentUser.isAnonymous) return undefined;
+    let active = true;
+    const loadProfile = async () => {
+      try {
+        const profile = await requestUserProfile(currentUser);
+        if (!active || !profile) return;
         setUserProfile(profile);
         setIsBanned(!!profile.banned);
-      },
-      (error) => console.error('Live user profile listener failed:', error)
-    );
-
-    return unsubscribe;
+      } catch (error) {
+        console.error('[D1_USER_DATA] Live profile refresh failed:', error?.message || error);
+      }
+    };
+    void loadProfile();
+    const timer = window.setInterval(loadProfile, 60000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, [currentUser]);
 
   const register = async (email, password, name, phone = '') => {
@@ -180,19 +199,7 @@ export const AuthProvider = ({ children }) => {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       const user = userCredential.user;
       
-      await setDoc(doc(db, 'users', user.uid), {
-        uid: user.uid,
-        email,
-        name,
-        phone,
-        createdAt: serverTimestamp(),
-        lastLoginAt: serverTimestamp(),
-        role: 'user',
-        subscription: 'free',
-        subscriptionApproved: false,
-        subscriptionStatus: 'inactive',
-        banned: false
-      });
+      await requestUserProfile(user, 'POST', { name, phone, lastLoginAt: true });
       
       try {
         const idToken = await user.getIdToken();
@@ -226,16 +233,12 @@ export const AuthProvider = ({ children }) => {
     try {
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
 
-      // Record the successful login using Firestore's server clock.
-      // Keep login successful even if this non-critical analytics write fails.
+      // Profile metadata is persisted in Cloudflare D1; login remains valid
+      // if this non-critical timestamp update is temporarily unavailable.
       try {
-        await setDoc(doc(db, 'users', userCredential.user.uid), {
-          uid: userCredential.user.uid,
-          email: userCredential.user.email || email,
-          lastLoginAt: serverTimestamp()
-        }, { merge: true });
+        await requestUserProfile(userCredential.user, 'POST', { lastLoginAt: true });
       } catch (trackingError) {
-        console.error('Could not record user last login:', trackingError);
+        console.error('Could not record user last login in Cloudflare D1:', trackingError);
       }
 
       try {
@@ -319,18 +322,7 @@ export const AuthProvider = ({ children }) => {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       const user = userCredential.user;
       
-      await setDoc(doc(db, 'users', user.uid), {
-        uid: user.uid,
-        email,
-        name,
-        phone,
-        createdAt: serverTimestamp(),
-        role: 'user',
-        subscription: 'free',
-        subscriptionApproved: false,
-        subscriptionStatus: 'inactive',
-        banned: false
-      });
+      await requestUserProfile(user, 'POST', { name, phone });
       
       return { success: true, user: userCredential.user };
     } catch (error) {
@@ -377,14 +369,13 @@ export const AuthProvider = ({ children }) => {
   };
 
   const refreshUserProfile = async () => {
-    if (!auth || !db || !currentUser) return null;
+    if (!auth || !currentUser) return null;
     try {
       const adminState = await restoreAdminState(currentUser);
       setIsAdmin(adminState.isAdmin);
 
-      const userDoc = await getDoc(doc(db, 'users', currentUser.uid));
-      if (userDoc.exists()) {
-        const profile = userDoc.data();
+      const profile = await requestUserProfile(currentUser);
+      if (profile) {
         setUserProfile(profile);
         setIsBanned(!!profile.banned);
         return profile;
