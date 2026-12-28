@@ -456,7 +456,7 @@ async function reconcilePending(request,env) {
 
   if(action==="finalize") {
     if(!providerExists||providerSize!==intendedSize) return json({success:false,error:"Provider object does not match the pending upload size; pending state was retained.",providerExists,providerSize,intendedSize},409);
-    if(oldSize===intendedSize&&!body.confirmSameSizeOverwrite) return json({success:false,error:"Same-size overwrite cannot be distinguished by HEAD metadata alone. Verify the provider object, then retry with confirmSameSizeOverwrite=true.",providerSize,intendedSize},409);
+    if(oldSize===intendedSize&&(!body.confirmSameSizeOverwrite||String(body.reason||"").trim().length<12)) return json({success:false,error:"Same-size overwrite cannot be distinguished by HEAD metadata alone. Verify the provider object, then retry with confirmSameSizeOverwrite=true and a reason of at least 12 characters.",providerSize,intendedSize},409);
     const now=new Date().toISOString();
     const visibility=row.pending_visibility==="public"?"public":"private";
     await env.MEDIDOCS_STORAGE_DB.batch([
@@ -465,7 +465,7 @@ async function reconcilePending(request,env) {
       env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=? AND changes()=1")
         .bind(reserved,intendedSize-oldSize,now,row.bucket_id),
       env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
-        .bind(makeId(),"object.upload.reconciled",row.account_id,row.bucket_id,objectId,intendedSize-oldSize,JSON.stringify({key:row.object_key,providerSize,action:"finalize"}),now)
+        .bind(makeId(),"object.upload.reconciled",row.account_id,row.bucket_id,objectId,intendedSize-oldSize,JSON.stringify({key:row.object_key,providerSize,action:"finalize",operatorReason:String(body.reason||"").trim()||null,confirmedSameSizeOverwrite:oldSize===intendedSize}),now)
     ]);
     return json({success:true,action:"finalized",objectId,size:intendedSize,visibility,version:now});
   }
@@ -489,7 +489,7 @@ async function reconcilePending(request,env) {
       env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),updated_at=? WHERE id=? AND changes()=1")
         .bind(reserved,now,row.bucket_id),
       env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
-        .bind(makeId(),"object.upload.reconciled_rollback",row.account_id,row.bucket_id,objectId,0,JSON.stringify({key:row.object_key,providerSize,action:"rollback"}),now)
+        .bind(makeId(),"object.upload.reconciled_rollback",row.account_id,row.bucket_id,objectId,0,JSON.stringify({key:row.object_key,providerSize,action:"rollback",operatorReason:String(body.reason||"").trim()||null,confirmedProviderRejected:body.confirmProviderRejected===true}),now)
     ]);
   } else {
     await env.MEDIDOCS_STORAGE_DB.batch([
