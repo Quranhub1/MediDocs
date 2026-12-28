@@ -1132,3 +1132,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The next implementation sequence is: (1) integrate and validate the hardened storage Worker plus its ordered D1 schema migrations into the active storage branch; (2) implement authenticated D1-only document metadata and entitlement checks with a concurrency-safe free-view allowance; (3) resolve the verified D1 storage manifest and proxy private R2/B2 reads through the storage Worker with range support and private/no-store headers; (4) wire public immutable assets to the versioned `/v2/public-assets` URL; (5) add server/client regression and signed-in E2E checks; (6) only then enable Read Online/Download and perform a small approved storage canary.
 - The existing Worker secret upload reported by the user is acknowledged, but the app-side Render secret synchronization and authenticated production D1 read have not been independently verified in this session. Secret values were not accessed, copied into the repository, or recorded.
 - No Firestore export, production D1 data, R2/B2 objects, Render deployment, Worker deployment, DNS, or customer data was changed in this session. No PR was merged.
+
+
+### 2026-12-29 — Storage stack dependency clarification
+
+- Verified PRs #85, #86 and #87 are closed and merged into the integration branch `migration/cloudflare-d1` (not into `main`). This branch contains the hardened storage Worker, multi-account ledger and D1 migrations 0003–0008.
+- Confirmed those Worker and migration files are absent from `migration/cloudflare-user-data-api`, which is the head branch of PR #91. PR #90 remains based on `main`, and PR #91 remains stacked on PR #90. The storage stack is therefore not yet part of the application branch that would be deployed by either open PR.
+- Do not change PR bases or merge the storage branch blindly: these are divergent stacks and require a deliberate integration/rebase with conflict resolution and CI. The safe next step is to construct a single integration branch containing the D1 catalogue, user-data API, storage Worker and migrations, then validate the full build and migration ordering before any production action.
+- No branch merge, PR retarget, production deployment, D1 migration, Worker deployment, or data mutation was performed during this check.
