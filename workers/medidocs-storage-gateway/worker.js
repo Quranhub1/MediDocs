@@ -626,6 +626,25 @@ async function inventoryBucket(request,env) {
     if(Number(cursorResult?.meta?.changes||0)!==1) return json({success:false,error:"Inventory page was superseded by another scan request. Refresh state."},409);
     return json({success:true,complete:false,scanId:row.inventory_scan_id,pageObjects:page.count,totalObjects:totalCount,totalBytes,nextAction:"continue"});
   }
+  let finalCursor=row.inventory_scan_cursor??null;
+  if(row.provider==="backblaze-b2") {
+    const statements=[];
+    for(let offset=0;offset<page.entries.length;offset+=80) {
+      const chunk=page.entries.slice(offset,offset+80);
+      const values=chunk.map(()=>"(?,?,?,?,?,?,?,?,?,?)").join(",");
+      const args=[];
+      for(const entry of chunk) args.push(row.inventory_scan_id,bucketId,entry.key,entry.versionId,entry.size,entry.etag||null,entry.isLatest?1:0,entry.isDeleteMarker?1:0,entry.lastModified,now);
+      statements.push(env.MEDIDOCS_STORAGE_DB.prepare(
+        "INSERT INTO medidocs_storage_version_inventory(scan_id,bucket_id,object_key,provider_version_id,size_bytes,etag,is_latest,is_delete_marker,last_modified,created_at) VALUES "+values+" ON CONFLICT(scan_id,bucket_id,object_key,provider_version_id) DO NOTHING"
+      ).bind(...args));
+    }
+    finalCursor="__finalizing__";
+    statements.push(env.MEDIDOCS_STORAGE_DB.prepare(
+      "UPDATE medidocs_storage_buckets SET inventory_scan_cursor=?,inventory_scan_object_count=?,inventory_scan_bytes=?,updated_at=? WHERE id=? AND inventory_scan_id=? AND inventory_scan_cursor IS ?"
+    ).bind(finalCursor,totalCount,totalBytes,now,bucketId,row.inventory_scan_id,row.inventory_scan_cursor??null));
+    const staged=await env.MEDIDOCS_STORAGE_DB.batch(statements);
+    if(Number(staged?.[staged.length-1]?.meta?.changes||0)!==1) return json({success:false,error:"Final inventory page was superseded by another scan request. Refresh state."},409);
+  }
   let ledger,matched,reason,details;
   if(row.provider==="backblaze-b2") {
     const exact=await env.MEDIDOCS_STORAGE_DB.prepare(
@@ -650,7 +669,7 @@ async function inventoryBucket(request,env) {
   const results=await env.MEDIDOCS_STORAGE_DB.batch([
     env.MEDIDOCS_STORAGE_DB.prepare(
       "UPDATE medidocs_storage_buckets SET inventory_status=?,inventory_object_count=?,inventory_bytes=?,inventory_checked_at=?,inventory_reason=?,inventory_scan_id=NULL,inventory_scan_cursor=NULL,inventory_scan_object_count=?,inventory_scan_bytes=?,inventory_scan_started_at=NULL,updated_at=? WHERE id=? AND inventory_scan_id=? AND inventory_scan_cursor IS ?"
-    ).bind(matched?"verified":"stale",totalCount,totalBytes,now,reason,totalCount,totalBytes,now,bucketId,row.inventory_scan_id,row.inventory_scan_cursor??null),
+    ).bind(matched?"verified":"stale",totalCount,totalBytes,now,reason,totalCount,totalBytes,now,bucketId,row.inventory_scan_id,finalCursor),
     env.MEDIDOCS_STORAGE_DB.prepare(
       "INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,? WHERE changes()=1"
     ).bind(makeId(),matched?"bucket.inventory.verified":"bucket.inventory.mismatch",row.account_id,bucketId,0,JSON.stringify(details),now)
