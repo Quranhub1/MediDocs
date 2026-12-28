@@ -32,6 +32,8 @@ function setup(overrides = {}) {
       return {
         bind(...args) {
           return {
+            sql,
+            args,
             async first() {
               lookups++;
               if (!sql.includes("visibility='public'")) return null;
@@ -164,6 +166,8 @@ test("pre-provider overwrite failure restores the prior version so its public UR
       return {
         bind(...args) {
           return {
+            sql,
+            args,
             async first() {
               if (sql.includes("SELECT id,provider,account_id,bucket_id,size_bytes,state,updated_at")) return existing;
               if (sql.includes("RETURNING id") && sql.includes("reserved_bytes")) return { id: bucket.id };
@@ -228,6 +232,8 @@ test("ambiguous R2 upload failure keeps object pending and retains capacity rese
       return {
         bind(...args) {
           return {
+            sql,
+            args,
             async first() {
               if (sql.includes("SELECT id,provider,account_id,bucket_id,size_bytes,state,updated_at")) return existing;
               if (sql.includes("RETURNING id") && sql.includes("reserved_bytes")) return { id: bucket.id };
@@ -280,6 +286,8 @@ test("new upload does not call the provider when the atomic D1 reservation loses
       return {
         bind(...args) {
           return {
+            sql,
+            args,
             async first() { return null; },
             async all() { return sql.includes("FROM medidocs_storage_buckets b")?{results:[bucket]}:{results:[]}; }
           };
@@ -303,19 +311,22 @@ test("new upload does not call the provider when the atomic D1 reservation loses
 
 test("ambiguous D1 reservation response never starts a provider upload", async () => {
   let providerCalls=0;
+  let committed=false;
   const bucket={id:"r2-main",provider:"cloudflare-r2",account_id:"account-1",bucket_name:"medidocs-files",enabled:1};
   const db={
     prepare(sql) {
       return {
-        bind() {
+        bind(...args) {
           return {
-            async first() { return null; },
+            sql,
+            args,
+            async first() { return sql.includes("SELECT state FROM medidocs_storage_objects")&&committed?{state:"pending"}:null; },
             async all() { return sql.includes("FROM medidocs_storage_buckets b")?{results:[bucket]}:{results:[]}; }
           };
         }
       };
     },
-    async batch() { throw new Error("simulated lost D1 batch response"); }
+    async batch() { committed=true; throw new Error("simulated lost D1 batch response"); }
   };
   const env={MEDIDOCS_STORAGE_SECRET:"test-secret",MEDIDOCS_STORAGE_DB:db,MEDIDOCS_R2:{async put(){providerCalls++;return {size:11};}}};
   const response=await worker.fetch(new Request("https://gateway.invalid/v2/object?key=documents/new-ambiguous-d1.pdf",{
@@ -412,6 +423,8 @@ test("ambiguous B2 PUT network failure keeps the new object pending and retains 
       return {
         bind(...args) {
           return {
+            sql,
+            args,
             async first() {
               if (sql.includes("SELECT id,provider,account_id,bucket_id,size_bytes,state,updated_at")) return null;
               if (sql.includes("RETURNING id") && sql.includes("reserved_bytes")) return { id: bucket.id };
