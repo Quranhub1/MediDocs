@@ -360,6 +360,7 @@ async function deleteDynamicObject(env,key) {
   ).bind(key).first();
   if(!row) return json({success:false,error:"Ready object not found in storage ledger."},404);
   if(row.account_status!=="active") return json({success:false,error:"Storage account is not active; deletion was not started."},409);
+  if(row.provider==="backblaze-b2") return json({success:false,error:"Backblaze buckets are versioned. Deletion is disabled until every stored version can be safely removed and reconciled."},409);
   const previousVersion=row.updated_at;
   const locked=await env.MEDIDOCS_STORAGE_DB.prepare(
     "UPDATE medidocs_storage_objects SET state='pending',pending_operation='delete',pending_previous_updated_at=updated_at,updated_at=? WHERE id=? AND state='ready'"
@@ -407,6 +408,7 @@ async function dynamicObject(request,env,url) {
       "SELECT id,provider,account_id,bucket_id,size_bytes,state,updated_at FROM medidocs_storage_objects WHERE object_key=? LIMIT 1"
     ).bind(key).first();
     if(existing?.state==="pending") return json({success:false,error:"This object is already being updated. Retry shortly."},409);
+    if(existing?.provider==="backblaze-b2") return json({success:false,error:"Backblaze objects are versioned. Overwrite is disabled until prior versions can be safely retired and accounted for."},409);
     const oldSize=Number(existing?.size_bytes||0);
     const usageDelta=bytes.byteLength-oldSize;
     const reserveBytes=Math.max(0,usageDelta);
