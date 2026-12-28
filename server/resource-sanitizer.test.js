@@ -55,3 +55,93 @@ test('non-URL legacy storage paths remain available without exposing an external
   assert.equal(result.filePath, 'legacy/documents/anatomy.pdf');
   assert.equal(result.requiresAuthenticatedContent, undefined);
 });
+
+const registerResourceRoutes = require('./routes/resources');
+
+const makeResponse = () => {
+  const result = { statusCode: 200, headers: {}, body: null };
+  return {
+    result,
+    setHeader(name, value) { result.headers[name] = value; return this; },
+    status(code) { result.statusCode = code; return this; },
+    json(body) { result.body = body; return this; }
+  };
+};
+
+test('public resource collection endpoint redacts source links and disables caching', async () => {
+  const routes = {};
+  const app = { get(pathname, handler) { routes[pathname] = handler; } };
+  const d1Client = {
+    async listDocuments() {
+      return {
+        documents: [{
+          id: 'doc-a',
+          path,
+          data: {
+            title: 'Anatomy notes',
+            fileUrl: 'https://drive.google.com/file/d/private-id/view',
+            filePath: 'https://cdn.example.test/private-file'
+          }
+        }]
+      };
+    }
+  };
+  registerResourceRoutes(app, d1Client);
+  const response = makeResponse();
+
+  await routes['/api/resources/collection']({
+    query: { path: 'RESOURCES_STUDYPEDIA/course-a/semesters/sem-1/courseunits/unit-a/documents' }
+  }, response);
+
+  assert.equal(response.result.statusCode, 200);
+  assert.equal(response.result.headers['Cache-Control'], 'no-store');
+  assert.equal(response.result.body.data[0].fileUrl, undefined);
+  assert.equal(response.result.body.data[0].filePath, undefined);
+  assert.equal(response.result.body.data[0].requiresAuthenticatedContent, true);
+});
+
+test('public resource index endpoint redacts provider links in every indexed document', async () => {
+  const routes = {};
+  const app = { get(pathname, handler) { routes[pathname] = handler; } };
+  const document = {
+    id: 'doc-a',
+    path,
+    data: {
+      title: 'Anatomy notes',
+      fileUrl: 'https://drive.google.com/file/d/private-id/view',
+      downloadUrl: 'https://cdn.example.test/private-download',
+      file: { url: 'https://mega.nz/file/private' }
+    }
+  };
+  const d1Client = {
+    async listDocuments(collectionName) {
+      return {
+        documents: collectionName === 'RESOURCES_STUDYPEDIA'
+          ? [{ id: 'course-a', path: 'RESOURCES_STUDYPEDIA/course-a', data: { name: 'Course A' } }]
+          : []
+      };
+    },
+    async queryCollectionGroup(collectionName) {
+      if (collectionName === 'semesters') return {
+        documents: [{ id: 'sem-1', path: 'RESOURCES_STUDYPEDIA/course-a/semesters/sem-1', data: { name: 'Semester 1' } }]
+      };
+      if (collectionName === 'courseunits') return {
+        documents: [{ id: 'unit-a', path: 'RESOURCES_STUDYPEDIA/course-a/semesters/sem-1/courseunits/unit-a', data: { name: 'Unit A' } }]
+      };
+      if (collectionName === 'documents') return { documents: [document] };
+      return { documents: [] };
+    }
+  };
+  registerResourceRoutes(app, d1Client);
+  const response = makeResponse();
+
+  await routes['/api/resources/index']({ query: { limit: '50' } }, response);
+
+  assert.equal(response.result.statusCode, 200);
+  assert.equal(response.result.headers['Cache-Control'], 'no-store');
+  assert.equal(response.result.body.data.length, 1);
+  assert.equal(response.result.body.data[0].fileUrl, undefined);
+  assert.equal(response.result.body.data[0].downloadUrl, undefined);
+  assert.equal(response.result.body.data[0].file, undefined);
+  assert.equal(response.result.body.data[0].requiresAuthenticatedContent, true);
+});
