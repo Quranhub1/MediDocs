@@ -138,3 +138,8 @@ B2 verification compares the complete staged set against `medidocs_storage_objec
 New B2 uploads now require the provider's `x-amz-version-id` response header. The exact provider version ID is inserted into `medidocs_storage_object_versions` in the same D1 batch as logical object finalization, bucket usage adjustment, and audit event. If B2 accepts the upload but does not return a version ID, the object remains pending and its reservation is retained for reconciliation.
 
 This implementation is still incomplete: there is no version-specific delete API or pending-version-delete reconciliation yet. B2 overwrite of existing logical keys and name-only delete remain HTTP 409. Do not apply migrations 0007/0008 or deploy production until version deletion/recovery, migration sequencing, and the complete regression suite are reviewed and explicitly approved.
+
+
+### Current implementation status — B2 version deletion
+
+The version-specific historical deletion API and authenticated reconciliation endpoint are now implemented. The regression suite covers exact-version HEAD outcomes: 404 finalizes and releases bytes, 200 restores the ledger row to ready while retaining bytes, and inconclusive responses preserve pending state and accounting. B2 overwrite and latest-version deletion remain blocked. Earlier statements in this runbook describing version deletion/reconciliation as not yet implemented are superseded by this section and the implementation details above.
