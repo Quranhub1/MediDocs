@@ -530,3 +530,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Official Backblaze references consulted: S3 Delete Object semantics (versionId required for permanent version deletion) and S3-compatible app-key capabilities for ListObjectVersions. The inventory scanner requires the B2 key's listAllBucketNames capability for version listing.
 - Storage run 229 (52352613608) passed syntax but had 2 test assertion/mock failures in R2 delete audit verification and delete reconciliation. Corrected the assertions/mock in commit 93e0829485e279874eda929cf39e3534f0f274ee. Latest storage run 242 (52352890058) is validating the corrected tests and B2 guards; no pass is claimed yet.
 - No production migration, deployment, provider inventory scan, or provider object operation was performed.
+
+
+### Latest verification checkpoint — 2026-12-28
+- Latest source/test commit validated by storage run 242: 52352890058. Worker syntax checks passed and all 27 Worker tests passed, including the B2 versioning guard tests. The production build step was still running at the last inspection; final workflow success is pending.
+- General CI run 821 (52352049545) passed lint, production build, and build-output verification on the inventory-scanner changes before the final delete/B2 guard additions. Those later changes are confined to the storage Worker, tests, migrations, and docs; the storage workflow includes the full production build.
+- PR #85, #86, and #87 are open, draft, unmerged, and currently report mergeable=true. PR #87 head at this checkpoint: 3a01cf30a954053c5c9b889588d6401d554dfc97.
+- The current implementation is R2-only for destructive deletion. B2 overwrite and delete operations are fail-closed pending a version-aware storage ledger/retention workflow; B2 new-key uploads remain possible after inventory verification.
+- No production migration, Worker deployment, D1 mutation, provider inventory scan, provider object mutation, Render deployment, DNS change, or secret change was performed.
