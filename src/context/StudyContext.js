@@ -10,7 +10,6 @@ import {
   query,
   orderBy,
   getDocs,
-  onSnapshot,
   runTransaction,
   limit
 } from 'firebase/firestore';
@@ -48,6 +47,10 @@ const getDateKey = (date) => {
 const normalizeDate = (value) => {
   if (!value) return null;
   if (typeof value.toDate === 'function') return value.toDate();
+  if (typeof value === 'object') {
+    const seconds = Number(value.seconds ?? value._seconds);
+    if (Number.isFinite(seconds)) return new Date(seconds * 1000);
+  }
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 };
@@ -73,20 +76,32 @@ export const StudyProvider = ({ children }) => {
   const [learningStatsByCourse, setLearningStatsByCourse] = useState({});
   const [recentDocuments, setRecentDocuments] = useState([]);
 
+  const requestStudyApi = useCallback(async (path, method = 'GET', body = null) => {
+    if (!currentUser?.getIdToken) throw new Error('Sign in is required');
+    const token = await currentUser.getIdToken();
+    const response = await fetch(path, {
+      method,
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...(body !== null ? { 'Content-Type': 'application/json' } : {})
+      },
+      ...(body !== null ? { body: JSON.stringify(body) } : {})
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) throw new Error(result.error || `Study API returned HTTP ${response.status}`);
+    return result;
+  }, [currentUser]);
+
   const loadStreak = useCallback(async () => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setStreak(emptyStreak);
       setLearningStatsByCourse({});
       return;
     }
     try {
-      const snap = await getDoc(doc(db, 'userStudyData', currentUser.uid));
-      if (!snap.exists()) {
-        setStreak(emptyStreak);
-        setLearningStatsByCourse({});
-        return;
-      }
-      const data = snap.data();
+      const result = await requestStudyApi('/api/study/data');
+      const data = result.data || {};
       const totalStudySeconds =
         Number(data.totalStudySeconds) ||
         Math.round((Number(data.totalStudyTime) || 0) * 60);
@@ -102,9 +117,9 @@ export const StudyProvider = ({ children }) => {
         activityByCourse: data.activityByCourse || {}
       });
     } catch (error) {
-      console.error('[STUDY] Failed to load streak:', error);
+      console.error('[STUDY] Failed to load D1 study statistics:', error);
     }
-  }, [currentUser]);
+  }, [currentUser, requestStudyApi]);
 
   const loadRecentDocuments = useCallback(async () => {
     if (!currentUser || currentUser.isAnonymous || !db) {
@@ -239,95 +254,41 @@ export const StudyProvider = ({ children }) => {
       return undefined;
     }
 
-    const unsubscribeStudy = onSnapshot(
-      doc(db, 'userStudyData', currentUser.uid),
-      (snap) => {
-        const data = snap.exists() ? snap.data() : {};
-        const totalStudySeconds =
-          Number(data.totalStudySeconds) ||
-          Math.round((Number(data.totalStudyTime) || 0) * 60);
-        setLearningStatsByCourse(data.learningStatsByCourse || {});
-        setStreak((prev) => ({
-          ...prev,
-          current: Number(data.currentStreak) || 0,
-          longest: Number(data.longestStreak) || 0,
-          lastStudyDate: normalizeDate(data.lastStudyDate),
-          totalStudyTime: Math.floor(totalStudySeconds / 60),
-          totalStudySeconds,
-          documentsViewed: Number(data.documentsViewed) || 0,
-          documentsDownloaded: Number(data.documentsDownloaded) || 0,
-          activityByCourse: data.activityByCourse || {}
-        }));
-      },
-      (error) => console.error('[REALTIME] Study data listener failed:', error)
-    );
+    void loadStreak();
+    const refreshId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadStreak();
+    }, 30000);
 
-    // Child collections are loaded only when their corresponding feature opens.
-    // Keep the aggregate study document as the sole realtime listener.
-
-    return () => {
-      unsubscribeStudy();
-    };
-  }, [currentUser]);
+    // D1 uses bounded polling instead of a Firestore realtime listener.
+    return () => window.clearInterval(refreshId);
+  }, [currentUser, loadStreak]);
 
   // The realtime userStudyData listener above already keeps streak totals current.
   // Avoid issuing an extra getDoc after every study-time flush; doing so can
   // amplify Firestore quota exhaustion without adding useful UI state.
   const recordStudySession = async (durationMinutes = 0) => {
-    if (!currentUser || currentUser.isAnonymous || !db) return false;
+    if (!currentUser || currentUser.isAnonymous) return false;
     if (durationMinutes === 5) {
       console.warn('[STUDY TIME] Ignoring deprecated synthetic 5-minute session.');
       return false;
     }
 
+    const addedMinutes = Math.max(0, Number(durationMinutes) || 0);
+    const seconds = Math.floor(addedMinutes * 60);
+    if (seconds < 1) return false;
     setLoading(true);
     try {
-      const docRef = doc(db, 'userStudyData', currentUser.uid);
-      const snapshot = await getDoc(docRef);
-      const today = new Date().toDateString();
-      const yesterday = new Date(Date.now() - 86400000).toDateString();
-
-      const old = snapshot.exists() ? snapshot.data() : {};
-      const lastDate = normalizeDate(old.lastStudyDate);
-      const lastDateString = lastDate?.toDateString();
-      const current = Number(old.currentStreak) || 0;
-      const longest = Number(old.longestStreak) || 0;
-      const total = Number(old.totalStudyTime) || 0;
-
-      let newStreak = 1;
-      if (lastDateString === today) newStreak = Math.max(current, 1);
-      else if (lastDateString === yesterday) newStreak = current + 1;
-
-      const newLongest = Math.max(longest, newStreak);
-      const addedMinutes = Math.max(0, Number(durationMinutes) || 0);
-      const newTotal = total + addedMinutes;
-      const todayKey = getDateKey(new Date());
-      const dailyStudySeconds = { ...(old.dailyStudySeconds || {}) };
-      dailyStudySeconds[todayKey] = (Number(dailyStudySeconds[todayKey]) || 0) + (addedMinutes * 60);
-
-      await setDoc(docRef, {
-        currentStreak: newStreak,
-        longestStreak: newLongest,
-        lastStudyDate: serverTimestamp(),
-        totalStudyTime: newTotal,
-        totalStudySeconds: newTotal * 60,
-        dailyStudySeconds,
-        updatedAt: serverTimestamp()
-      }, { merge: true });
-
-      setStreak((previous) => ({
-        ...previous,
-        current: newStreak,
-        longest: newLongest,
-        lastStudyDate: new Date(),
-        totalStudyTime: newTotal,
-        totalStudySeconds: newTotal * 60
-      }));
-
-      await checkAndAwardBadges(newStreak, durationMinutes);
+      await requestStudyApi('/api/study/time', 'POST', {
+        seconds,
+        wholeMinutes: Math.floor(addedMinutes),
+        dateKey: getDateKey(new Date()),
+        status: 'active'
+      });
+      await loadStreak();
+      await checkAndAwardBadges(streak.current + 1, durationMinutes);
       return true;
     } catch (error) {
-      console.error('[STUDY] Failed to record study session:', error);
+      console.error('[STUDY] Failed to record study session in D1:', error);
       return false;
     } finally {
       setLoading(false);
