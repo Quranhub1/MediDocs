@@ -269,3 +269,26 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Latest code-head general CI run `52330535892`: lint passed; production build and output verification were still running at the last poll.
 - GitHub's PR API returned `mergeable=null` / `mergeable_state=unknown` immediately after the progress-only head update, so mergeability is being recalculated. PR remains open, draft, and unmerged.
 - No production migration or deployment was performed.
+
+
+## 2026-12-28 — B2 ambiguous upload correction and stack review
+
+### Review findings
+- Latest PR #87 head before this correction (a398392d86b1b8e9180a62379bd3c48ee02480f6) passed both workflows: storage feature checks run 52330707622 and general CI run 52330707649. The storage job passed Worker syntax, the Node storage test suite, and production build; general CI passed lint, production build, and output verification.
+- Deeper source review found that the multi-account dynamicB2Fetch() path did not classify a thrown network error from a B2 PUT as ambiguous, even though the legacy signAndFetch() path already did. That could incorrectly release a reservation and roll back D1 state after B2 had accepted the object.
+- Fixed dynamicB2Fetch() so PUT transport exceptions carry providerOutcomeAmbiguous=true; non-PUT network errors retain their ordinary error behavior.
+- Confirmed the multi-account R2 upload already checks that MEDIDOCS_R2 exists before marking the provider outcome ambiguous and dispatching the PUT. No R2 preflight change was needed.
+- Added a regression test that simulates a B2 connection reset after dispatch and asserts HTTP 503, reconciliationRequired=true, retained pending state, and no reservation release.
+- Code commit: ee8fb10784b7b93600ab4d9e858eddee09bf7acd.
+- Test commit: 5699286b9c56b44951900f9a6f5be62e951fb05a.
+
+### Stacked PR review
+- PR #85 remains open/draft/unmerged, based on migration/cloudflare-d1; PR #86 remains open/draft/unmerged, based on PR #85's feature/backblaze-b2-storage; PR #87 remains open/draft/unmerged, based on PR #86's feature/multi-account-storage-ledger.
+- Historical pull-request CI runs for #85 (52178438131) and #86 (52181122754) failed in ESLint before build. The #85 merge result had a server.js parsing error; the #86 merge result had a zero-warning lint failure. These are older runs on earlier merge commits, not evidence that the latest #87 head fails. However, the parent PRs need fresh validation after the stack is reconciled; do not merge the stack based solely on #87's green checks.
+- Current #87 CI was green on the pre-correction head; the new B2 regression requires fresh CI on the latest head.
+
+### Production impact and next steps
+- No production Worker deployment, D1 migration, D1/data mutation, bucket mutation, secret change, Render deployment, or DNS change was performed.
+- Migration 0004 remains unapplied in production.
+- Next: verify the new B2 regression and both workflows on the updated PR #87 head; inspect the full reconciliation code and test concurrent finalize/rollback paths; rerun validation for the stacked parent PRs and resolve any remaining parent-branch checks before considering merge.
+- Keep PRs #85/#86/#87 in draft and do not deploy or apply production migrations without explicit approval.
