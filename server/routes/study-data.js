@@ -54,6 +54,44 @@ module.exports = function registerStudyDataRoutes(app, d1Client, authenticateUse
     }
   });
 
+  app.post('/api/study/document-event', async (req, res) => {
+    try {
+      const actor = await actorFor(req, res);
+      if (!actor) return;
+      const documentId = String(req.body?.documentId || '').slice(0, 500);
+      const eventType = String(req.body?.eventType || '');
+      if (!documentId || !['view', 'download', 'progress'].includes(eventType)) {
+        return res.status(400).json({ success: false, error: 'Invalid study document event' });
+      }
+      const metadataInput = req.body?.metadata && typeof req.body.metadata === 'object' && !Array.isArray(req.body.metadata)
+        ? req.body.metadata
+        : {};
+      const metadata = {};
+      const allowedFields = ['courseId', 'courseName', 'course', 'unitName', 'unit', 'title', 'documentTitle', 'fileName', 'fileType', 'status', 'fullPath'];
+      for (const field of allowedFields) {
+        if (typeof metadataInput[field] === 'string') metadata[field] = metadataInput[field].slice(0, field === 'fullPath' ? 1200 : 240);
+      }
+      const statId = encodeURIComponent(documentId).slice(0, 1200);
+      const payload = {
+        userId: actor.uid,
+        documentId,
+        statId,
+        eventType,
+        metadata,
+        viewToken: crypto.randomUUID().replace(/-/g, '')
+      };
+      if (eventType === 'progress') {
+        payload.seconds = Math.max(0, Math.min(90, Math.floor(Number(req.body?.seconds) || 0)));
+        if (req.body?.progressPercent != null) payload.progressPercent = Math.max(0, Math.min(100, Number(req.body.progressPercent) || 0));
+      }
+      const result = await d1Client.recordStudyDocumentEvent(payload);
+      return res.json({ success: true, newlyViewed: result.newlyViewed === true });
+    } catch (error) {
+      console.error('[STUDY_DATA] Document event failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'Unable to save document study activity' });
+    }
+  });
+
   app.get('/api/study/collections/:collection', async (req, res) => {
     try {
       const actor = await actorFor(req, res);
