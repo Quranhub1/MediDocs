@@ -9,7 +9,7 @@ const asData = (item) => ({ id: item.id, ...(item.data || {}), fullPath: item.pa
 const parseDate = (value) => {
   if (!value) return 0;
   if (typeof value === 'number') return value < 1e12 ? value * 1000 : value;
-  if (typeof value === 'object' && Number.isFinite(value.seconds)) return value.seconds * 1000;
+  if (typeof value === 'object') { const seconds = Number(value.seconds ?? value._seconds); if (Number.isFinite(seconds)) return seconds * 1000; }
   const parsed = new Date(value).getTime();
   return Number.isFinite(parsed) ? parsed : 0;
 };
