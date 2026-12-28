@@ -312,3 +312,34 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The previous B2 network-outcome fix and regression passed both storage and general CI: storage run 52331751548 and general CI run 52331751568. The progress-only commit f340da117fe3e890f78c203851068b922a3731b1 also passed storage run 52331824926.
 - CI for the new cache-failure tests is running on PR #87 head fcef92b018bf3a2331416d3719da704ad5ade260: storage run 52332226926 and general CI run 52332226897. At this log update, both are still in progress; do not mark the latest cache-failure change validated until they complete.
 - PR #87 remains draft/open/unmerged and targets feature/multi-account-storage-ledger. Parent PRs #85 and #86 remain draft/open/unmerged. No production deployment, D1 migration, storage mutation, secret change, Render deployment, or DNS change was performed.
+
+
+## 2026-12-28 — Stacked PR lint repair and registration consistency
+
+### Parent PR findings and fixes
+- Reviewed the failed parent CI logs. PR #85's historical merge check failed on a malformed trailing-slash regex in `server.js` (two call sites), plus three unused Firestore imports inherited from the D1 migration base. The regex is now correctly `/\/$/`; the unused imports were removed.
+- PR #86's historical merge check failed on an ESLint `no-useless-escape` warning in the filename sanitizer. Replaced the escaped slash with the equivalent `\x2f` character escape. The sanitizer still replaces both slash directions and reserved filename characters.
+- Added concise documentation for gateway URL normalization and filename sanitization.
+- PR #85 changes: commits `2632f9be385d9d997070051331278467f2527964`, `5efb4251175fe58aeafed2fccdd8b094c8d086e3`, `cf04d319db91da7bff4fba427e672a9586bd16ef`.
+- PR #86 changes: commits `d596d8f4cdb2dae1293b3bc79aab5692f7fe35a1`, `349c5ed3c45dd132b8622cf7564612ab114a4e08`, `97796d88769e693e7b22f788056d20ddb599381a`.
+
+### Registration consistency fix
+- Multi-account registration previously committed account and bucket rows in one D1 batch, then wrote the registration audit event separately. An audit insert failure could leave registered rows despite the API reporting failure.
+- Moved the registration audit event into the same D1 batch as account and bucket creation. New accounts remain `paused` until provider verification succeeds, and the response now reports that actual state.
+- Applied the consistency fix to PR #86 and PR #87.
+- Added a PR #87 regression test asserting paused response state and a three-statement atomic D1 batch containing account, bucket, and audit event.
+- PR #87 implementation commit: `8659efc6e8bcf870ea0b2f94cfc2ef21dd9b2a1d`; test commit: `5f316e889aa18c3613520b043f3e0a5b865e33b6`.
+
+### Validation and branch state
+- PR #87 cache-failure tests and the then-current code passed storage checks run `52332360920` and general CI run `52332360593`.
+- PR #86 storage feature workflow run `52333031229` passed syntax and build on the updated parent branch.
+- General CI run `52333015553` was on an earlier merge ref before the final PR #85 regex/import fixes and failed lint on that stale source. Do not treat it as validation of the corrected branch.
+- PR #85's current merge ref after the fixes is `bdbf0273bf9402813f9b7ff0fc0d46453b4a2cf3`; PR #86's current merge ref is `2e5f6c8248bdef7f4a609cc4f29026b3b428bfe0`. Fresh general CI results for those corrected merge refs have not yet been confirmed.
+- PR #87 latest head at this checkpoint is `5f316e889aa18c3613520b043f3e0a5b865e33b6`; the latest registration test has not yet been CI-confirmed. PR #87 mergeability is recalculating after its base branch advanced.
+- All three PRs remain open, draft, and unmerged. Review/merge order remains #85 → #86 → #87.
+
+### Production impact and next steps
+- No production Worker deployment, D1 migration, D1/data mutation, bucket mutation, secret change, Render deployment, DNS change, or provider object operation was performed.
+- Migration 0004 remains unapplied in production.
+- Next: obtain fresh general CI for corrected PR #85/#86 merge refs; verify the new PR #87 registration test on its latest merge ref; inspect the full D1 reconciliation concurrency and rollback tests; only then consider a review-ready stack.
+- Keep all PRs in draft. Do not merge, deploy, or apply production migrations without explicit approval.
