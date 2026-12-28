@@ -168,9 +168,9 @@ test('Firebase Storage download tokens are redacted and converted to authenticat
   });
 
   assert.equal(result.fileUrl, undefined);
-  assert.equal(result.requiresAuthenticatedContent, undefined);
-  assert.equal(result.requiresFirebaseStorageAuth, true);
-  assert.equal(result.legacyStorageBucket, 'medidocs.appspot.com');
-  assert.equal(result.legacyStoragePath, 'RESOURCES/file.pdf');
+  assert.equal(result.requiresAuthenticatedContent, true);
+  assert.equal(result.requiresFirebaseStorageAuth, undefined);
+  assert.equal(result.legacyStorageBucket, undefined);
+  assert.equal(result.legacyStoragePath, undefined);
   assert.equal(JSON.stringify(result).includes('private-token'), false);
 });
