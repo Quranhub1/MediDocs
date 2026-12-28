@@ -1,5 +1,3 @@
-'use strict';
-
 const crypto = require('crypto');
 
 const ALLOWED_COLLECTIONS = new Set([
@@ -20,7 +18,7 @@ module.exports = function registerStudyDataRoutes(app, d1Client, authenticateUse
   const validCollection = (value) => ALLOWED_COLLECTIONS.has(String(value || ''));
   const validId = (value) => {
     const id = String(value || '');
-    return id.length > 0 && id.length <= 1200 && !id.includes('/') && id !== '.' && id !== '..' && !/[\u0000-\u001f]/.test(id);
+    return /^[A-Za-z0-9._~%:-]{1,1200}$/.test(id) && id !== '.' && id !== '..';
   };
 
   app.get('/api/user/quiz-progress', async (req, res) => {
