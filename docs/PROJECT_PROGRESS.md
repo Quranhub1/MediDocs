@@ -548,3 +548,10 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Documented the concurrency guarantees and the remaining external-provider-change limitation in docs/STORAGE_RECONCILIATION.md; commit 25d9777275892f2b534783eb930bbf7ff29f12bb.
 - The latest commits do not yet have a reported GitHub Actions run or status check. Do not treat the new concurrency tests as validated until the workflow runs. The prior 27-test/build pass was on the preceding code head.
 - PR #87 currently reports mergeable=false immediately after the latest updates; refresh metadata after checks settle. No merge, production migration, deployment, D1 mutation, provider inventory scan, or provider object operation was performed.
+
+
+### Follow-up CI results — 2026-12-28
+- Storage run 248 (52354290336) completed successfully on code commit 68030e680a5edbb72ce79bf495c6552b13f289a2: server syntax, Worker syntax, the existing Worker suite, and production build all passed.
+- Storage run 250 (52354329148) on test commit e086feecac6ef6b26efd28bed8247f3b696744ea has passed server syntax, Worker syntax, and the expanded Worker test suite including the new inventory/delete concurrency regression. Its production build was still running at the last check.
+- Storage run 252 (52354389932) and run 254 (52354442287) were also running due subsequent documentation/progress commits; these commits do not change runtime code. Await final build conclusion for run 250 before declaring the latest source/test state fully green.
+- PR #87 refreshed to mergeable=true; all three stacked PRs remain open, draft, and unmerged.
