@@ -555,3 +555,13 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Storage run 250 (52354329148) on test commit e086feecac6ef6b26efd28bed8247f3b696744ea has passed server syntax, Worker syntax, and the expanded Worker test suite including the new inventory/delete concurrency regression. Its production build was still running at the last check.
 - Storage run 252 (52354389932) and run 254 (52354442287) were also running due subsequent documentation/progress commits; these commits do not change runtime code. Await final build conclusion for run 250 before declaring the latest source/test state fully green.
 - PR #87 refreshed to mergeable=true; all three stacked PRs remain open, draft, and unmerged.
+
+
+## 2026-12-28 — Backblaze version-ledger foundation
+
+- Rechecked the latest PR #87 head and CI. Storage workflow run 251 and general CI run 840 passed on the concurrency regression test commit; storage workflow run 253 and general CI run 841 passed on the reconciliation documentation commit. PR #87 remains draft, open, unmerged, and mergeable.
+- Started the version-aware B2 accounting work. Added migration `0007_storage_object_versions.sql` with a durable per-version ledger keyed by bucket, object key, and provider version ID. It records full stored bytes for every retained non-delete-marker version and tracks delete markers separately as zero-byte metadata.
+- Updated `docs/STORAGE_RECONCILIATION.md` with the accounting invariants and rollout boundary. The migration is schema-only: it does not backfill provider versions, change usage counters, enable B2 overwrite/delete, or touch production.
+- B2 overwrites and name-only deletes remain HTTP 409. This is intentional until paginated version inventory is staged and compared by exact version IDs, B2 PUT responses persist their provider version IDs, and version-specific delete/reconciliation is implemented and tested.
+- PR #87 remains on `feature/storage-hardening`; no merge, production migration, Worker deployment, D1 mutation, provider inventory scan, provider object mutation, Render deployment, DNS change, or secret change was performed.
+- Next: implement version-aware B2 inventory staging and exact-set reconciliation; add B2 version-specific upload finalization and delete state machine; test multiple versions, delete markers, pagination, ambiguous deletes, and capacity accounting; then run storage CI and update this log again.
