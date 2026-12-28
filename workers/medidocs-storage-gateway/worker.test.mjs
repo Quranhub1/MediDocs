@@ -705,7 +705,7 @@ test("confirmed R2 deletion removes the D1 object and decrements bucket usage at
   assert.equal(providerDeletes,1);
   assert.match(batchStatements[0].sql,/DELETE FROM medidocs_storage_objects/);
   assert.match(batchStatements[1].sql,/used_bytes=MAX\(0,used_bytes-\?\)/);
-  assert.match(batchStatements[2].sql,/object.deleted/);
+  assert.equal(batchStatements[2].args[1],"object.deleted");
 });
 
 test("ambiguous R2 deletion retains a pending object for reconciliation", async () => {
@@ -727,7 +727,7 @@ test("delete reconciliation finalizes only after provider HEAD confirms the obje
   const row={id:"object-delete-3",object_key:"documents/private/removed.pdf",provider:"cloudflare-r2",account_id:"account-1",bucket_id:"r2-main",size_bytes:11,state:"pending",pending_operation:"delete",updated_at:"2026-12-28T12:00:00.000Z"};
   let batchStatements=[];
   const db={
-    prepare(sql){return {bind(){return {async first(){return row;},async all(){return {results:[row]};}};}};},
+    prepare(sql){return {sql,bind(){return {sql,async first(){return row;},async all(){return {results:[row]};}};}};},
     async batch(items){batchStatements=items;return [{meta:{changes:1}},{meta:{changes:1}},{meta:{changes:1}}];}
   };
   const env={MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",MEDIDOCS_R2:{async head(){return null;}}};
