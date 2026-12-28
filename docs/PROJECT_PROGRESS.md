@@ -391,6 +391,6 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - PR #87 latest code merge-ref storage workflow `52348430037` (run #148) — **PASS**: Worker syntax, all 16 Worker tests (including atomic reservation and ambiguous D1 response cases), and production build.
 - PR #87 latest code merge-ref general CI `52348430038` (run #792) — **PASS**: lint, production build and build-output verification.
 - PR #87 push-triggered storage workflow `52348422773` (run #147) — **PASS**.
-- The latest PR #87 branch head is `9769307e5be4bcfd10b3f99ce76bd34a9f081dcb`; this is a progress-log-only commit after the validated code head `cf0f740da429caaa167a826b788734b899823d08`. The source code is unchanged by that documentation commit.
+- The latest validated PR #87 code head is `cf0f740da429caaa167a826b788734b899823d08`. The later commits `9769307e5be4bcfd10b3f99ce76bd34a9f081dcb` and `9ccccefbc4920f100d5d396b7404eec813af0497` update only this progress log; they do not change source code.
 - PR #85, #86 and #87 are all open, draft, unmerged and currently reported mergeable. Correct merge order remains #85 → #86 → #87.
 - No production resources or data were changed. Keep the stack unmerged and do not deploy/apply migrations until explicit approval.
