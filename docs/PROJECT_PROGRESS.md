@@ -139,3 +139,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Once the hostname is available: create a dedicated asset hostname, attach it to the appropriate public asset origin/Worker, configure TLS and cache behavior, and test DNS, response headers, cache status, and purge behavior.
 - Do not enable the R2 `r2.dev` endpoint as a shortcut for private documents.
 - No DNS, zone, custom domain, Worker, R2, cache, production secret, or production data settings were changed during this re-check.
+
+
+### Follow-up clarification — existing Render production hostname
+
+- Render service `MediDocs` was inspected directly. It is a free Node web service on branch `main`, deployed at `https://medidocs.onrender.com`; Render reports no custom domain configuration and the service cache profile is `no-cache`.
+- This hostname remains the MediDocs application origin. It is not a Cloudflare-managed DNS zone, so Cloudflare cannot attach a Worker route or R2 custom domain beneath `medidocs.onrender.com`.
+- The already-deployed storage Worker has its own enabled `workers.dev` hostname: `https://medidocs-storage-gateway.kaigwaakram123.workers.dev`. This can serve as the CDN/edge API hostname without purchasing a domain, but the currently deployed Worker does not expose a verified anonymous, cacheable public-asset delivery route. Existing private object reads require Bearer authentication and return `private, no-store`.
+- Recommended no-new-domain design: retain `https://medidocs.onrender.com` for the application; use the existing Worker `workers.dev` hostname as the separate edge asset hostname after implementing a public-only delivery route that checks D1 visibility, supports immutable/versioned object URLs, applies explicit public cache headers, and uses Cloudflare Cache API safely. Keep all private documents authenticated and `private, no-store`.
+- This follow-up was inspection/documentation only. No Render, Cloudflare, Worker, DNS, production code, or data configuration was changed.
