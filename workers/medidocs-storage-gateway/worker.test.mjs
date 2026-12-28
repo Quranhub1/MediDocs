@@ -182,7 +182,11 @@ test("pre-provider overwrite failure restores the prior version so its public UR
         }
       };
     },
-    async batch() { throw new Error("D1 finalization must not run after provider failure"); }
+    async batch(statements) {
+      assert.match(statements[0].sql,/SET state='pending'/);
+      assert.match(statements[1].sql,/reserved_bytes=reserved_bytes\+\?/);
+      return [{meta:{changes:1}},{meta:{changes:1}}];
+    }
   };
   const env = {
     MEDIDOCS_STORAGE_SECRET: "test-secret",
@@ -243,7 +247,12 @@ test("ambiguous R2 upload failure keeps object pending and retains capacity rese
         }
       };
     },
-    async batch() { throw new Error("D1 finalization must not run after ambiguous provider response"); }
+    async batch(statements) {
+      assert.match(statements[0].sql,/SET state='pending'/);
+      assert.match(statements[1].sql,/reserved_bytes=reserved_bytes\+\?/);
+      objectState="pending";
+      return [{meta:{changes:1}},{meta:{changes:1}}];
+    }
   };
   const env = {
     MEDIDOCS_STORAGE_SECRET: "test-secret",
@@ -259,6 +268,62 @@ test("ambiguous R2 upload failure keeps object pending and retains capacity rese
   assert.equal(objectState, "pending");
   assert.equal(restored, false);
   assert.equal(reservationReleased, false);
+});
+
+
+test("new upload does not call the provider when the atomic D1 reservation loses a capacity race", async () => {
+  let providerCalls=0;
+  let batchStatements=[];
+  const bucket={id:"r2-main",provider:"cloudflare-r2",account_id:"account-1",bucket_name:"medidocs-files",enabled:1};
+  const db={
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            async first() { return null; },
+            async all() { return sql.includes("FROM medidocs_storage_buckets b")?{results:[bucket]}:{results:[]}; }
+          };
+        }
+      };
+    },
+    async batch(statements) {
+      batchStatements=statements;
+      return [{meta:{changes:0}},{meta:{changes:0}}];
+    }
+  };
+  const env={MEDIDOCS_STORAGE_SECRET:"test-secret",MEDIDOCS_STORAGE_DB:db,MEDIDOCS_R2:{async put(){providerCalls++;return {size:11};}}};
+  const response=await worker.fetch(new Request("https://gateway.invalid/v2/object?key=documents/new-race.pdf",{
+    method:"PUT",headers:{authorization:"Bearer test-secret","content-type":"application/pdf"},body:"replacement"
+  }),env);
+  assert.equal(response.status,507);
+  assert.equal(providerCalls,0);
+  assert.match(batchStatements[0].sql,/WHERE EXISTS/);
+  assert.match(batchStatements[1].sql,/changes\(\)=1/);
+});
+
+test("ambiguous D1 reservation response never starts a provider upload", async () => {
+  let providerCalls=0;
+  const bucket={id:"r2-main",provider:"cloudflare-r2",account_id:"account-1",bucket_name:"medidocs-files",enabled:1};
+  const db={
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            async first() { return null; },
+            async all() { return sql.includes("FROM medidocs_storage_buckets b")?{results:[bucket]}:{results:[]}; }
+          };
+        }
+      };
+    },
+    async batch() { throw new Error("simulated lost D1 batch response"); }
+  };
+  const env={MEDIDOCS_STORAGE_SECRET:"test-secret",MEDIDOCS_STORAGE_DB:db,MEDIDOCS_R2:{async put(){providerCalls++;return {size:11};}}};
+  const response=await worker.fetch(new Request("https://gateway.invalid/v2/object?key=documents/new-ambiguous-d1.pdf",{
+    method:"PUT",headers:{authorization:"Bearer test-secret","content-type":"application/pdf"},body:"replacement"
+  }),env);
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).reconciliationRequired,true);
+  assert.equal(providerCalls,0);
 });
 
 test("admin reconciliation finalizes a provider object that matches pending metadata", async () => {
@@ -367,7 +432,13 @@ test("ambiguous B2 PUT network failure keeps the new object pending and retains 
         }
       };
     },
-    async batch() { throw new Error("D1 finalization must not run after an ambiguous B2 response"); }
+    async batch(statements) {
+      assert.match(statements[0].sql,/INSERT INTO medidocs_storage_objects/);
+      assert.match(statements[0].sql,/WHERE EXISTS/);
+      assert.match(statements[1].sql,/reserved_bytes=reserved_bytes\+\?/);
+      objectState="pending";
+      return [{meta:{changes:1}},{meta:{changes:1}}];
+    }
   };
   const env = {
     MEDIDOCS_STORAGE_SECRET: "test-secret",
