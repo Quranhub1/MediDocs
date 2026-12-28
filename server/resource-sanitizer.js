@@ -8,7 +8,7 @@ const parseFirebaseStorageUrl = (value) => {
   try {
     const parsed = new URL(value.trim());
     if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'firebasestorage.googleapis.com') return null;
-    const match = parsed.pathname.match(/^\\/v0\\/b\\/([^/]+)\\/o\\/(.+)$/);
+    const match = parsed.pathname.match(/^\/v0\/b\/([^/]+)\/o\/(.+)$/);
     if (!match) return null;
     const bucket = decodeURIComponent(match[1]);
     const objectPath = decodeURIComponent(match[2]);
