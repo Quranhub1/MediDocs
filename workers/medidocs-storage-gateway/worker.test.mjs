@@ -738,3 +738,28 @@ test("delete reconciliation finalizes only after provider HEAD confirms the obje
   assert.match(batchStatements[0].sql,/DELETE FROM medidocs_storage_objects/);
   assert.match(batchStatements[1].sql,/used_bytes=MAX\(0,used_bytes-\?\)/);
 });
+
+
+test("Backblaze overwrite is blocked until prior object versions can be accounted for", async () => {
+  const existing={id:"b2-object",provider:"backblaze-b2",account_id:"account-b2",bucket_id:"b2-primary-bucket",size_bytes:7,state:"ready",updated_at:"2026-12-28T12:00:00.000Z"};
+  let providerCalls=0;
+  const db={prepare(sql){return {bind(){return {async first(){return existing;},async all(){return {results:[]};},async run(){return {meta:{changes:1}};}};}};}};
+  const env={MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",B2_KEY_ID:"key",B2_APPLICATION_KEY:"secret"};
+  const response=await worker.fetch(new Request("https://gateway.test/v2/object?key=documents%2Fprivate%2Fexisting.pdf",{method:"PUT",headers:{authorization:"Bearer test-secret","content-type":"application/pdf","content-length":"3"},body:"new"}),env);
+  const data=await response.json();
+  assert.equal(response.status,409);
+  assert.match(data.error,/versioned/);
+  assert.equal(providerCalls,0);
+});
+
+test("Backblaze deletion is blocked because name-only DELETE retains old versions", async () => {
+  const row={id:"b2-object",object_key:"documents/private/existing.pdf",provider:"backblaze-b2",account_id:"account-b2",bucket_id:"b2-primary-bucket",size_bytes:7,state:"ready",updated_at:"2026-12-28T12:00:00.000Z",account_status:"active"};
+  let updates=0;
+  const db={prepare(sql){return {bind(){return {async first(){return row;},async run(){updates++;return {meta:{changes:1}};}};}};}};
+  const env={MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret"};
+  const response=await worker.fetch(new Request("https://gateway.test/v2/object?key=documents%2Fprivate%2Fexisting.pdf",{method:"DELETE",headers:{authorization:"Bearer test-secret"}}),env);
+  const data=await response.json();
+  assert.equal(response.status,409);
+  assert.match(data.error,/versioned/);
+  assert.equal(updates,0);
+});
