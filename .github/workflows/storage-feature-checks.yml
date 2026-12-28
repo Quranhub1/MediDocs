@@ -14,7 +14,7 @@ on:
       - 'server.js'
       - 'src/components/AdminDashboard.js'
       - 'workers/medidocs-storage-gateway/**'
-      - 'migrations/d1/0003_multi_account_storage.sql'
+      - 'migrations/d1/**'
       - 'package.json'
       - 'package-lock.json'
 
