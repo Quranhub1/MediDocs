@@ -330,6 +330,15 @@ app.put('/api/profile', async (req, res) => {
     const patch = {};
     if (typeof input.name === 'string') patch.name = input.name.trim().slice(0, 100);
     if (typeof input.phone === 'string') patch.phone = input.phone.trim().slice(0, 40);
+    if (typeof input.photoURL === 'string') {
+      let photoUrl;
+      try { photoUrl = new URL(input.photoURL); } catch { return res.status(400).json({ success: false, error: 'Invalid profile photo URL' }); }
+      if (photoUrl.protocol !== 'https:' || photoUrl.hostname !== 'res.cloudinary.com') {
+        return res.status(400).json({ success: false, error: 'Profile photo must be hosted securely on Cloudinary' });
+      }
+      patch.photoURL = photoUrl.toString();
+      patch.photoUpdatedAt = new Date().toISOString();
+    }
     if (input.lastLoginAt) patch.lastLoginAt = new Date().toISOString();
     if (!existing.uid) {
       patch.uid = user.uid;
