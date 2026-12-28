@@ -148,3 +148,38 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The already-deployed storage Worker has its own enabled `workers.dev` hostname: `https://medidocs-storage-gateway.kaigwaakram123.workers.dev`. This can serve as the CDN/edge API hostname without purchasing a domain, but the currently deployed Worker does not expose a verified anonymous, cacheable public-asset delivery route. Existing private object reads require Bearer authentication and return `private, no-store`.
 - Recommended no-new-domain design: retain `https://medidocs.onrender.com` for the application; use the existing Worker `workers.dev` hostname as the separate edge asset hostname after implementing a public-only delivery route that checks D1 visibility, supports immutable/versioned object URLs, applies explicit public cache headers, and uses Cloudflare Cache API safely. Keep all private documents authenticated and `private, no-store`.
 - This follow-up was inspection/documentation only. No Render, Cloudflare, Worker, DNS, production code, or data configuration was changed.
+
+
+## 2026-12-28 — Public asset CDN route implementation
+
+### Implemented on `feature/storage-hardening` (PR #87; draft, unmerged)
+- Added anonymous `GET /v2/public-assets?key=<object-key>&v=<updated_at>` delivery on the existing `medidocs-storage-gateway` Worker hostname.
+- Every public asset request checks the D1 object registry for the exact key, current version, `visibility='public'`, and `state='ready'` **before** consulting the Cloudflare Cache API. A visibility downgrade, pending object, deleted registry row, or stale version therefore cannot be served from an old cache entry.
+- Cache keys are canonicalized to the asset key and version. Full GET responses are cached for a bounded 300-second shared edge TTL; range requests and HEAD requests bypass shared caching.
+- Public responses include CORS headers. OPTIONS preflight is supported.
+- R2 and B2 public objects use the same public delivery policy. Private object reads remain authenticated and `private, no-store`; the authenticated multi-account B2 read path was corrected so it no longer emits a public cache directive even for a public object.
+- Successful uploads now return the object version and, for public uploads, a ready-to-use versioned `publicUrl`. The app hostname remains Render; no custom domain or new paid service is required for the Worker-hosted asset URL.
+
+### Tests and CI
+- Added `workers/medidocs-storage-gateway/worker.test.mjs` using Node's built-in test runner. It covers anonymous public delivery, cache MISS/HIT behavior, D1 visibility gating before cache lookup, stale-version rejection, unsupported methods, and range-request cache bypass.
+- Updated `.github/workflows/storage-feature-checks.yml` to run `node --test workers/medidocs-storage-gateway/worker.test.mjs`.
+- GitHub Actions run records and combined commit statuses were not yet visible for the latest head at the time of this log update. Treat tests as **added but not yet CI-confirmed**; do not describe the workflow as passing until a completed run is inspected.
+
+### Commits in this implementation
+- `c99292d7280f1c09b6b0ef4f3837d0e006f3eceb` — public-only D1-gated asset route and Cache API integration.
+- `0aef13cd00b6a1c46964059da64ba147939b73f3` — return versioned public URL after upload.
+- `e8477be462eb830e7941b992f6dbc4e3b49f5678` — public asset security/cache tests.
+- `736b1a151ab139f469cca0b2da198478e5469dda` — execute CDN tests in storage feature workflow.
+- `45dead52dcdc8dce597a42992792b8823054b96c` — enforce no-store on authenticated B2 reads.
+- `7780552358b91d4b100a3966a47b16008445632c` — cover range-request cache bypass.
+
+### Current state and production impact
+- PR #87 remains open and draft on `feature/storage-hardening`; it is not merged.
+- No production Worker deployment, D1 mutation, bucket mutation, secret change, Render deployment, DNS change, or custom-domain configuration was performed.
+- The deployed Worker does **not** yet serve this new route. The CDN implementation exists only in the feature branch until reviewed, tested, and separately approved for deployment.
+
+### Next steps
+1. Inspect the new GitHub Actions runs and fix any test, syntax, lint, or build failures.
+2. Review cache behavior and response handling against actual R2 and B2 test objects in a non-production environment, including range/conditional requests and visibility downgrade.
+3. Review the complete stacked PR chain (#85 → #86 → #87), then obtain explicit approval before any production deployment.
+4. After deployment approval, test the deployed versioned public URL for cache MISS then HIT, and verify private URLs remain authenticated and `private, no-store`.
