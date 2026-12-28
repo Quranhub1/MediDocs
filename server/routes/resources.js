@@ -134,6 +134,7 @@ module.exports = function registerResourceRoutes(app, d1Client) {
   });
 
   app.get('/api/resources/collection', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
       const resourcePath = String(req.query.path || '').replace(/^\/+|\/+$/g, '');
       const parts = resourcePath.split('/');
@@ -158,6 +159,7 @@ module.exports = function registerResourceRoutes(app, d1Client) {
   });
 
   app.get('/api/resources/index', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
       const result = await getIndex(req.query.refresh === '1');
       const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
@@ -169,6 +171,7 @@ module.exports = function registerResourceRoutes(app, d1Client) {
   });
 
   app.get('/api/resources/count', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
       const result = await getIndex(req.query.refresh === '1');
       return res.json({ success: result.partial !== true, totalDocuments: result.totalDocuments, partial: result.partial === true, error: result.partial ? 'Resource count exceeds the current scan safety limit' : undefined });
