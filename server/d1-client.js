@@ -40,5 +40,8 @@ module.exports = {
   writeDocument: (path, data, merge = false) =>
     request('/v1/documents/write', { path, data, merge }),
   deleteDocument: (path) => request('/v1/documents/delete', { path }),
-  batch: (operations) => request('/v1/documents/batch', { operations })
+  batch: (operations) => request('/v1/documents/batch', { operations }),
+  submitPayment: (payload) => request('/v1/payments/submit', payload),
+  approvePayment: (payload) => request('/v1/payments/approve', payload),
+  declinePayment: (payload) => request('/v1/payments/decline', payload)
 };
