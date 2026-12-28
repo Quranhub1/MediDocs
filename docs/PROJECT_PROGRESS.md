@@ -716,3 +716,19 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Storage feature checks run `52361244882` (run 330): dependency installation, server syntax, Worker syntax, and the complete Worker test suite completed successfully; production build was still running at the last check.
 - Earlier workflow runs on the intermediate workflow commits `a0d0ec3fe098d2d5c95d16fdcb935e1cae79a965` and `d612405add9fec9e34b28dd774da6055e1dfe396` were also observed in progress. Final branch validation is not yet marked complete.
 - Production remains untouched. Staging remains blocked on provisioning isolated D1/R2/Worker resources and configuring staging-only credentials; no production resource will be repurposed as staging.
+
+
+
+## 2026-12-28 — Isolated EU staging environment provisioned
+
+- Created Cloudflare D1 database `medidocs-staging` in EU jurisdiction, primary region EEUR; database ID `5e9c0806-b812-4416-84c4-52d7d2c9483a`. Read replication is disabled.
+- Created EU-jurisdiction R2 bucket `medidocs-staging-files`. Confirmed its object listing is empty.
+- Applied storage migrations 0003–0008 to staging D1 only. Verified tables: `medidocs_storage_accounts`, `medidocs_storage_buckets`, `medidocs_storage_events`, `medidocs_storage_objects`, `medidocs_storage_object_versions`, and `medidocs_storage_version_inventory`.
+- Updated only the staging seed registry row `r2-primary-bucket` to reference `medidocs-staging-files`. Both seeded storage buckets remain `inventory_status='pending'`; B2 account remains paused. No bucket was manually marked verified.
+- Deployed Worker `medidocs-storage-gateway-staging` from the exact integration-branch Worker source. It is bound to the staging R2 bucket (EU jurisdiction) and staging D1 database. Its workers.dev subdomain is enabled with preview URLs disabled.
+- Configured independent staging secrets `MEDIDOCS_STORAGE_SECRET` and `MEDIDOCS_STORAGE_VAULT_KEY`; secret values are not stored in Git or this progress file. No production B2 credentials are attached to staging, and no B2 staging bucket/credentials have been provisioned.
+- Cloudflare API confirms the staging Worker has both resource bindings and both secret bindings. The direct web fetch client could not load the workers.dev health URL, so runtime health is not yet considered independently verified.
+- Added a staging-only health smoke test to `.github/workflows/storage-feature-checks.yml`; it checks D1/R2 bindings and both secrets are present, and asserts Backblaze credentials are absent. The workflow run for commit `cd7cd08e8d454dcddcdee97b7c362ba2754f6eb6` was queued/in progress at the last check; do not mark the smoke test passed until its run completes successfully.
+- General CI and storage checks on previous integrated head `69ec74359ced29b976970fcf1be712e77b785ac9` both passed (runs `52361476058` and `52361476049`). New CI and staging smoke test runs on `cd7cd08e8d454dcddcdee97b7c362ba2754f6eb6` are pending/running.
+- No production D1 mutation/migration, production Worker deployment, Render deployment, production provider inventory scan, production object mutation, DNS change or production secret change was performed.
+- Next: confirm the new staging health smoke test passes; perform a staging R2 inventory scan through the authenticated admin endpoint and verify the empty staging bucket; then test small upload, read, range, public/private visibility, stale URL rejection, and CDN cache behavior. B2 remains untested until a separate staging B2 bucket and staging-only credentials are available.
