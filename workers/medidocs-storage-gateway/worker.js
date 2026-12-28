@@ -517,7 +517,7 @@ async function inventoryBucket(request,env) {
   let credentials=null;
   if(row.provider==="backblaze-b2") {
     credentials=row.credential_ciphertext?await decryptCredentials(env,row.credential_ciphertext,row.credential_iv):
-      (row.id==="b2-primary-account"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
+      (row.id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
     if(!credentials) return json({success:false,error:"Backblaze credentials are unavailable for inventory."},503);
   }
   let page;
