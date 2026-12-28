@@ -962,3 +962,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Security boundary confirmed: role, admin, ban, subscription, payment, and approval fields must remain server-controlled. A future profile API must strictly allowlist ordinary user-editable fields and obtain authoritative account status from server-side admin/payment workflows. Do not expose a generic profile write endpoint or migrate privileged fields through client input.
 - The current PR #91 D1 user-data API is limited to bookmarks, recent searches, and public trending. Further audit should address duplicate bookmark semantics/idempotency and validate field types/lengths before widening rollout. Study data, profile, groups, activity, payment, subscription, and admin workflows remain unmigrated.
 - No production deployment, D1 production data mutation, Firestore mutation, payment/subscription mutation, R2 mutation, or DNS change was performed.
+
+
+### 2026-12-29 — Bookmark API hardening
+- Hardened the D1 bookmark write route: bookmark IDs are now deterministic SHA-256 identifiers scoped to the verified owner UID and document ID, making repeated/concurrent writes for the same owner/document idempotent rather than creating duplicate random-ID records.
+- Added strict bookmark field type and per-field length validation; null optional fields remain accepted. Added regression tests for stable IDs, object-valued field rejection, and overlong title rejection.
+- Latest code head: `80ee9b62458305508b8a15645ae2a1779fa92e86`. CI run `52387891720` is queued; the preceding progress-document-only commit's CI run `52387848015` was still in progress at the time of this update. Do not treat the earlier passing run as validation of this latest code change; verify the exact head's run before merge/deploy.
+- Existing legacy bookmarks with random IDs are not automatically deduplicated by this write-path change. No user data migration or deletion was performed.
+- No production deployment or production data mutation was performed.
