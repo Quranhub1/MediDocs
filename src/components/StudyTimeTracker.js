@@ -1,11 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { doc, getDoc, increment, serverTimestamp, setDoc } from 'firebase/firestore';
-import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 
 const FLUSH_INTERVAL_MS = 60000;
 const MIN_TRACKED_SECONDS = 5;
-const QUOTA_BACKOFF_MS = 15 * 60 * 1000;
+const RETRY_BACKOFF_MS = 60 * 1000;
 
 const getDateKey = (date = new Date()) => {
   const year = date.getFullYear();
@@ -23,37 +21,16 @@ const formatDuration = (seconds) => {
   };
 };
 
-const getStudyDay = (date) => {
-  if (!date) return null;
-  const value = date?.toDate?.() || (date instanceof Date ? date : new Date(date));
-  return Number.isNaN(value.getTime()) ? null : getDateKey(value);
-};
-
-const getPreviousDateKey = (date = new Date()) => {
-  const previous = new Date(date);
-  previous.setDate(previous.getDate() - 1);
-  return getDateKey(previous);
-};
-
-const isQuotaError = (error) => {
-  const message = String(error?.message || error || '').toLowerCase();
-  return error?.code === 'resource-exhausted' ||
-    message.includes('quota exceeded') ||
-    message.includes('resource_exhausted');
-};
-
 const StudyTimeTracker = () => {
   const { currentUser } = useAuth();
   const lastTickRef = useRef(null);
   const pendingSecondsRef = useRef(0);
   const minuteCarryRef = useRef(0);
   const flushingRef = useRef(false);
-  const quotaBackoffUntilRef = useRef(0);
-  const quotaWarningShownRef = useRef(false);
-  const streakAttemptDayRef = useRef(null);
+  const retryAfterRef = useRef(0);
 
   useEffect(() => {
-    if (!currentUser || currentUser.isAnonymous || !db) return undefined;
+    if (!currentUser || currentUser.isAnonymous || !currentUser.getIdToken) return undefined;
 
     let intervalId = null;
     let active = document.visibilityState === 'visible';
@@ -61,11 +38,8 @@ const StudyTimeTracker = () => {
     pendingSecondsRef.current = 0;
     minuteCarryRef.current = 0;
     flushingRef.current = false;
-    quotaBackoffUntilRef.current = 0;
-    quotaWarningShownRef.current = false;
-    streakAttemptDayRef.current = null;
+    retryAfterRef.current = 0;
 
-    const studyRef = doc(db, 'userStudyData', currentUser.uid);
     const sessionStorageKey = `medidocs_activity_session_${currentUser.uid}`;
     const sessionId = window.crypto?.randomUUID?.() || `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
     try {
@@ -82,139 +56,70 @@ const StudyTimeTracker = () => {
           keepalive: action === 'end'
         });
         const result = await response.json().catch(() => ({}));
-        if (!response.ok || result.success !== true) {
-          throw new Error(result.error || `HTTP ${response.status}`);
-        }
-        console.info('[ACTIVITY] Session event recorded:', action);
+        if (!response.ok || result.success !== true) throw new Error(result.error || `HTTP ${response.status}`);
         return true;
       } catch (error) {
-        console.error('[ACTIVITY] Session event failed:', action, error?.message || error);
+        console.error('[ACTIVITY] D1 session event failed:', action, error?.message || error);
         return false;
       }
     };
 
     void sendSessionActivity('start');
 
-    const syncDailyStreak = async (dateKey, recordedAt) => {
-      if (streakAttemptDayRef.current === dateKey) return;
-      // Only attempt the daily streak read once. A transaction is deliberately
-      // avoided here: when Firestore is quota-exhausted, transaction retries can
-      // generate a long chain of BatchGetDocuments requests and make the app
-      // appear stuck while the rest of the UI is trying to load.
-      streakAttemptDayRef.current = dateKey;
-
-      try {
-        const snapshot = await getDoc(studyRef);
-        const existing = snapshot.exists() ? snapshot.data() : {};
-        const previousStudyDate = getStudyDay(existing.lastStudyDate);
-        const yesterday = getPreviousDateKey(recordedAt);
-
-        let currentStreak = Number(existing.currentStreak) || 0;
-        let longestStreak = Number(existing.longestStreak) || 0;
-
-        if (!previousStudyDate) {
-          currentStreak = 1;
-        } else if (previousStudyDate === dateKey) {
-          currentStreak = Math.max(1, currentStreak);
-        } else if (previousStudyDate === yesterday) {
-          currentStreak += 1;
-        } else {
-          currentStreak = 1;
-        }
-
-        longestStreak = Math.max(longestStreak, currentStreak);
-
-        await setDoc(studyRef, {
-          currentStreak,
-          longestStreak,
-          lastStudyDate: recordedAt,
-          lastStudyAt: recordedAt,
-          updatedAt: recordedAt
-        }, { merge: true });
-      } catch (error) {
-        if (isQuotaError(error)) {
-          quotaBackoffUntilRef.current = Math.max(
-            quotaBackoffUntilRef.current,
-            Date.now() + QUOTA_BACKOFF_MS
-          );
-        }
-        console.warn('[STUDY TIME] Daily streak sync skipped:', error?.message || error);
-      }
-    };
-
     const flush = async (force = false) => {
-      if (flushingRef.current || !currentUser || currentUser.isAnonymous || !db) return;
-
+      if (flushingRef.current || !currentUser || currentUser.isAnonymous) return;
       const now = Date.now();
       if (active && lastTickRef.current) {
         pendingSecondsRef.current += Math.max(0, (now - lastTickRef.current) / 1000);
       }
       lastTickRef.current = now;
 
-      if (Date.now() < quotaBackoffUntilRef.current) return;
-
-      const seconds = Math.floor(pendingSecondsRef.current);
-      if (seconds < MIN_TRACKED_SECONDS && !force) return;
-      if (seconds < MIN_TRACKED_SECONDS) return;
+      if (Date.now() < retryAfterRef.current) return;
+      const seconds = Math.min(3600, Math.floor(pendingSecondsRef.current));
+      if (seconds < MIN_TRACKED_SECONDS || !force && seconds < MIN_TRACKED_SECONDS) return;
 
       pendingSecondsRef.current -= seconds;
-
-      const dateKey = getDateKey();
-      const recordedAt = new Date();
+      const dateKey = getDateKey(new Date(now));
       const status = active ? 'active' : 'away';
       const duration = formatDuration(seconds);
-
       const minutesAvailable = minuteCarryRef.current + seconds;
       const wholeMinutes = Math.floor(minutesAvailable / 60);
       const nextMinuteCarry = minutesAvailable % 60;
-
       flushingRef.current = true;
 
       try {
-        // The streak calculation is the only remaining transaction and happens
-        // at most once per calendar day. Time itself uses atomic increments,
-        // avoiding a read/modify/write transaction every heartbeat.
-        await syncDailyStreak(dateKey, recordedAt);
-
-        await setDoc(studyRef, {
-          totalStudySeconds: increment(seconds),
-          ...(wholeMinutes > 0 ? { totalStudyTime: increment(wholeMinutes) } : {}),
-          [`dailyStudySeconds.${dateKey}`]: increment(seconds),
-          lastStudyDate: recordedAt,
-          lastStudyAt: recordedAt,
-          studyStatus: status,
-          updatedAt: serverTimestamp()
-        }, { merge: true });
+        const token = await currentUser.getIdToken();
+        const response = await fetch('/api/study/time', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ seconds, wholeMinutes, dateKey, status }),
+          keepalive: force
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || result.success !== true) {
+          const error = new Error(result.error || `HTTP ${response.status}`);
+          error.status = response.status;
+          throw error;
+        }
 
         minuteCarryRef.current = nextMinuteCarry;
-
-        console.info('[STUDY TIME]', {
+        retryAfterRef.current = 0;
+        console.info('[STUDY TIME] D1 activity saved:', {
           uid: currentUser.uid,
           recordedSeconds: seconds,
           recordedDuration: `${duration.hours}h ${duration.minutes}m ${duration.seconds}s`,
           dateKey,
           status
         });
-
         window.dispatchEvent(new CustomEvent('medidocs:study-time-updated', {
-          detail: {
-            recordedSeconds: seconds,
-            dateKey,
-            status
-          }
+          detail: { recordedSeconds: seconds, dateKey, status }
         }));
       } catch (error) {
         pendingSecondsRef.current += seconds;
-
-        if (isQuotaError(error)) {
-          quotaBackoffUntilRef.current = Date.now() + QUOTA_BACKOFF_MS;
-          if (!quotaWarningShownRef.current) {
-            quotaWarningShownRef.current = true;
-            console.warn('[STUDY TIME] Firestore quota is exhausted; study-time writes are temporarily paused and will resume automatically.');
-          }
-        } else {
-          console.error('[STUDY TIME] Failed to persist study time:', error);
+        if (error?.status === 429 || error?.status >= 500) {
+          retryAfterRef.current = Date.now() + RETRY_BACKOFF_MS;
         }
+        console.warn('[STUDY TIME] D1 write failed; buffered time will be retried:', error?.message || error);
       } finally {
         flushingRef.current = false;
       }
@@ -222,9 +127,7 @@ const StudyTimeTracker = () => {
 
     const handleVisibilityChange = () => {
       const now = Date.now();
-      if (active) {
-        pendingSecondsRef.current += Math.max(0, (now - (lastTickRef.current || now)) / 1000);
-      }
+      if (active) pendingSecondsRef.current += Math.max(0, (now - (lastTickRef.current || now)) / 1000);
       active = document.visibilityState === 'visible';
       lastTickRef.current = now;
       if (!active) void flush(true);
@@ -237,9 +140,7 @@ const StudyTimeTracker = () => {
 
     const handleBlur = () => {
       const now = Date.now();
-      if (active) {
-        pendingSecondsRef.current += Math.max(0, (now - (lastTickRef.current || now)) / 1000);
-      }
+      if (active) pendingSecondsRef.current += Math.max(0, (now - (lastTickRef.current || now)) / 1000);
       active = false;
       lastTickRef.current = now;
       void flush(true);
