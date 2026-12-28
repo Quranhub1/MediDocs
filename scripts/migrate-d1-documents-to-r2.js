@@ -20,7 +20,7 @@ const BLOCKED_HOSTS = new Set([
 ]);
 
 function parseArgs(argv) {
-  const options = { apply: false, limit: 10, offset: 0, maxBytes: MAX_GATEWAY_BYTES, timeoutMs: 20000, allowHosts: [] };
+  const options = { apply: false, limit: 10, offset: 0, maxBytes: MAX_GATEWAY_BYTES, timeoutMs: 20000, allowHosts: [], r2BucketId: '', b2BucketId: '' };
   for (const arg of argv) {
     if (arg === '--apply') options.apply = true;
     else if (arg.startsWith('--limit=')) options.limit = Number(arg.slice(8));
@@ -28,6 +28,8 @@ function parseArgs(argv) {
     else if (arg.startsWith('--max-bytes=')) options.maxBytes = Number(arg.slice(12));
     else if (arg.startsWith('--timeout-ms=')) options.timeoutMs = Number(arg.slice(13));
     else if (arg.startsWith('--allow-host=')) options.allowHosts.push(arg.slice(13).trim().toLowerCase());
+    else if (arg.startsWith('--r2-bucket-id=')) options.r2BucketId = arg.slice(15).trim();
+    else if (arg.startsWith('--b2-bucket-id=')) options.b2BucketId = arg.slice(15).trim();
     else if (arg === '--help') options.help = true;
     else throw new Error('Unknown argument: ' + arg);
   }
@@ -39,6 +41,7 @@ function parseArgs(argv) {
     if (!host || host.includes('/') || host.includes(':') || host.startsWith('.') || host.endsWith('.')) throw new Error('Invalid --allow-host value');
   }
   if (options.apply && options.allowHosts.length === 0) throw new Error('--apply requires at least one explicit --allow-host=<exact-host> allowlist entry');
+  if (options.apply && (!options.r2BucketId || !options.b2BucketId || options.r2BucketId === options.b2BucketId)) throw new Error('--apply requires distinct --r2-bucket-id and --b2-bucket-id values from a verified hardened storage registry');
   return options;
 }
 
@@ -128,22 +131,50 @@ function validateBytes(bytes, extension, contentType) {
   if (contentType === 'application/pdf' && extension !== 'pdf') throw new Error('Source MIME type and document extension disagree');
 }
 
-async function gatewayRequest(baseUrl, secret, method, key, body, contentType) {
-  const url = new URL('/v1/object', baseUrl);
+async function gatewayRequest(baseUrl, secret, method, key, body, contentType, bucketId) {
+  const url = new URL('/v2/object', baseUrl);
   url.searchParams.set('key', key);
-  url.searchParams.set('provider', 'r2');
-  const response = await fetch(url, {
+  if (method === 'PUT') {
+    if (!bucketId) throw new Error('A verified provider bucket ID is required for every upload');
+    url.searchParams.set('bucketId', bucketId);
+  }
+  return fetch(url, {
     method,
     headers: {
       authorization: 'Bearer ' + secret,
-      ...(contentType ? { 'content-type': contentType } : {}),
-      ...(method === 'GET' ? { range: 'bytes=0-0' } : {})
+      ...(contentType ? { 'content-type': contentType } : {})
     },
     ...(body ? { body } : {}),
     signal: AbortSignal.timeout(30000)
   });
-  return response;
 }
+
+async function verifyProviderObject(baseUrl, secret, key, expectedHash, expectedSize) {
+  const response = await gatewayRequest(baseUrl, secret, 'GET', key);
+  if (response.status === 404) return false;
+  if (!response.ok) throw new Error('Storage read-back failed for ' + key + ': HTTP ' + response.status);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  const actualHash = crypto.createHash('sha256').update(bytes).digest('hex');
+  if (bytes.byteLength !== expectedSize || actualHash !== expectedHash) {
+    throw new Error('Storage read-back checksum/size mismatch for ' + key);
+  }
+  return true;
+}
+
+async function ensureProviderCopy(baseUrl, secret, key, bucketId, bytes, contentType, expectedHash, expectedProvider) {
+  const alreadyVerified = await verifyProviderObject(baseUrl, secret, key, expectedHash, bytes.byteLength);
+  if (alreadyVerified) return { reused: true };
+  const upload = await gatewayRequest(baseUrl, secret, 'PUT', key, bytes, contentType, bucketId);
+  const uploadResult = await upload.json().catch(() => ({}));
+  if (!upload.ok || !uploadResult.success || uploadResult.provider !== expectedProvider || uploadResult.key !== key) {
+    throw new Error(uploadResult.error || ('Storage gateway did not confirm ' + expectedProvider + ' upload'));
+  }
+  if (!await verifyProviderObject(baseUrl, secret, key, expectedHash, bytes.byteLength)) {
+    throw new Error('Uploaded ' + expectedProvider + ' object could not be verified');
+  }
+  return { reused: false };
+}
+
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
@@ -187,7 +218,7 @@ async function main() {
         continue;
       }
       const data = document.data && typeof document.data === 'object' ? document.data : {};
-      if (data.storageKey && data.storageProvider === 'r2') {
+      if (data.storageKey && data.storageProvider === 'cloudflare-r2' && data.storageBackupKey && data.storageBackupProvider === 'backblaze-b2' && data.storageSha256) {
         counters.alreadyStored += 1;
         continue;
       }
@@ -211,7 +242,9 @@ async function main() {
         if (errors.length < 25) errors.push({ path: document.path, reason: error.message });
         continue;
       }
-      const key = 'documents/' + crypto.createHash('sha256').update(document.path).digest('hex') + '.' + extension;
+      const keyBase = 'documents/' + crypto.createHash('sha256').update(document.path).digest('hex');
+      const r2Key = keyBase + '.r2.' + extension;
+      const b2Key = keyBase + '.b2.' + extension;
       if (!options.apply) {
         counters.wouldMigrate += 1;
         continue;
@@ -219,26 +252,28 @@ async function main() {
       try {
         const downloaded = await fetchBounded(source.toString(), { ...options, allowHosts });
         validateBytes(downloaded.bytes, extension, downloaded.contentType);
-        const upload = await gatewayRequest(storageUrl, storageSecret, 'PUT', key, downloaded.bytes, downloaded.contentType);
-        const uploadResult = await upload.json().catch(() => ({}));
-        if (!upload.ok || !uploadResult.success || uploadResult.provider !== 'r2' || uploadResult.key !== key) {
-          throw new Error(uploadResult.error || 'Storage gateway did not confirm the R2 upload');
-        }
-        const verification = await gatewayRequest(storageUrl, storageSecret, 'GET', key);
-        if (![200, 206].includes(verification.status)) throw new Error('Uploaded R2 object verification failed: HTTP ' + verification.status);
-        const verifiedLength = Number(verification.headers.get('content-length') || 0);
-        await verification.body?.cancel();
-        if (verification.status === 206 && verifiedLength !== 1) throw new Error('Uploaded R2 object range verification returned an unexpected length');
+        const sha256 = crypto.createHash('sha256').update(downloaded.bytes).digest('hex');
+        // The hardened gateway selects a registered, inventory-verified bucket by bucketId.
+        // Separate keys are required because its object ledger pins an existing key to one provider.
+        await ensureProviderCopy(storageUrl, storageSecret, r2Key, options.r2BucketId,
+          downloaded.bytes, downloaded.contentType, sha256, 'cloudflare-r2');
+        await ensureProviderCopy(storageUrl, storageSecret, b2Key, options.b2BucketId,
+          downloaded.bytes, downloaded.contentType, sha256, 'backblaze-b2');
         await d1('/v1/documents/write', {
           path: document.path,
           merge: true,
           data: {
-            storageKey: key,
-            storageProvider: 'r2',
+            storageKey: r2Key,
+            storageProvider: 'cloudflare-r2',
+            storageBackupKey: b2Key,
+            storageBackupProvider: 'backblaze-b2',
+            storageSha256: sha256,
             storageContentType: downloaded.contentType,
             storageSizeBytes: downloaded.bytes.byteLength,
             storageMigratedAt: new Date().toISOString(),
-            storageMigrationVersion: 1
+            storageMigrationVersion: 2,
+            storageR2Verified: true,
+            storageB2Verified: true
           }
         });
         counters.uploadedAndVerified += 1;
@@ -255,6 +290,7 @@ async function main() {
     sourceOffset: options.offset,
     limit: options.limit,
     allowlistedHosts: [...allowedHosts],
+    providerBucketIds: options.apply ? { r2: options.r2BucketId, backblazeB2: options.b2BucketId } : undefined,
     counters,
     errors
   }, null, 2) + '\n');
