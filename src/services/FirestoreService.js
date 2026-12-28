@@ -387,7 +387,7 @@ const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) =>
   const controller = new AbortController();
   const requestTimeout = window.setTimeout(() => controller.abort(), 10000);
   try {
-    const response = await fetch(`/api/resources/index?limit=${Math.max(1, Math.min(10000, Number(maxItems) || 50))}${forceRefresh ? '&refresh=1' : ''}`, {
+    const response = await fetch(`/api/resources/index?limit=${Math.max(50, Math.min(10000, Number(maxItems) || 50))}${forceRefresh ? '&refresh=1' : ''}`, {
       cache: forceRefresh ? 'no-store' : 'default',
       signal: controller.signal
     });
