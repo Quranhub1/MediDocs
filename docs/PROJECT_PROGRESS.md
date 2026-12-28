@@ -630,3 +630,15 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - PR #87 refreshed to mergeable=true, but remains draft, open, and unmerged. Latest head before this progress-only commit: `7b6e7d97553a1e68a4080a344b879b0f53a0b84f`.
 - No production migration, Worker deployment, D1 mutation, provider inventory scan, provider object mutation, Render deployment, DNS change or secret change was performed.
 - Next: confirm storage run 305's build result, add deeper pending-version reconciliation tests for provider HEAD present/absent/ambiguous, and review the stacked PR chain (#85 → #86 → #87) before any deployment discussion.
+
+
+## 2026-12-28 — B2 version-deletion reconciliation regression coverage
+
+- Rechecked PR #87 head `7bedeca38615adf1af08864df898ee2b12a73aeb`: storage workflow run 312 and general CI run 868 both passed.
+- Added regression coverage for exact-version reconciliation: provider HEAD 404 finalizes deletion and releases bytes; HEAD 200 restores the version to ready without releasing bytes; inconclusive HEAD preserves pending state and does not change accounting.
+- Hardened exact-version deletion so stored credentials are decrypted before the D1 pending-delete transition. A vault/decryption failure now returns 503 without creating a stuck pending deletion or contacting B2.
+- Added a regression test proving malformed/unavailable stored credentials cause no state transition and no provider request.
+- Updated the storage runbook to state that version-specific deletion and reconciliation are implemented; older "not implemented" statements are superseded.
+- Commits: worker fix `c0cbc35fc870e60b2c17e2d05c9aa5ac2fe6f5b5`; reconciliation tests `d7087d8ffa3709fd47422568aaca27855a14a1f7`; runbook `001844b5b2d0a649a70dcc665013f89a6cd4d9f8`.
+- Current branch: `feature/storage-hardening`; PR #87 remains draft/open/unmerged. No production migration, Worker deployment, D1 mutation, provider inventory scan, provider object mutation, Render deployment, DNS change, or secret change was performed.
+- Next: verify CI for the new head; review the full stacked PR chain (#85 → #86 → #87), including migrations 0003–0008 and their compatibility; keep production unchanged pending explicit approval.
