@@ -538,3 +538,13 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - PR #85, #86, and #87 are open, draft, unmerged, and currently report mergeable=true. PR #87 head at this checkpoint: 3a01cf30a954053c5c9b889588d6401d554dfc97.
 - The current implementation is R2-only for destructive deletion. B2 overwrite and delete operations are fail-closed pending a version-aware storage ledger/retention workflow; B2 new-key uploads remain possible after inventory verification.
 - No production migration, Worker deployment, D1 mutation, provider inventory scan, provider object mutation, Render deployment, DNS change, or secret change was performed.
+
+
+### Inventory/mutation concurrency audit — 2026-12-28
+- Run 242 (52352890058) completed successfully: Worker syntax, 27/27 Worker tests, and `npm run build` all passed.
+- Audited paginated inventory against concurrent MediDocs mutations. Found that the initial pending-count check and R2 deletion path needed independent D1 guards to prevent an in-flight delete from changing provider contents between inventory pages.
+- Added atomic scan-start condition `NOT EXISTS (... state='pending')` in commit 68030e680a5edbb72ce79bf495c6552b13f289a2. R2 deletion now reads the active scan ID and its pending transition independently requires `inventory_scan_id IS NULL`. Thus scan start and deletion cannot both pass based on stale preflight reads.
+- Added a regression test asserting scan-start pending-row guard and a test that R2 deletion returns HTTP 409 without touching the provider during an active scan; commit e086feecac6ef6b26efd28bed8247f3b696744ea.
+- Documented the concurrency guarantees and the remaining external-provider-change limitation in docs/STORAGE_RECONCILIATION.md; commit 25d9777275892f2b534783eb930bbf7ff29f12bb.
+- The latest commits do not yet have a reported GitHub Actions run or status check. Do not treat the new concurrency tests as validated until the workflow runs. The prior 27-test/build pass was on the preceding code head.
+- PR #87 currently reports mergeable=false immediately after the latest updates; refresh metadata after checks settle. No merge, production migration, deployment, D1 mutation, provider inventory scan, or provider object operation was performed.
