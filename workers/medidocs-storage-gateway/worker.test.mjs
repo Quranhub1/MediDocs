@@ -602,6 +602,7 @@ test("provider inventory verifies an R2 bucket only when the complete listing ma
   assert.deepEqual(data.provider,{objectCount:1,bytes:7});
   assert.deepEqual(data.ledger,{objectCount:1,bytes:7,pendingCount:0});
   assert.match(statements[0].sql,/inventory_status/);
+  assert.ok(statements[0].sql.includes("NOT EXISTS (SELECT 1 FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending')"));
   assert.match(statements[1].sql,/inventory_status=\?/);
   assert.match(statements[2].sql,/INSERT INTO medidocs_storage_events/);
 });
@@ -761,5 +762,19 @@ test("Backblaze deletion is blocked because name-only DELETE retains old version
   const data=await response.json();
   assert.equal(response.status,409);
   assert.match(data.error,/versioned/);
+  assert.equal(updates,0);
+});
+
+
+test("R2 deletion is blocked while a provider inventory scan is active", async () => {
+  const row={id:"object-delete-scan",object_key:"documents/private/scan.pdf",provider:"cloudflare-r2",account_id:"account-1",bucket_id:"r2-main",size_bytes:7,state:"ready",updated_at:"2026-12-28T12:00:00.000Z",account_status:"active",inventory_scan_id:"scan-in-progress"};
+  let providerDeletes=0,updates=0;
+  const db={prepare(sql){return {bind(){return {async first(){return row;},async run(){updates++;return {meta:{changes:1}};}};}};}};
+  const env={MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret",MEDIDOCS_R2:{async delete(){providerDeletes++;}}};
+  const response=await worker.fetch(new Request("https://gateway.test/v2/object?key=documents%2Fprivate%2Fscan.pdf",{method:"DELETE",headers:{authorization:"Bearer test-secret"}}),env);
+  const data=await response.json();
+  assert.equal(response.status,409);
+  assert.match(data.error,/inventory is in progress/);
+  assert.equal(providerDeletes,0);
   assert.equal(updates,0);
 });
