@@ -54,6 +54,48 @@ module.exports = function registerStudyDataRoutes(app, d1Client, authenticateUse
     }
   });
 
+  app.post('/api/study/reviews', async (req, res) => {
+    try {
+      const actor = await actorFor(req, res);
+      if (!actor) return;
+      const itemId = String(req.body?.itemId || '');
+      const rating = String(req.body?.rating || '');
+      if (!/^[A-Za-z0-9._~%-]{1,180}$/.test(itemId) || itemId === '.' || itemId === '..' ||
+          !['again', 'hard', 'easy'].includes(rating)) {
+        return res.status(400).json({ success: false, error: 'Invalid learning review' });
+      }
+      const input = req.body?.metadata && typeof req.body.metadata === 'object' && !Array.isArray(req.body.metadata)
+        ? req.body.metadata
+        : {};
+      const metadata = {};
+      if (typeof input.correct === 'boolean') metadata.correct = input.correct;
+      if (typeof input.course === 'string') metadata.course = input.course.slice(0, 120);
+      if (typeof input.courseId === 'string') metadata.courseId = input.courseId.slice(0, 120);
+      if (typeof input.unitId === 'string') metadata.unitId = input.unitId.slice(0, 120);
+      if (typeof input.documentId === 'string') metadata.documentId = input.documentId.slice(0, 500);
+      const courseKey = String(metadata.course || metadata.courseId || 'General')
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .slice(0, 120) || 'General';
+      const result = await d1Client.recordLearningReview({
+        userId: actor.uid,
+        itemId,
+        rating,
+        courseKey,
+        metadata
+      });
+      return res.json({
+        success: true,
+        interval: result.interval,
+        nextReview: result.nextReview,
+        correct: result.correct,
+        learningStatsByCourse: result.learningStatsByCourse || {}
+      });
+    } catch (error) {
+      console.error('[STUDY_DATA] Learning review write failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'Unable to save learning review' });
+    }
+  });
+
   app.post('/api/study/document-event', async (req, res) => {
     try {
       const actor = await actorFor(req, res);
