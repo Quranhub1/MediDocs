@@ -576,3 +576,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Commits: 0a00e286cd16e94bb8fe1ef6141d3b6341bbb65b (staging schema); abe1be62d6cc73267e5d124467671cb89b66847e (parser); 5bc6caf6be5c1122e61a2a5fa6171fd8f347b577 (regression test).
 - Exact-set inventory reconciliation is not complete: provider pages are not yet staged and final inventory still uses legacy aggregate count/bytes. B2 remains fail-closed for overwrite/delete; do not apply migrations 0007/0008 or deploy production until the complete workflow is implemented and explicitly approved.
 - Next: persist every B2 page into staging under scan ID; compare exact provider version IDs and metadata against durable version ledger; add provider-version ID capture to B2 PUT finalization; implement version-specific delete and reconciliation; test pagination, delete markers, ambiguous outcomes, and capacity accounting.
+
+
+### B2 parser syntax correction — 2026-12-28
+- Rechecked PR #87 head `1f991133c36d5f3b109ab4c1d2a593661565b341` and storage workflow run 269 (`52355936331`). General CI run 847 (`52355936339`) passed; storage workflow failed at Worker syntax validation because the B2 Version/DeleteMarker parser regex was double-escaped.
+- Corrected the parser expression in `workers/medidocs-storage-gateway/worker.js`; commit: `306f5118b19a6f67ab300c5be9a16073e054cd64`.
+- PR #87 was open/draft and reported mergeable=true before this correction. A fresh storage workflow result for the correction has not yet been observed.
+- B2 upload finalization still does not capture `x-amz-version-id`; inventory page entries are still not staged and exact-set reconciliation remains incomplete. B2 overwrite/delete remain fail-closed.
+- No production migration, Worker deployment, D1 mutation, provider inventory scan, provider object mutation, Render deployment, DNS change, or secret change was performed.
+- Next: verify the parser correction in storage CI; implement scan-scoped page staging and exact key/version-ID comparison against migration 0007's durable ledger; then capture B2 PUT version IDs and implement version-specific delete/reconciliation with regression tests.
