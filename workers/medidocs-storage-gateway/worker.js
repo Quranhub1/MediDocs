@@ -242,13 +242,14 @@ async function publicAsset(request,env,url) {
   // Check authorization state in D1 before every cache lookup. A visibility
   // downgrade or object replacement therefore blocks old cached URLs too.
   const row=await env.MEDIDOCS_STORAGE_DB.prepare(
-    "SELECT o.object_key,o.provider,o.bucket_id,o.size_bytes,o.content_type,o.etag,o.updated_at,o.visibility,o.state,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready' AND o.visibility='public' AND o.updated_at=? LIMIT 1"
+    "SELECT o.object_key,o.provider,o.bucket_id,o.size_bytes,o.content_type,o.etag,o.updated_at,o.visibility,o.state,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready' AND o.visibility='public' AND o.updated_at=? AND b.enabled=1 AND a.status='active' LIMIT 1"
   ).bind(key,version).first();
   if(!row) return json({success:false,error:"Public asset not found."},404);
 
   const isRange=Boolean(request.headers.get("range"));
   const cache=globalThis.caches?.default;
   const cacheUrl=new URL(request.url);
+  cacheUrl.search="";
   cacheUrl.searchParams.set("key",key);
   cacheUrl.searchParams.set("v",version);
   const cacheKey=new Request(cacheUrl.toString(),{method:"GET"});
