@@ -188,7 +188,7 @@ const AIStudyAssistant = ({ show, onClose, user, userProfile, learningStatsByCou
   const inputRef = useRef(null);
 
 
-  const requestChatApi = async (path, method = 'GET', body = null) => {
+  const requestChatApi = useCallback(async (path, method = 'GET', body = null) => {
     if (!user?.getIdToken) throw new Error('Sign in is required');
     const token = await user.getIdToken();
     const response = await fetch(path, {
@@ -203,7 +203,7 @@ const AIStudyAssistant = ({ show, onClose, user, userProfile, learningStatsByCou
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.success) throw new Error(result.error || `Chat API returned HTTP ${response.status}`);
     return result;
-  };
+  }, [user]);
 
   const loadChatHistory = useCallback(async () => {
     if (!show || !user) return;
@@ -229,7 +229,7 @@ const AIStudyAssistant = ({ show, onClose, user, userProfile, learningStatsByCou
         createdAt: new Date().toISOString()
       }]);
     }
-  }, [show, user]);
+  }, [show, user, requestChatApi]);
 
   useEffect(() => {
     if (show) {
