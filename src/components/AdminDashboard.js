@@ -773,8 +773,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
         }
       }
 
-      const documentsRef = collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${newDoc.unitId}/documents`);
-
       const documentData = {
         title: newDoc.title.trim(),
         fileUrl,
@@ -783,7 +781,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         description: newDoc.description.trim(),
         time: newDoc.time,
         status: newDoc.status,
-        createdAt: serverTimestamp()
+        createdAt: new Date().toISOString()
       };
 
       console.info('[AdminDashboard] adding document', {
@@ -795,7 +793,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
         uploadedFile: Boolean(newDoc.documentFile)
       });
 
-      const createdDocument = await addDoc(documentsRef, documentData);
+      const createdDocument = await adminResourceRequest('POST', {
+        collectionPath: `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${newDoc.unitId}/documents`,
+        data: documentData
+      });
       await recordAdminAuditEvent('document.created', 'document', createdDocument.id, { courseId: newDoc.courseId, semesterId: newDoc.semesterId, unitId: newDoc.unitId, title: documentData.title, status: documentData.status });
 
       alert('Document added successfully!');
