@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { sendPasswordResetEmail, updateProfile } from 'firebase/auth';
-import { doc, updateDoc } from 'firebase/firestore';
-import { auth, db } from '../firebase';
+import { auth } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { useStudy } from '../context/StudyContext';
 
@@ -69,6 +68,18 @@ const UserProfile = ({ onViewChange, onLogout, onRenew }) => {
   const completedUnits = Number(userProfile?.completedUnits ?? userProfile?.unitsCompleted ?? 0) || 0;
   const initials = useMemo(() => (name || currentUser?.email || 'U').trim().charAt(0).toUpperCase(), [name, currentUser?.email]);
   const photoURL = userProfile?.photoURL || currentUser?.photoURL || '';
+
+  const updateProfileData = async (patch) => {
+    const token = await currentUser.getIdToken();
+    const response = await fetch('/api/profile', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(patch)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) throw new Error(result.error || 'Unable to update profile');
+    return result.profile;
+  };
 
   const handlePhotoChange = async (event) => {
     const file = event.target.files?.[0];
@@ -182,7 +193,7 @@ const UserProfile = ({ onViewChange, onLogout, onRenew }) => {
 
       console.info('[CLOUDINARY DEBUG] Cloudinary upload succeeded', { httpStatus: response.status, responseKeys });
       await updateProfile(currentUser, { photoURL: secureUrl });
-      await updateDoc(doc(db, 'users', currentUser.uid), { photoURL: secureUrl, photoUpdatedAt: new Date() });
+      await updateProfileData({ photoURL: secureUrl });
       await refreshUserProfile();
       setMessage({ type: 'success', text: 'Profile photo updated successfully.' });
     } catch (error) {
@@ -201,7 +212,7 @@ const UserProfile = ({ onViewChange, onLogout, onRenew }) => {
     if (!isAuthenticated || !currentUser) return;
     setSaving(true); setMessage(null);
     try {
-      await updateDoc(doc(db, 'users', currentUser.uid), { name: name.trim(), phone: phone.trim() });
+      await updateProfileData({ name: name.trim(), phone: phone.trim() });
       await refreshUserProfile();
       setEditing(false);
       setMessage({ type: 'success', text: 'Profile updated successfully.' });
