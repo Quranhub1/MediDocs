@@ -150,7 +150,7 @@ test('profile writes cannot set privileged fields and create safe defaults in D1
     async writeDocument(path, data, merge) { saved = { path, data, merge }; }
   });
   const res = response();
-  await routes.post('POST /api/user-data/profile')(
+  await routes.get('POST /api/user-data/profile')(
     request({}, { name: 'New User', phone: '123', role: 'admin', banned: false, subscriptionApproved: true }),
     res
   );
