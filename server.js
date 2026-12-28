@@ -58,7 +58,6 @@ app.use((req, res, next) => {
 });
 
 // Register the public resource-read API after CORS, JSON parsing, and security middleware.
-require('./server/routes/resources')(app, d1Client);
 
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
 const GROQ_API_KEY = process.env.REACT_APP_OPENAI_API_KEY || process.env.GROQ_API_KEY;
@@ -171,8 +170,6 @@ const authenticateAdminRequest = async (req, res) => {
 
 
 // User-owned activity data is scoped to the verified Firebase UID and stored in D1.
-require('./server/routes/user-activity')(app, d1Client, authenticateUserRequest);
-require('./server/routes/study-groups')(app, d1Client, authenticateUserRequest);
 app.get('/api/admin/d1-status', async (req, res) => {
   try {
     const actor = await authenticateAdminRequest(req, res);
@@ -720,6 +717,12 @@ const debugLimiter = rateLimit({
 });
 
 app.use(generalLimiter);
+
+// D1-backed resource and user-data APIs are registered after global middleware
+// so CORS, security headers, and request throttling apply consistently.
+require('./server/routes/resources')(app, d1Client);
+require('./server/routes/user-activity')(app, d1Client, authenticateUserRequest);
+require('./server/routes/study-groups')(app, d1Client, authenticateUserRequest);
 
 // Submit manual mobile-money payments through the trusted backend.
 // Payment submission and review are performed by D1-backed transactional Worker routes.
