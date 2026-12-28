@@ -366,6 +366,34 @@ test("admin reconciliation finalizes a provider object that matches pending meta
   assert.match(batches[0][1].sql, /reserved_bytes=MAX\(0,reserved_bytes-\?\)/);
 });
 
+test("admin reconciliation reports a concurrent state change instead of false success", async () => {
+  const pending = {
+    id:"pending-race",object_key:"documents/public/race.pdf",provider:"cloudflare-r2",
+    account_id:"account-1",bucket_id:"r2-main",size_bytes:7,pending_size_bytes:11,
+    pending_content_type:"application/pdf",pending_visibility:"public",pending_reserved_bytes:4,
+    pending_previous_updated_at:"2026-12-28T10:00:00.000Z",state:"pending"
+  };
+  let statements=[];
+  const db={
+    prepare(sql) {
+      return {bind(...args){return {sql,args,async first(){return sql.includes("WHERE o.id=? AND o.state='pending'")?pending:null;}};}};
+    },
+    async batch(batchStatements) {
+      statements=batchStatements;
+      return [{meta:{changes:0}},{meta:{changes:0}},{meta:{changes:0}}];
+    }
+  };
+  const env={MEDIDOCS_STORAGE_SECRET:"test-secret",MEDIDOCS_STORAGE_DB:db,MEDIDOCS_R2:{async head(){return {size:11};}}};
+  const response=await worker.fetch(new Request("https://gateway.invalid/v1/admin/reconciliation",{
+    method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},
+    body:JSON.stringify({objectId:"pending-race",action:"finalize"})
+  }),env);
+  assert.equal(response.status,409);
+  assert.match((await response.json()).error,/changed during reconciliation/);
+  assert.match(statements[0].sql,/EXISTS/);
+  assert.match(statements[1].sql,/changes\\(\\)=1/);
+});
+
 test("admin reconciliation refuses same-size overwrite finalization without explicit confirmation", async () => {
   const pending = {
     id: "pending-2", object_key: "documents/public/same-size.pdf", provider: "cloudflare-r2",
