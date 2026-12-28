@@ -79,7 +79,7 @@ module.exports = function registerD1UserDataRoutes(app, { adminAuth, d1Client })
       await d1Client.writeDocument('users/' + actor.uid + '/' + collection + '/' + id, data);
       if (collection === 'recentSearches') {
         const history = await d1Client.listDocuments('recentSearches', 'users/' + actor.uid, 100, 0);
-        const ordered = (history.documents || []).sort((a, b) => Number(b.data?.createdAt || 0) - Number(a.data?.createdAt || 0));
+        const ordered = (history.documents || []).sort((a, b) => Date.parse(b.data?.createdAt || 0) - Date.parse(a.data?.createdAt || 0));
         await Promise.all(ordered.slice(10).filter((item) => safeId(item.id)).map((item) =>
           d1Client.deleteDocument('users/' + actor.uid + '/recentSearches/' + item.id)
         ));
