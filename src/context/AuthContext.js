@@ -110,24 +110,23 @@ export const AuthProvider = ({ children }) => {
 
         if (user) {
           try {
-            // The server is authoritative for admin identity. It re-applies lifetime
-            // admin fields in Firestore, so a hard refresh cannot downgrade the account.
+            // Firebase verifies identity; Cloudflare D1 supplies the profile.
+            // Configured administrator identity remains available if D1 is offline.
             const adminState = await restoreAdminState(user);
             if (!active) return;
             setIsAdmin(adminState.isAdmin);
 
-            const profile = await requestUserProfile(user);
-            if (!active) return;
-            if (profile) {
-              setUserProfile(profile);
-              setIsBanned(!!profile.banned);
-            } else if (adminState.profile) {
-              setUserProfile(adminState.profile);
-              setIsBanned(!!adminState.profile.banned);
-            } else {
-              setUserProfile(null);
-              setIsBanned(false);
+            let profile = null;
+            try {
+              profile = await requestUserProfile(user);
+            } catch (profileError) {
+              if (!adminState.profile) throw profileError;
+              console.warn('[D1_USER_DATA] Using verified administrator identity while profile storage is unavailable.');
             }
+            if (!active) return;
+            const resolvedProfile = profile || adminState.profile;
+            setUserProfile(resolvedProfile);
+            setIsBanned(!!resolvedProfile?.banned);
           } catch (error) {
             console.error('Error fetching user profile:', error);
             if (!active) return;
