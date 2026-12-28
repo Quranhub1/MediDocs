@@ -12,7 +12,7 @@ import {
   getSubscriptionCountdown,
   SUBSCRIPTION_PLANS,
   recordAdminAuditEvent,
-} from '../services/FirestoreService';
+} from '../services/D1Service';
 import { generateThumbnail } from '../utils/thumbnailGenerator';
 import { useAuth } from '../context/AuthContext';
 
@@ -187,7 +187,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [seedError, setSeedError] = useState(null);
 
 
-  // Resource totals are cached locally so a temporary Firestore quota outage
+  // Resource totals are cached locally so a temporary D1 quota outage
   // never turns known course structure into misleading zero counts.
   const RESOURCE_COUNTS_CACHE_KEY = 'medidocs_admin_resource_counts_v1';
 
@@ -196,7 +196,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
   }, []);
 
   useEffect(() => {
-    if (!isAdmin || !db) return undefined;
+    if (!isAdmin) return undefined;
 
     setLoading(true);
     let mounted = true;
@@ -292,7 +292,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     };
   }, [isAdmin]);
 
-  // D1 uses bounded polling for administrator lists instead of Firestore listeners.
+  // D1 uses bounded polling for administrator lists instead of D1 listeners.
   useEffect(() => {
     if (!isAdmin || !currentUser?.getIdToken) return undefined;
     const needsUsers = activeTab === 'overview' || activeTab === 'users';
@@ -559,7 +559,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     }
   };
 
-  // Delete the complete course hierarchy server-side. Firestore's recursiveDelete
+  // Delete the complete course hierarchy server-side. D1's recursiveDelete
   // removes every nested document and subcollection, including unknown descendants.
   const handleDeleteCourse = async (courseId) => {
     const course = courses.find((item) => item.id === courseId);
@@ -585,7 +585,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       setUnits((items) => items.filter((item) => item.courseId !== courseId));
       setDocuments((items) => items.filter((item) => item.courseId !== courseId));
       if (newDoc.courseId === courseId) setNewDoc((item) => ({ ...item, courseId: '', semesterId: '', unitId: '' }));
-      alert('Course "' + courseName + '" and all nested Firestore content were deleted successfully.');
+      alert('Course "' + courseName + '" and all nested D1 content were deleted successfully.');
     } catch (error) {
       console.error('Error deleting course hierarchy:', error);
       alert('Course deletion failed: ' + error.message);
@@ -1616,7 +1616,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
 
                 <div className="bg-white rounded-xl shadow-md p-6 border border-emerald-100">
                   <h3 className="text-lg font-semibold text-gray-900 mb-2">Add Document Entry</h3>
-                  <p className="text-sm text-gray-500 mb-6">Create a Firestore document entry. You can paste a hosted URL or upload the file to Firebase Storage.</p>
+                  <p className="text-sm text-gray-500 mb-6">Create a D1 document entry. You can paste a hosted URL or upload the file to Firebase Storage.</p>
                   <form onSubmit={addDocument} className="space-y-5">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                       <div>
@@ -1660,7 +1660,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                     </div>
                     <div className="flex items-center gap-3">
                       <button type="submit" disabled={addingDoc} className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-medium hover:bg-emerald-700 disabled:bg-gray-400">
-                        {addingDoc ? 'Saving Document...' : 'Add Document to Firestore'}
+                        {addingDoc ? 'Saving Document...' : 'Add Document to D1'}
                       </button>
                       {newDoc.documentFile && <span className="text-sm text-gray-600 truncate">{newDoc.documentFile.name}</span>}
                     </div>
