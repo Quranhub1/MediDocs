@@ -46,6 +46,33 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 6. Verify authenticated health, upload, read, overwrite, and usage endpoints against a non-production test object before any production rollout.
 7. Deploy only after explicit user approval. Do not apply D1 migrations or change production Worker configuration without explicit approval.
 
+## 2026-12-28 — CI repair and storage-ledger audit follow-up
+
+### Changes committed
+- `dc6eab1e70d165c4f1785a39c76d82e433ad52cf` — removed an unnecessary regex escape in `server.js` that caused the repository-wide ESLint job to fail with `--max-warnings 0`.
+- `d0e25c042c63bb0a8eea5eb80dd87603a2120c9d` — moved the `medidocs_storage_events` insert into the same D1 batch as object metadata finalization and bucket usage adjustment. This prevents a ready object and updated capacity ledger from being committed while silently losing its corresponding audit event.
+
+### Code review clarification
+- Re-reviewed the current `dynamicObject` upload loop. The pending object row is created separately for each candidate bucket and is removed/restored before the next candidate is attempted. The earlier suspected stale-first-bucket retry defect is not present in the current branch implementation.
+- Existing-object overwrites are pinned to their recorded bucket through `existing.bucket_id`; the allocator does not silently move an existing object between buckets.
+- Remaining concern: a transport-level exception during a provider PUT can be ambiguous (the provider may have accepted the object even if the Worker did not receive confirmation). Current fallback cleanup may therefore leave an untracked provider-side object in rare network-failure cases. Treat this as a pre-merge reliability issue; design explicit reconciliation before production rollout.
+- Pending objects are not yet exposed through a dedicated reconciliation API, and functional storage tests for upload/overwrite/fallback/concurrency are still missing.
+
+### Verification
+- Previous CI run `52322990496` failed only because ESLint reported one unnecessary escape in `server.js`; the source correction is committed.
+- New CI run `52324791743` (general CI) has passed dependency installation and lint; production build was still running at the last inspection.
+- New storage workflow run `52324791961` has passed dependency installation and both JavaScript syntax checks; production build was still running at the last inspection.
+- New push-triggered storage workflow run `52324790320` was also started; final status not yet confirmed.
+- PR #87 remains open, draft, unmerged. Latest head at this checkpoint: `d0e25c042c63bb0a8eea5eb80dd87603a2120c9d`.
+- No production Worker deployment, D1 migration, production data change, or Render deployment was performed.
+
+### Next actions
+1. Confirm final status of CI runs `52324791743` and `52324791961`; fix any build failures.
+2. Design a safe reconciliation path for ambiguous provider PUT outcomes and pending rows before merge.
+3. Add functional tests for new upload, same/larger/smaller overwrite, provider fallback, concurrent same-key writes, provider rejection, and provider-success/D1-finalization failure.
+4. Continue compatibility review across PRs #85, #86 and #87; keep all three drafts until validation is complete.
+5. Keep production unchanged pending explicit approval.
+
 ## Firestore → D1 application migration (separate workstream)
 
 - Target architecture: Cloudflare D1 replaces Firestore; Firebase Authentication is retained.
