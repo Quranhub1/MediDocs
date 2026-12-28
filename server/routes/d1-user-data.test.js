@@ -98,3 +98,29 @@ test('recent search records accept only bounded terms', async () => {
   assert.equal(saved.data.term, 'anatomy');
   assert.equal(saved.data.ignored, undefined);
 });
+
+
+test('bookmark writes use a stable owner-scoped ID and validate field types and lengths', async () => {
+  const paths = [];
+  const routes = harness({ async verifyIdToken() { return { uid: 'owner-stable' }; } }, {
+    async writeDocument(path) { paths.push(path); },
+    async listDocuments() { return { documents: [] }; }
+  });
+  const handler = routes.get('POST /api/user-data/:collection');
+  const first = response();
+  const second = response();
+  const payload = { documentId: 'document-42', title: 'Anatomy' };
+  await handler(request({ collection: 'bookmarks' }, payload), first);
+  await handler(request({ collection: 'bookmarks' }, payload), second);
+  assert.equal(first.statusCode, 201);
+  assert.equal(second.statusCode, 201);
+  assert.equal(first.body.data.id, second.body.data.id);
+  assert.equal(paths[0], paths[1]);
+
+  const invalidType = response();
+  await handler(request({ collection: 'bookmarks' }, { documentId: 'doc-1', title: { html: '<script>' } }), invalidType);
+  assert.equal(invalidType.statusCode, 400);
+  const tooLong = response();
+  await handler(request({ collection: 'bookmarks' }, { documentId: 'doc-1', title: 'x'.repeat(501) }), tooLong);
+  assert.equal(tooLong.statusCode, 400);
+});
