@@ -1,5 +1,3 @@
-'use strict';
-
 const crypto = require('crypto');
 
 module.exports = function registerAnomalyRoutes(app, d1Client, authenticateUserRequest, authenticateAdminRequest) {
