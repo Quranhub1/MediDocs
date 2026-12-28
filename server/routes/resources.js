@@ -110,6 +110,31 @@ module.exports = function registerResourceRoutes(app, d1Client) {
     return indexPromise;
   };
 
+  app.get('/api/articles', async (req, res) => {
+    try {
+      const result = await d1Client.listDocuments('articles', '', 1000);
+      const data = (result.documents || []).map((item) => ({ id: item.id, ...(item.data || {}) }));
+      const toMillis = (value) => {
+        if (!value) return 0;
+        if (typeof value === 'number') return value < 1e12 ? value * 1000 : value;
+        if (typeof value === 'object') {
+          const seconds = Number(value.seconds ?? value._seconds);
+          if (Number.isFinite(seconds)) return seconds * 1000;
+        }
+        const parsed = new Date(value).getTime();
+        return Number.isFinite(parsed) ? parsed : 0;
+      };
+      data.sort((a, b) =>
+        toMillis(b.createdAt || b.publishedAt || b.updatedAt) -
+        toMillis(a.createdAt || a.publishedAt || a.updatedAt)
+      );
+      return res.json({ success: true, data });
+    } catch (error) {
+      console.error('[ARTICLES] D1 read failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'Unable to load articles', data: [] });
+    }
+  });
+
   app.get('/api/resources/collection', async (req, res) => {
     try {
       const resourcePath = String(req.query.path || '').replace(/^\/+|\/+$/g, '');
