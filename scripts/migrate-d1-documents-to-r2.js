@@ -57,13 +57,13 @@ function isSample(data, sourceUrl) {
     /(?:^|\/)dummy\.pdf(?:[?#]|$)/i.test(sourceUrl);
 }
 
-function safeSourceUrl(value, allowedHosts) {
+function safeSourceUrl(value, allowedHosts, requireAllowlist = true) {
   let url;
   try { url = new URL(value); } catch { throw new Error('Invalid source URL'); }
   const host = url.hostname.toLowerCase();
   if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Only credential-free HTTPS source URLs are allowed');
   if (BLOCKED_HOSTS.has(host)) throw new Error('Source requires a provider-specific importer and is not handled by this direct-file runner');
-  if (!allowedHosts.has(host)) throw new Error('Source host is not explicitly allowlisted: ' + host);
+  if (requireAllowlist && !allowedHosts.has(host)) throw new Error('Source host is not explicitly allowlisted: ' + host);
   if (host.startsWith('127.') || host.startsWith('10.') || host.startsWith('192.168.') || host.startsWith('169.254.') ||
       /^172\.(1[6-9]|2\d|3[01])\./.test(host) || host.endsWith('.local') || host.endsWith('.internal')) {
     throw new Error('Private or local source hosts are not allowed');
@@ -83,7 +83,7 @@ async function fetchBounded(source, options) {
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get('location');
       if (!location || redirects === 5) throw new Error('Source redirect limit exceeded');
-      current = safeSourceUrl(new URL(location, current).toString(), options.allowHosts);
+      current = safeSourceUrl(new URL(location, current).toString(), options.allowHosts, true);
       continue;
     }
     if (!response.ok) throw new Error('Source returned HTTP ' + response.status);
@@ -183,7 +183,7 @@ async function main() {
     for (const document of documents) {
       processed += 1;
       counters.scanned += 1;
-      const data = document.data && typeof document.data === 'object' ? document.data : {};
+      if (!/^RESOURCES_STUDYPEDIA\/[^/]+\/semesters\/[^/]+\/courseunits\/[^/]+\/documents\/[^/]+$/.test(String(document.path || ''))) {\n        counters.blockedOrUnsupported += 1;\n        continue;\n      }\n      const data = document.data && typeof document.data === 'object' ? document.data : {};
       if (data.storageKey && data.storageProvider === 'r2') {
         counters.alreadyStored += 1;
         continue;
@@ -200,7 +200,7 @@ async function main() {
       let source;
       let extension;
       try {
-        source = safeSourceUrl(sourceUrl, allowedHosts);
+        source = safeSourceUrl(sourceUrl, allowedHosts, options.apply);
         extension = extensionFor(data, sourceUrl);
         if (!extension) throw new Error('Document type is unknown');
       } catch (error) {
