@@ -622,3 +622,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Storage workflow run 300 (`52357451294`) passed server syntax, Worker syntax, and the complete Worker test suite, including successful B2 upload version-ledger persistence and exact historical-version deletion. Its production build step was still running at the latest check.
 - General CI run 862 (`52357451419`) was still in progress at the latest check. The newer inventory-scan guard commits and their regression assertion have separate runs 301–305 in progress/queued; do not infer their result from run 300.
 - Current branch remains `feature/storage-hardening`, PR #87 draft/open/unmerged. Production remains unchanged.
+
+
+### Final verification checkpoint — 2026-12-28
+- General CI run 862 (`52357451419`) completed successfully: dependency install, lint, production build, and build-output verification all passed.
+- Storage run 305 (`52357582239`) passed server syntax, Worker syntax, and the full Worker test suite on the latest inventory-guard/docs head; its production build was still in progress at the last inspection.
+- PR #87 refreshed to mergeable=true, but remains draft, open, and unmerged. Latest head before this progress-only commit: `7b6e7d97553a1e68a4080a344b879b0f53a0b84f`.
+- No production migration, Worker deployment, D1 mutation, provider inventory scan, provider object mutation, Render deployment, DNS change or secret change was performed.
+- Next: confirm storage run 305's build result, add deeper pending-version reconciliation tests for provider HEAD present/absent/ambiguous, and review the stacked PR chain (#85 → #86 → #87) before any deployment discussion.
