@@ -193,3 +193,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Added a test that paused accounts and disabled buckets cannot serve public CDN assets.
 - Commits: `a7ba0acce7a1437e094d7e17d038f716d17a0e9d` (active-account/enabled-bucket gate and canonical cache key); `4606c1853ff7b19b8e892de74c8aa6c380780367` (account/bucket gate test); `5760e5c11963788fd35d3fadfbaf76231c225068` (fix cache lookup assertion).
 - Latest head at this update: `5760e5c11963788fd35d3fadfbaf76231c225068`. A workflow run for this exact head was not yet visible when checked. Do not mark CI green until the latest head has a completed successful run.
+
+
+### Latest verification checkpoint
+- The run for `07e908f7bf5411790d9f7677e4f037d539c2146b` completed with Worker syntax passing and 4/5 tests passing; the sole failure was the cache lookup counter expectation, not a Worker behavior failure.
+- The assertion was corrected in `5760e5c11963788fd35d3fadfbaf76231c225068`. Subsequent code adds active-account/enabled-bucket checks and corresponding tests.
+- Current repository head after this progress update: `8e7b167d403841632a6fcfc5c7ae52b080b81a77`.
+- A GitHub Actions run for the corrected latest head was not yet returned by the workflow-runs API. CI is therefore **not yet green/confirmed**.
+- PR #87 remains draft and unmerged. The PR detail endpoint reports mergeable; no merge or deployment was attempted.
