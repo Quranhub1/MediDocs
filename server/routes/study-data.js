@@ -23,6 +23,34 @@ module.exports = function registerStudyDataRoutes(app, d1Client, authenticateUse
     return id.length > 0 && id.length <= 1200 && !id.includes('/') && id !== '.' && id !== '..' && !/[\u0000-\u001f]/.test(id);
   };
 
+  app.get('/api/user/quiz-progress', async (req, res) => {
+    try {
+      const actor = await actorFor(req, res);
+      if (!actor) return;
+      const result = await d1Client.getDocument('userQuizProgress/' + actor.uid);
+      return res.json({ success: true, data: result?.document?.data || null });
+    } catch (error) {
+      console.error('[QUIZ_PROGRESS] D1 read failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'Unable to load quiz progress' });
+    }
+  });
+
+  app.put('/api/user/quiz-progress', async (req, res) => {
+    try {
+      const actor = await actorFor(req, res);
+      if (!actor) return;
+      const data = req.body?.data;
+      if (!data || typeof data !== 'object' || Array.isArray(data) || JSON.stringify(data).length > 50000) {
+        return res.status(400).json({ success: false, error: 'Invalid quiz progress data' });
+      }
+      await d1Client.writeDocument('userQuizProgress/' + actor.uid, data, true);
+      return res.json({ success: true });
+    } catch (error) {
+      console.error('[QUIZ_PROGRESS] D1 write failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'Unable to save quiz progress' });
+    }
+  });
+
   app.get('/api/study/data', async (req, res) => {
     try {
       const actor = await actorFor(req, res);
