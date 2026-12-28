@@ -141,67 +141,47 @@ test("paused accounts and disabled buckets cannot serve public CDN assets", asyn
   }
 });
 
-test("pre-provider overwrite failure restores the prior version so its public URL remains valid", async () => {
+test("pre-provider overwrite failure restores the prior version and releases its reservation atomically", async () => {
   const priorVersion = "2026-12-28T11:00:00.000Z";
   const key = "documents/public/handbook.pdf";
   let restoredVersion = null;
-  const existing = {
-    id: "object-1",
-    provider: "cloudflare-r2",
-    account_id: "account-1",
-    bucket_id: "r2-main",
-    size_bytes: 7,
-    state: "ready",
-    updated_at: priorVersion
-  };
-  const bucket = {
-    id: "r2-main",
-    provider: "cloudflare-r2",
-    account_id: "account-1",
-    bucket_name: "medidocs-files",
-    enabled: 1
-  };
+  let rollbackStatements = [];
+  const existing = { id:"object-1",provider:"cloudflare-r2",account_id:"account-1",bucket_id:"r2-main",size_bytes:7,state:"ready",updated_at:priorVersion };
+  const bucket = { id:"r2-main",provider:"cloudflare-r2",account_id:"account-1",bucket_name:"medidocs-files",enabled:1 };
   const db = {
     prepare(sql) {
       return {
         bind(...args) {
           return {
-            sql,
-            args,
+            sql,args,
             async first() {
-              if (sql.includes("SELECT id,provider,account_id,bucket_id,size_bytes,state,updated_at")) return existing;
-              if (sql.includes("RETURNING id") && sql.includes("reserved_bytes")) return { id: bucket.id };
+              if(sql.includes("SELECT id,provider,account_id,bucket_id,size_bytes,state,updated_at")) return existing;
               return null;
             },
-            async all() {
-              if (sql.includes("FROM medidocs_storage_buckets b")) return { results: [bucket] };
-              return { results: [] };
-            },
-            async run() {
-              if (sql.includes("SET state='pending'")) return { meta: { changes: 1 } };
-              if (sql.includes("SET state='ready',updated_at=?")) restoredVersion = args[0];
-              return { meta: { changes: 1 } };
-            }
+            async all() { return sql.includes("FROM medidocs_storage_buckets b")?{results:[bucket]}:{results:[]}; },
+            async run() { return {meta:{changes:1}}; }
           };
         }
       };
     },
     async batch(statements) {
-      assert.match(statements[0].sql,/SET state='pending'/);
-      assert.match(statements[1].sql,/reserved_bytes=reserved_bytes\+\?/);
-      return [{meta:{changes:1}},{meta:{changes:1}}];
+      if(statements[0].sql.includes("SET state='pending'")) return [{meta:{changes:1}},{meta:{changes:1}}];
+      rollbackStatements=statements;
+      restoredVersion=statements[0].args[0];
+      return [{meta:{changes:1}},{meta:{changes:1}},{meta:{changes:1}}];
     }
   };
-  const env = {
-    MEDIDOCS_STORAGE_SECRET: "test-secret",
-    MEDIDOCS_STORAGE_DB: db
-  };
+  const env = { MEDIDOCS_STORAGE_SECRET:"test-secret",MEDIDOCS_STORAGE_DB:db };
   const response = await worker.fetch(new Request(
-    "https://gateway.invalid/v2/object?key=" + encodeURIComponent(key) + "&visibility=public",
-    { method: "PUT", headers: { authorization: "Bearer test-secret", "content-type": "application/pdf" }, body: "replacement" }
-  ), env);
-  assert.equal(response.status, 507);
-  assert.equal(restoredVersion, priorVersion);
+    "https://gateway.invalid/v2/object?key="+encodeURIComponent(key)+"&visibility=public",
+    {method:"PUT",headers:{authorization:"Bearer test-secret","content-type":"application/pdf"},body:"replacement"}
+  ),env);
+  assert.equal(response.status,507);
+  assert.equal(restoredVersion,priorVersion);
+  assert.equal(rollbackStatements.length,3);
+  assert.match(rollbackStatements[0].sql,/state='pending'/);
+  assert.match(rollbackStatements[1].sql,/changes\\(\\)=1/);
+  assert.match(rollbackStatements[2].sql,/changes\\(\\)=1/);
 });
 
 test("ambiguous R2 upload failure keeps object pending and retains capacity reservation", async () => {
@@ -364,7 +344,10 @@ test("admin reconciliation finalizes a provider object that matches pending meta
         }
       };
     },
-    async batch(statements) { batches.push(statements); }
+    async batch(statements) {
+      batches.push(statements);
+      return [{meta:{changes:1}},{meta:{changes:1}},{meta:{changes:1}}];
+    }
   };
   const env = {
     MEDIDOCS_STORAGE_SECRET: "test-secret",
