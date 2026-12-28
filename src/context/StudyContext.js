@@ -3,6 +3,7 @@ import {
   collection,
   doc,
   setDoc,
+  getDoc,
   updateDoc,
   increment,
   serverTimestamp,
