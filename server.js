@@ -59,8 +59,8 @@ app.use((req, res, next) => {
   return express.static(path.join(__dirname, 'build'))(req, res, next);
 });
 
-// Serve already-imported production D1 resources first; fall back to Firestore
-// for records that are not in the resumable export yet.
+// Serve the course and document catalogue exclusively from the existing Cloudflare D1 gateway.
+// Firebase remains enabled for authentication, legacy file storage, and non-catalogue features.
 registerD1ResourceReadRoutes(app, d1Client);
 
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
@@ -2239,38 +2239,26 @@ app.post('/api/resources/thumbnail', async (req, res) => {
 
 app.get('/api/resources/count', async (req, res) => {
   if (resourceCountCache.value !== null && Date.now() - resourceCountCache.cachedAt < RESOURCE_COUNT_CACHE_MS) {
-    return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true });
+    return res.json({ success: true, source: 'cloudflare-d1', partial: true, totalDocuments: resourceCountCache.value, cached: true });
   }
   try {
-    if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available', totalDocuments: 0 });
-
-    // Firestore aggregation counts index entries without downloading all
-    // 8,000+ document payloads. Keep this endpoint independent from the
-    // full resource-index build so the homepage count stays inexpensive.
-    const snapshot = await adminDb.collectionGroup('documents').count().get();
-    const totalDocuments = Number(snapshot.data().count) || 0;
+    if (!process.env.MEDIDOCS_D1_API_URL || !process.env.MEDIDOCS_D1_API_SECRET) {
+      return res.status(503).json({ success: false, source: 'cloudflare-d1', totalDocuments: 0, error: 'Cloudflare D1 gateway is not configured' });
+    }
+    let totalDocuments = 0;
+    const pageSize = 1000;
+    const scanLimit = 20000;
+    for (let offset = 0; offset < scanLimit; offset += pageSize) {
+      const result = await d1Client.queryCollectionGroup('documents', [], pageSize, offset);
+      const rows = Array.isArray(result.documents) ? result.documents : [];
+      totalDocuments += rows.length;
+      if (rows.length < pageSize) break;
+    }
     resourceCountCache = { value: totalDocuments, cachedAt: Date.now() };
-    console.info('[RESOURCES] Aggregate resource count refreshed:', totalDocuments);
-    return res.json({ success: true, totalDocuments });
+    return res.json({ success: true, source: 'cloudflare-d1', partial: true, totalDocuments });
   } catch (error) {
-    const quotaExceeded = error?.code === 8 ||
-      String(error?.message || '').includes('RESOURCE_EXHAUSTED') ||
-      String(error?.message || '').includes('Quota exceeded');
-    console.error('[RESOURCES] Aggregate resource count failed:', { code: error?.code, message: error?.message });
-    if (resourceCountCache.value !== null) {
-      return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true, stale: true });
-    }
-    if (resourceIndexCache.data && Number.isFinite(Number(resourceIndexCache.data.totalDocuments))) {
-      const totalDocuments = Number(resourceIndexCache.data.totalDocuments) || 0;
-      resourceCountCache = { value: totalDocuments, cachedAt: resourceIndexCache.cachedAt };
-      return res.json({ success: true, totalDocuments, cached: true, stale: true });
-    }
-    return res.status(quotaExceeded ? 503 : 500).json({
-      success: false,
-      quotaExceeded,
-      totalDocuments: 0,
-      error: quotaExceeded ? 'Firestore quota temporarily exceeded' : 'Resource count unavailable'
-    });
+    console.error('[RESOURCES] D1 aggregate resource count failed:', error?.message || error);
+    return res.status(502).json({ success: false, source: 'cloudflare-d1', totalDocuments: 0, error: 'Cloudflare D1 resource count is temporarily unavailable' });
   }
 });
 
