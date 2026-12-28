@@ -1652,18 +1652,8 @@ app.post('/api/debug/cloudinary', debugLimiter, (req, res) => {
   res.status(204).end();
 });
 
-const toDate = (value) => {
-  if (!value) return null;
-  if (typeof value.toDate === 'function') return value.toDate();
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-};
-
 const resourceIndexCache = { data: null, cachedAt: 0 };
 const RESOURCE_INDEX_CACHE_MS = 6 * 60 * 60 * 1000; // Reuse the catalogue index for six hours to reduce repeated D1 collection-group scans.
-const RESOURCE_INDEX_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
-let resourceIndexFailureAt = 0;
-let resourceIndexFailureError = null;
 // Prevent several users hitting the first-load cache miss from launching
 // identical D1 hierarchy scans at the same time.
 let resourceIndexRefreshPromise = null;
@@ -1674,9 +1664,6 @@ let resourceIndexRefreshPromise = null;
 async function getSeoResourceIndex() {
   if (resourceIndexCache.data && Date.now() - resourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
     return resourceIndexCache.data;
-  }
-  if (resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
-    return resourceIndexCache.data || null;
   }
   if (!resourceIndexRefreshPromise) {
     resourceIndexRefreshPromise = buildResourceIndex()
