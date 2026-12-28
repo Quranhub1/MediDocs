@@ -138,6 +138,8 @@ async function handle(request, env) {
       }
       const now = Date.now();
       const nowIso = new Date(now).toISOString();
+      const submissionMarker = crypto.randomUUID();
+      const paymentData = { ...body.payment, d1SubmissionMarker: submissionMarker };
       const paymentPath = "payments/" + reference;
       const userPath = "users/" + userId;
       const insert = env.MEDIDOCS_DB.prepare(
@@ -154,7 +156,7 @@ async function handle(request, env) {
         "AND NOT EXISTS (SELECT 1 FROM firestore_documents p WHERE p.collection_name = 'payments' AND p.path <> ?10 " +
         "AND (json_extract(p.data_json, '$.referenceNormalized') = ?11 OR json_extract(p.data_json, '$.reference') = ?11)) " +
         "ON CONFLICT(path) DO NOTHING"
-      ).bind(paymentPath, reference, JSON.stringify(body.payment), now, userPath, reference, nowIso, now, userId, paymentPath, reference);
+      ).bind(paymentPath, reference, JSON.stringify(paymentData), now, userPath, reference, nowIso, now, userId, paymentPath, reference);
       const userPatch = JSON.stringify({
         pendingPaymentId: reference,
         pendingPaymentReference: reference,
@@ -164,8 +166,9 @@ async function handle(request, env) {
         "UPDATE firestore_documents SET data_json = json_patch(data_json, json(?1)), updated_at_ms = ?2 " +
         "WHERE path = ?3 AND EXISTS (SELECT 1 FROM firestore_documents p WHERE p.path = ?4 " +
         "AND json_extract(p.data_json, '$.userId') = ?5 " +
+        "AND json_extract(p.data_json, '$.d1SubmissionMarker') = ?6 " +
         "AND lower(COALESCE(json_extract(p.data_json, '$.status'), '')) IN ('pending_review', 'pending_verification', 'pending'))"
-      ).bind(userPatch, now, userPath, paymentPath, userId);
+      ).bind(userPatch, now, userPath, paymentPath, userId, submissionMarker);
       const results = await env.MEDIDOCS_DB.batch([insert, updateUser]);
       if ((results[1]?.meta?.changes || 0) < 1) {
         return json({ success: false, error: "Payment reference is duplicate, another payment is pending, or the account is already active" }, 409);
