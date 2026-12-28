@@ -446,49 +446,33 @@ export const StudyProvider = ({ children }) => {
   };
 
   const checkAndAwardBadges = async (streakDays, studyMinutes) => {
-    if (!currentUser || currentUser.isAnonymous || !db) return;
+    if (!currentUser || currentUser.isAnonymous) return;
     const newBadges = [];
-
-    if (streakDays >= 7 && !badges.some((b) => b.type === 'streak_7')) {
-      newBadges.push({
-        type: 'streak_7',
-        name: 'Week Warrior',
-        description: '7 day study streak',
-        icon: '🔥'
-      });
+    if (streakDays >= 7 && !badges.some((item) => item.type === 'streak_7')) {
+      newBadges.push({ type: 'streak_7', name: 'Week Warrior', description: '7 day study streak', icon: '🔥' });
     }
-    if (streakDays >= 30 && !badges.some((b) => b.type === 'streak_30')) {
-      newBadges.push({
-        type: 'streak_30',
-        name: 'Monthly Master',
-        description: '30 day study streak',
-        icon: '🏆'
-      });
+    if (streakDays >= 30 && !badges.some((item) => item.type === 'streak_30')) {
+      newBadges.push({ type: 'streak_30', name: 'Monthly Master', description: '30 day study streak', icon: '🏆' });
     }
-    if (studyMinutes >= 60 && !badges.some((b) => b.type === 'study_1h')) {
-      newBadges.push({
-        type: 'study_1h',
-        name: 'Dedicated Learner',
-        description: 'Studied for 1 hour',
-        icon: '📚'
-      });
+    if (studyMinutes >= 60 && !badges.some((item) => item.type === 'study_1h')) {
+      newBadges.push({ type: 'study_1h', name: 'Dedicated Learner', description: 'Studied for 1 hour', icon: '📚' });
     }
 
+    const savedBadges = [];
     for (const badge of newBadges) {
       try {
-        const badgeRef = doc(collection(db, 'users', currentUser.uid, 'badges'));
-        await setDoc(badgeRef, { ...badge, earnedAt: serverTimestamp() });
+        const result = await requestStudyApi('/api/study/collections/badges', 'POST', {
+          data: { ...badge, earnedAt: new Date().toISOString() }
+        });
+        if (result.data) savedBadges.push(result.data);
       } catch (error) {
-        console.error('[BADGES] Failed to award badge:', error);
+        console.error('[BADGES] Failed to save badge to D1:', error);
       }
     }
 
-    if (newBadges.length) {
-      setBadges((prev) => [
-        ...newBadges.map((badge, index) => ({ ...badge, id: `local-${Date.now()}-${index}` })),
-        ...prev
-      ]);
-      addToast(`🎉 New badge earned: ${newBadges[0].name}!`, 'success');
+    if (savedBadges.length) {
+      setBadges((previous) => [...savedBadges, ...previous]);
+      addToast(`🎉 New badge earned: ${savedBadges[0].name}!`, 'success');
     }
   };
 
