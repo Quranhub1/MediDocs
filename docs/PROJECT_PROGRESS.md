@@ -201,3 +201,14 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Current repository head after this progress update: `8e7b167d403841632a6fcfc5c7ae52b080b81a77`.
 - A GitHub Actions run for the corrected latest head was not yet returned by the workflow-runs API. CI is therefore **not yet green/confirmed**.
 - PR #87 remains draft and unmerged. The PR detail endpoint reports mergeable; no merge or deployment was attempted.
+
+## 2026-12-28 — CDN overwrite rollback correctness
+
+- Rechecked PR #87 after the previous checkpoint. Both GitHub Actions workflows passed on head `6a1c35a71dd25b5763af6f2b970aa98b3c49c4a3`: general CI run `52328294767` and storage feature checks run `52328294675`.
+- PR #87 remains open and draft, targeting `feature/multi-account-storage-ledger`; GitHub currently reports it mergeable. It is not merged.
+- Code review found an edge case in overwrite rollback: the object row's `updated_at` was changed when marking it pending, but a capacity-reservation or provider failure restored only `state='ready'`. That would invalidate the previous versioned public URL even though the overwrite failed.
+- Fixed the rollback path in `workers/medidocs-storage-gateway/worker.js`: the existing object's original `updated_at` is now selected and restored together with `state='ready'` after a failed overwrite. Successful overwrites still receive a new version.
+- Commit: `23ce1334ac48913d3d7b64aff1ea9e54653aca92`.
+- CI for this new commit is pending inspection; do not treat the new change as validated until its Actions runs finish.
+- PR #85/#86 status was queried for stack review; no merge or deployment was performed. No production Worker, D1, bucket, secrets, Render service, or DNS settings were changed.
+- Next: verify CI for `23ce1334ac48913d3d7b64aff1ea9e54653aca92`; add a regression test for failed overwrite restoring the old public URL; complete schema/stack compatibility review before considering PR readiness.
