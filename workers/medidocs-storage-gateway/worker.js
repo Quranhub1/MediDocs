@@ -610,11 +610,11 @@ async function inventoryBucket(request,env) {
     if(row.provider==="backblaze-b2") {
       for(let offset=0;offset<page.entries.length;offset+=80) {
         const chunk=page.entries.slice(offset,offset+80);
-        const values=chunk.map(()=>"(?,?,?,?,?,?,?,?,?,?)").join(",");
+        const values=chunk.map(()=>"(?,?,?,?,?,?,?,?,?)").join(",");
         const args=[];
-        for(const entry of chunk) args.push(row.inventory_scan_id,bucketId,entry.key,entry.versionId,entry.size,entry.etag||null,entry.isLatest?1:0,entry.isDeleteMarker?1:0,entry.lastModified,now);
+        for(const entry of chunk) args.push(row.inventory_scan_id,bucketId,entry.key,entry.versionId,entry.size,entry.etag||null,entry.isLatest?1:0,entry.isDeleteMarker?1:0,entry.lastModified);
         statements.push(env.MEDIDOCS_STORAGE_DB.prepare(
-          "INSERT INTO medidocs_storage_version_inventory(scan_id,bucket_id,object_key,provider_version_id,size_bytes,etag,is_latest,is_delete_marker,last_modified,created_at) VALUES "+values+" ON CONFLICT(scan_id,bucket_id,object_key,provider_version_id) DO NOTHING"
+          "INSERT INTO medidocs_storage_version_inventory(scan_id,bucket_id,object_key,provider_version_id,size_bytes,etag,is_latest,is_delete_marker,last_modified) VALUES "+values+" ON CONFLICT(scan_id,bucket_id,object_key,provider_version_id) DO NOTHING"
         ).bind(...args));
       }
     }
@@ -631,11 +631,11 @@ async function inventoryBucket(request,env) {
     const statements=[];
     for(let offset=0;offset<page.entries.length;offset+=80) {
       const chunk=page.entries.slice(offset,offset+80);
-      const values=chunk.map(()=>"(?,?,?,?,?,?,?,?,?,?)").join(",");
+      const values=chunk.map(()=>"(?,?,?,?,?,?,?,?,?)").join(",");
       const args=[];
-      for(const entry of chunk) args.push(row.inventory_scan_id,bucketId,entry.key,entry.versionId,entry.size,entry.etag||null,entry.isLatest?1:0,entry.isDeleteMarker?1:0,entry.lastModified,now);
+      for(const entry of chunk) args.push(row.inventory_scan_id,bucketId,entry.key,entry.versionId,entry.size,entry.etag||null,entry.isLatest?1:0,entry.isDeleteMarker?1:0,entry.lastModified);
       statements.push(env.MEDIDOCS_STORAGE_DB.prepare(
-        "INSERT INTO medidocs_storage_version_inventory(scan_id,bucket_id,object_key,provider_version_id,size_bytes,etag,is_latest,is_delete_marker,last_modified,created_at) VALUES "+values+" ON CONFLICT(scan_id,bucket_id,object_key,provider_version_id) DO NOTHING"
+        "INSERT INTO medidocs_storage_version_inventory(scan_id,bucket_id,object_key,provider_version_id,size_bytes,etag,is_latest,is_delete_marker,last_modified) VALUES "+values+" ON CONFLICT(scan_id,bucket_id,object_key,provider_version_id) DO NOTHING"
       ).bind(...args));
     }
     finalCursor="__finalizing__";
