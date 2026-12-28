@@ -212,7 +212,7 @@ export const StudyProvider = ({ children }) => {
   }, [currentUser, requestStudyApi]);
 
   useEffect(() => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setStreak(emptyStreak);
       setLearningStatsByCourse({});
       setBadges([]);
