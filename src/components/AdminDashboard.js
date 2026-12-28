@@ -14,46 +14,23 @@ import {
   recordAdminAuditEvent,
 } from '../services/FirestoreService';
 import { generateThumbnail } from '../utils/thumbnailGenerator';
-import {
-  collection,
-  onSnapshot,
-  doc as docRef,
-  updateDoc,
-  deleteDoc,
-  getDocs,
-  writeBatch,
-  addDoc,
-  serverTimestamp
-} from 'firebase/firestore';
-import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
-
-// Delete a Firestore collection in batches below Firestore's 500-write limit.
-// This helper is used for the documents subcollections beneath a course unit.
-const deleteCollectionInBatches = async (collectionPath) => {
-  if (!db || typeof collectionPath !== 'string' || !collectionPath.trim()) {
-    throw new Error('A valid Firestore collection path is required.');
-  }
-
-  const snapshot = await getDocs(collection(db, collectionPath));
-  if (snapshot.empty) return 0;
-
-  let deletedCount = 0;
-  const docs = snapshot.docs;
-  for (let index = 0; index < docs.length; index += 450) {
-    const batch = writeBatch(db);
-    docs.slice(index, index + 450).forEach((documentSnapshot) => {
-      batch.delete(documentSnapshot.ref);
-    });
-    await batch.commit();
-    deletedCount += Math.min(450, docs.length - index);
-  }
-
-  return deletedCount;
-};
 
 const AdminDashboard = ({ user, onViewChange }) => {
   const { createUser, banUser, currentUser, isAdmin } = useAuth();
+
+  const adminResourceRequest = async (method, body) => {
+    if (!currentUser?.getIdToken) throw new Error('Administrator sign-in is required');
+    const token = await currentUser.getIdToken();
+    const response = await fetch('/api/admin/resources/document', {
+      method,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) throw new Error(result.error || `Resource API returned HTTP ${response.status}`);
+    return result;
+  };
   const [activeTab, setActiveTab] = useState(() => {
     try {
       return localStorage.getItem('medidocs_admin_tab') || 'overview';
