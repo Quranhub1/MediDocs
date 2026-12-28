@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const registerRoutes = require('./d1-resource-reads');
+process.env.MEDIDOCS_D1_API_URL = 'https://d1.example.test';
+process.env.MEDIDOCS_D1_API_SECRET = 'test-secret';
 const makeResponse = () => {
   const result = { statusCode: 200, headers: {}, body: null };
   return {
