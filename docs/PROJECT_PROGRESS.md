@@ -507,3 +507,16 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The B2 ListObjectVersions test returned an error response before asserting scan completion. Added the response body to the failing assertion so the next run will expose the exact cause; this test is not yet validated.
 - Commits after run 214: 542ac68d5686d012d28570dd31f8343a62b27902 (R2 fixtures and B2 diagnostic assertion). The latest test source has not yet completed a fresh CI run.
 - Do not claim inventory scanner validation complete. No production inventory call or provider mutation was made.
+
+
+## 2026-12-28 — Safe object deletion lifecycle
+
+- Added DELETE /v2/object?key=... to the authenticated multi-account gateway. It marks the object pending with pending_operation=delete before calling the provider.
+- Confirmed provider deletion removes the D1 object row, decrements bucket used_bytes, and writes the audit event in one guarded D1 batch. It does not release capacity on an ambiguous provider outcome.
+- R2 transport errors and B2 transport/5xx outcomes remain pending for reconciliation. Definite B2 4xx rejection restores the ready D1 row; B2 404 is treated as already absent.
+- Extended admin reconciliation so pending deletes can only be finalized when provider HEAD says absent, or rolled back when provider HEAD says present.
+- Added migration 0006_storage_delete_reconciliation.sql with pending_operation, and tests for confirmed deletion, ambiguous R2 deletion, and HEAD-confirmed deletion reconciliation.
+- Commits: 5e77ff7a6a4e61c6ae5390a4dc656f4cb759575f (delete lifecycle); 337ed4a2d0acb45f4978fdef2fef8c752e80f1d1 (delete reconciliation); 7b05464ebf0d79f0a50aa494e047e532cfa5431b (migration 0006); 75de0bb0b66c6bb76bca78c64de8381aa4822e44 (deletion regression tests).
+- Storage runs 224 (52352540803), 226 (52352576647), and 229 (52352613608) were started for these successive code changes; the latest run was queued at the last inspection. No passing result is claimed until run 229 completes.
+- Deletion of historical B2 versions is explicitly out of scope; the current delete route removes the current key and the inventory scanner will continue to detect any remaining stored versions as a D1/provider mismatch.
+- No production migration, deployment, inventory scan, or provider object mutation was performed.
