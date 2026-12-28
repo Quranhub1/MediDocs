@@ -83,6 +83,12 @@ Migration `0005_storage_inventory_guard.sql` adds an inventory state to each reg
 
 Before enabling a bucket, an operator must obtain a complete provider-side inventory (including all object versions that count toward the provider's billable storage, where applicable), total its object count and bytes, and reconcile the result with the D1 object registry. Record the inventory snapshot and evidence in the operational change record. Do not mark a bucket verified from the current D1 usage counter alone.
 
-The feature branch currently implements the fail-closed gate, not an automated provider inventory scanner or an operator attestation endpoint. Until those workflows are implemented and tested, the new allocator will refuse uploads to these buckets. This is intentional and prevents a zero-initialized ledger from being treated as free capacity.
+The feature branch implements a paginated, authenticated inventory scanner at `POST /v1/admin/inventory`. Send `{"bucketId":"...","action":"start"}` to begin; if the response has `complete:false`, continue with `{"bucketId":"...","action":"continue","scanId":"..." }` until it completes. Each request processes at most one provider page, so large buckets can be scanned without one long-running Worker request.
 
-External provider writes/deletes and console-side object changes can make an inventory snapshot stale. Keep such mutations disabled during normal operation or mark the bucket inventory stale and repeat reconciliation before resuming allocation.
+For R2, the scanner follows the R2 binding's list cursor and totals all listed objects. For Backblaze B2, it uses S3 `ListObjectVersions` pagination and totals stored object versions, not just the latest visible key. The final page compares provider object count and bytes against ready D1 object rows. Any pending D1 object, count mismatch, or byte mismatch leaves the bucket `stale`; only an exact match changes it to `verified`.
+
+Starting a scan sets inventory status to `pending`, which blocks new allocation while the scan runs. A provider listing error leaves the scan pending so the same scan ID can be retried. A stale scan ID or concurrent page update returns HTTP 409. Resolve all pending uploads and reserved capacity before starting a scan.
+
+This scanner verifies provider inventory against the current D1 registry; it does not import unregistered legacy objects. A mismatch therefore requires operator investigation and a controlled metadata import or provider cleanup before a new scan. Do not mark a bucket verified by manually editing its counters.
+
+External provider writes/deletes and console-side object changes can make an inventory snapshot stale. Keep such mutations disabled during normal operation and repeat reconciliation before resuming allocation.
