@@ -314,7 +314,7 @@ let resourceIndexFailureError = null;
 const collectionCache = new Map();
 const COLLECTION_CACHE_MS = 5 * 60 * 1000;
 const fetchResourceCollection = async (path, forceRefresh = false) => {
-  const params = new URLSearchParams({ path, limit: '1000' });
+  const params = new URLSearchParams({ path, limit: '1000', schema: '2' });
   if (forceRefresh) params.set('refresh', '1');
   const response = await fetch(`/api/resources/collection?${params.toString()}`, {
     headers: { Accept: 'application/json' },
@@ -383,7 +383,7 @@ const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) =>
   const controller = new AbortController();
   const requestTimeout = window.setTimeout(() => controller.abort(), 10000);
   try {
-    const response = await fetch(`/api/resources/index?limit=${Math.max(50, Math.min(10000, Number(maxItems) || 50))}${forceRefresh ? '&refresh=1' : ''}`, {
+    const response = await fetch(`/api/resources/index?schema=2&limit=${Math.max(50, Math.min(10000, Number(maxItems) || 50))}${forceRefresh ? '&refresh=1' : ''}`, {
       cache: forceRefresh ? 'no-store' : 'default',
       signal: controller.signal
     });
