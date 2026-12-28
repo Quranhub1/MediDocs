@@ -471,3 +471,10 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - General CI run 810 (52350472968) passed lint, production build and output verification. Storage run 187 failed only at test 9 due to the missing insert predicate; remaining 16 tests passed. The two SQL reservation paths are now guarded, but a successful rerun has not yet been observed.
 - No production migration or deployment was performed. No provider objects or secrets were changed.
 - Next: obtain a fresh passing storage test run, then design deletion as an explicit pending operation with provider-outcome reconciliation. Do not mark an object deleted or release capacity until provider deletion is confirmed.
+
+
+### Follow-up validation checkpoint — 2026-12-28
+- Latest PR #87 head: a51b4e83d3e1a6bf248b02cd1035cbe90f53e77b.
+- Fresh storage feature run 193 (52351588881) and general CI run 813 (52351588625) are running against this head. At the last check, both were still in dependency installation; no result is claimed.
+- PR #87 reports mergeable=true; PRs #85 and #86 also report mergeable=true. All three remain open and draft.
+- Next implementation review remains provider inventory enumeration and a deletion state machine that retains capacity accounting until provider deletion is confirmed. No provider-side delete operation is currently exposed by the multi-account object API.
