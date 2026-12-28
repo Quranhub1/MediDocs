@@ -1092,9 +1092,4 @@ export const approvePaymentAndActivateUser = async (paymentId, userId, planKey =
     console.error('Error approving payment and activating user in D1:', error);
     return { success: false, error: error?.message || 'Payment approval failed' };
   }
-};};
-  } catch (error) {
-    console.error('Error approving payment and activating user:', error);
-    return { success: false, error: error.message };
-  }
 };
