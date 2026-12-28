@@ -172,6 +172,7 @@ const authenticateAdminRequest = async (req, res) => {
 
 // User-owned activity data is scoped to the verified Firebase UID and stored in D1.
 require('./server/routes/user-activity')(app, d1Client, authenticateUserRequest);
+require('./server/routes/study-groups')(app, d1Client, authenticateUserRequest);
 app.get('/api/admin/d1-status', async (req, res) => {
   try {
     const actor = await authenticateAdminRequest(req, res);
