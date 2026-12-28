@@ -186,8 +186,7 @@ test("failed overwrite restores the prior version so its public URL remains vali
   };
   const env = {
     MEDIDOCS_STORAGE_SECRET: "test-secret",
-    MEDIDOCS_STORAGE_DB: db,
-    
+    MEDIDOCS_STORAGE_DB: db
   };
   const response = await worker.fetch(new Request(
     "https://gateway.invalid/v2/object?key=" + encodeURIComponent(key) + "&visibility=public",
