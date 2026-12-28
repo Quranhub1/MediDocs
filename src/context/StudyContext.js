@@ -122,124 +122,109 @@ export const StudyProvider = ({ children }) => {
   }, [currentUser, requestStudyApi]);
 
   const loadRecentDocuments = useCallback(async () => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setRecentDocuments([]);
       return;
     }
     try {
-      const snapshot = await getDocs(query(
-        collection(db, 'users', currentUser.uid, 'documentStats'),
-        orderBy('lastViewedAt', 'desc'),
-        limit(6)
-      ));
-      setRecentDocuments(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+      const result = await requestStudyApi('/api/study/collections/documentStats?limit=100');
+      const items = (result.data || []).sort((a, b) =>
+        (normalizeDate(b.lastViewedAt)?.getTime() || 0) - (normalizeDate(a.lastViewedAt)?.getTime() || 0)
+      );
+      setRecentDocuments(items.slice(0, 6));
     } catch (error) {
-      console.error('[STUDY] Failed to load recently viewed documents:', error);
+      console.error('[STUDY] Failed to load recently viewed documents from D1:', error);
       setRecentDocuments([]);
     }
-  }, [currentUser]);
+  }, [currentUser, requestStudyApi]);
 
   const loadLearningReviews = useCallback(async () => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setLearningReviews([]);
       return;
     }
     try {
-      const snapshot = await getDocs(query(collection(db, 'users', currentUser.uid, 'learningReviews'), limit(100)));
-      const items = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-      setLearningReviews(items);
-      console.info('[LEARNING] Loaded review schedule:', items.length);
+      const result = await requestStudyApi('/api/study/collections/learningReviews?limit=100');
+      setLearningReviews(result.data || []);
+      console.info('[LEARNING] Loaded D1 review schedule:', (result.data || []).length);
     } catch (error) {
-      console.error('[LEARNING] Failed to load review schedule:', error);
+      console.error('[LEARNING] Failed to load review schedule from D1:', error);
       setLearningReviews([]);
     }
-  }, [currentUser]);
+  }, [currentUser, requestStudyApi]);
 
   const loadBadges = useCallback(async () => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setBadges([]);
       return;
     }
     try {
-      const q = query(
-        collection(db, 'users', currentUser.uid, 'badges'),
-        orderBy('earnedAt', 'desc'),
-        limit(100)
+      const result = await requestStudyApi('/api/study/collections/badges?limit=100');
+      const items = (result.data || []).sort((a, b) =>
+        (normalizeDate(b.earnedAt)?.getTime() || 0) - (normalizeDate(a.earnedAt)?.getTime() || 0)
       );
-      const snapshot = await getDocs(q);
-      setBadges(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+      setBadges(items);
     } catch (error) {
-      console.error('[BADGES] Failed to load badges:', error);
+      console.error('[BADGES] Failed to load badges from D1:', error);
+      setBadges([]);
     }
-  }, [currentUser]);
+  }, [currentUser, requestStudyApi]);
 
   const loadStudyNotes = useCallback(async () => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setStudyNotes([]);
       return;
     }
     try {
-      const snapshot = await getDocs(query(collection(db, 'users', currentUser.uid, 'studyNotes'), limit(100)));
-      const notes = snapshot.docs
-        .map((item) => ({ id: item.id, ...item.data() }))
-        .sort((a, b) => {
-          const aTime = normalizeDate(a.createdAt)?.getTime() || 0;
-          const bTime = normalizeDate(b.createdAt)?.getTime() || 0;
-          return bTime - aTime;
-        });
+      const result = await requestStudyApi('/api/study/collections/studyNotes?limit=100');
+      const notes = (result.data || []).sort((a, b) =>
+        (normalizeDate(b.createdAt)?.getTime() || 0) - (normalizeDate(a.createdAt)?.getTime() || 0)
+      );
       setStudyNotes(notes);
-      console.info('[NOTES] Loaded saved notes:', notes.length);
+      console.info('[NOTES] Loaded D1 saved notes:', notes.length);
     } catch (error) {
-      console.error('[NOTES] Failed to load saved notes:', error);
+      console.error('[NOTES] Failed to load saved notes from D1:', error);
       setStudyNotes([]);
       addToast('Could not load your saved notes', 'error');
     }
-  }, [currentUser, addToast]);
+  }, [currentUser, addToast, requestStudyApi]);
 
   const loadFlashcards = useCallback(async () => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setFlashcards([]);
       return;
     }
     try {
-      const snapshot = await getDocs(query(collection(db, 'users', currentUser.uid, 'flashcards'), limit(100)));
-      const cards = snapshot.docs
-        .map((item) => ({ id: item.id, ...item.data() }))
-        .sort((a, b) => {
-          const aTime = normalizeDate(a.createdAt)?.getTime() || 0;
-          const bTime = normalizeDate(b.createdAt)?.getTime() || 0;
-          return bTime - aTime;
-        });
+      const result = await requestStudyApi('/api/study/collections/flashcards?limit=100');
+      const cards = (result.data || []).sort((a, b) =>
+        (normalizeDate(b.createdAt)?.getTime() || 0) - (normalizeDate(a.createdAt)?.getTime() || 0)
+      );
       setFlashcards(cards);
-      console.info('[FLASHCARDS] Loaded saved flashcards:', cards.length);
+      console.info('[FLASHCARDS] Loaded D1 saved flashcards:', cards.length);
     } catch (error) {
-      console.error('[FLASHCARDS] Failed to load saved flashcards:', error);
+      console.error('[FLASHCARDS] Failed to load saved flashcards from D1:', error);
       setFlashcards([]);
       addToast('Could not load your flashcards', 'error');
     }
-  }, [currentUser, addToast]);
+  }, [currentUser, addToast, requestStudyApi]);
 
   const loadQuizzes = useCallback(async () => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setQuizzes([]);
       return;
     }
     try {
-      const snapshot = await getDocs(query(collection(db, 'users', currentUser.uid, 'quizzes'), limit(100)));
-      const items = snapshot.docs
-        .map((item) => ({ id: item.id, ...item.data() }))
-        .sort((a, b) => {
-          const aTime = normalizeDate(a.createdAt)?.getTime() || 0;
-          const bTime = normalizeDate(b.createdAt)?.getTime() || 0;
-          return bTime - aTime;
-        });
+      const result = await requestStudyApi('/api/study/collections/quizzes?limit=100');
+      const items = (result.data || []).sort((a, b) =>
+        (normalizeDate(b.createdAt)?.getTime() || 0) - (normalizeDate(a.createdAt)?.getTime() || 0)
+      );
       setQuizzes(items);
-      console.info('[QUIZ] Loaded saved quiz records:', items.length);
+      console.info('[QUIZ] Loaded D1 quiz records:', items.length);
     } catch (error) {
-      console.error('[QUIZ] Failed to load saved quiz records:', error);
+      console.error('[QUIZ] Failed to load saved quiz records from D1:', error);
       setQuizzes([]);
     }
-  }, [currentUser]);
+  }, [currentUser, requestStudyApi]);
 
   useEffect(() => {
     if (!currentUser || currentUser.isAnonymous || !db) {
