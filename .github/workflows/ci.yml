@@ -26,6 +26,9 @@ jobs:
       - name: Resource projection regression tests
         run: node --test server/resource-sanitizer.test.js server/routes/d1-resource-reads.test.js server/routes/d1-user-data.test.js
 
+      - name: Check R2 migration runner syntax
+        run: node --check scripts/migrate-d1-documents-to-r2.js
+
       - name: Lint
         run: npx eslint src server server.js --ext .js --max-warnings 0
 
