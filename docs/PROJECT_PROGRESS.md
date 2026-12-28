@@ -184,3 +184,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 2. Review cache behavior and response handling against actual R2 and B2 test objects in a non-production environment, including range/conditional requests and visibility downgrade.
 3. Review the complete stacked PR chain (#85 → #86 → #87), then obtain explicit approval before any production deployment.
 4. After deployment approval, test the deployed versioned public URL for cache MISS then HIT, and verify private URLs remain authenticated and `private, no-store`.
+
+
+### Follow-up CI findings and hardening (2026-12-28)
+- CI run `52327818349` confirmed `server.js` syntax passed but found an escaped newline in the Worker source; corrected in `07e908f7bf5411790d9f7677e4f037d539c2146b`.
+- CI run `52328010261` confirmed both syntax checks passed. Four of five CDN tests passed; the remaining failure was a test expectation error (the cache is correctly checked on both the initial MISS and subsequent HIT). Corrected the expected cache lookup count in `5760e5c11963788fd35d3fadfbaf76231c225068`.
+- Additional security hardening: public asset D1 lookup now also requires the storage account to be `active` and the bucket to be enabled. Cache keys now discard unrelated query parameters and use only the normalized asset key and version.
+- Added a test that paused accounts and disabled buckets cannot serve public CDN assets.
+- Commits: `a7ba0acce7a1437e094d7e17d038f716d17a0e9d` (active-account/enabled-bucket gate and canonical cache key); `4606c1853ff7b19b8e892de74c8aa6c380780367` (account/bucket gate test); `5760e5c11963788fd35d3fadfbaf76231c225068` (fix cache lookup assertion).
+- Latest head at this update: `5760e5c11963788fd35d3fadfbaf76231c225068`. A workflow run for this exact head was not yet visible when checked. Do not mark CI green until the latest head has a completed successful run.
