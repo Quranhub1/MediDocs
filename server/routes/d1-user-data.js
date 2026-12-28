@@ -110,8 +110,13 @@ module.exports = function registerD1UserDataRoutes(app, { adminAuth, d1Client })
     if (!actor) return;
     if (req.params.collection !== 'recentSearches') return res.status(404).json({ success: false, error: 'User data collection not found' });
     try {
-      const result = await d1Client.listDocuments('recentSearches', 'users/' + actor.uid, 100, 0);
-      const rows = result.documents || [];
+      const rows = [];
+      for (let offset = 0; offset < 10000; offset += 1000) {
+        const page = await d1Client.listDocuments('recentSearches', 'users/' + actor.uid, 1000, offset);
+        const batch = page.documents || [];
+        rows.push(...batch);
+        if (batch.length < 1000) break;
+      }
       await Promise.all(rows.filter((item) => safeId(item.id)).map((item) =>
         d1Client.deleteDocument('users/' + actor.uid + '/recentSearches/' + item.id)
       ));
