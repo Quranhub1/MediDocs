@@ -658,12 +658,12 @@ async function inventoryBucket(request,env) {
   if(!row) return json({success:false,error:"Storage bucket not found."},404);
   if(row.account_status!=="active"||!row.enabled) return json({success:false,error:"Only enabled buckets on active accounts can be inventoried."},409);
   if(action==="start") {
-    const pending=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT COUNT(*) AS count FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending'").bind(bucketId).first();
+    const pending=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT (SELECT COUNT(*) FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending')+(SELECT COUNT(*) FROM medidocs_storage_object_versions WHERE bucket_id=? AND state='pending_delete') AS count").bind(bucketId,bucketId).first();
     if(Number(pending?.count||0)>0||Number(row.reserved_bytes||0)>0) return json({success:false,error:"Resolve pending uploads and reservations before starting provider inventory."},409);
     const scanId=makeId(), now=new Date().toISOString();
     const started=await env.MEDIDOCS_STORAGE_DB.prepare(
-      "UPDATE medidocs_storage_buckets SET inventory_status='pending',inventory_object_count=0,inventory_bytes=0,inventory_checked_at=NULL,inventory_reason='Provider inventory scan in progress',inventory_scan_id=?,inventory_scan_cursor=NULL,inventory_scan_object_count=0,inventory_scan_bytes=0,inventory_scan_started_at=?,updated_at=? WHERE id=? AND enabled=1 AND reserved_bytes=0 AND NOT EXISTS (SELECT 1 FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending')"
-    ).bind(scanId,now,now,bucketId,bucketId).run();
+      "UPDATE medidocs_storage_buckets SET inventory_status='pending',inventory_object_count=0,inventory_bytes=0,inventory_checked_at=NULL,inventory_reason='Provider inventory scan in progress',inventory_scan_id=?,inventory_scan_cursor=NULL,inventory_scan_object_count=0,inventory_scan_bytes=0,inventory_scan_started_at=?,updated_at=? WHERE id=? AND enabled=1 AND reserved_bytes=0 AND NOT EXISTS (SELECT 1 FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending') AND NOT EXISTS (SELECT 1 FROM medidocs_storage_object_versions WHERE bucket_id=? AND state='pending_delete')"
+    ).bind(scanId,now,now,bucketId,bucketId,bucketId).run();
     if(Number(started?.meta?.changes||0)!==1) return json({success:false,error:"Bucket changed before inventory scan could start. Refresh registry state."},409);
     row={...row,inventory_scan_id:scanId,inventory_scan_cursor:null,inventory_scan_object_count:0,inventory_scan_bytes:0};
   } else if(!body.scanId||body.scanId!==row.inventory_scan_id) {
