@@ -1502,3 +1502,10 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 
 - CI run #1045 exposed a malformed-payload test mock that returned the account row for every SQL query, including the duplicate-fingerprint lookup. The production validation correctly returned 409 for the mock's false duplicate; corrected the mock to return the account only for the account lookup and null for the fingerprint lookup. Fix commit: `2d1673d`. Fresh CI is required.
 - Staging IDrive verification currently passes the initial bucket listing but receives HTTP 403 on the separate `?versioning` request. The account remains unverified/paused. This is consistent with missing bucket-versioning read permission or an IDrive S3 API restriction; it does not establish whether versioning is enabled. No credential or bucket changes were made during these repeated verification attempts.
+
+
+## 2026-12-29 — IDrive credential rotation validation
+- Inspected the redacted IDrive e2 access-key file structure; it contains endpoint, region code, access key ID, and secret access key fields. Credential values were not shared or recorded.
+- Latest CI run #1048 exposed an over-escaped whitespace regex in the credential-rotation key ID validator, causing malformed key IDs to reach the duplicate-fingerprint path and return HTTP 409 instead of HTTP 400.
+- Corrected the validator in `workers/medidocs-storage-gateway/worker.js` so whitespace-containing key IDs are rejected before database access. Commit: `50593671cb99c58b3d4e7fa1b10810e5dc1dbca2`.
+- CI must pass before deployment or rotating the existing IDrive account credentials. The new endpoint/region must also be applied safely; do not assume the existing bucket endpoint is correct.
