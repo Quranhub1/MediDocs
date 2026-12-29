@@ -1431,3 +1431,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 
 - CI for the first frontend pass exposed two lint issues in `DocumentReader.js`: an obsolete viewer-kind variable and a source-label reference to the removed legacy provider variable. Both were corrected; latest code head is `318419e350296c01aa5976f11d46d031b0a0f2bd`.
 - Fresh CI run `52475250328` is queued for that code head. Earlier runs on intermediate commits failed at lint and are not treated as validation. Storage Worker regression tests passed in those runs (47/47), but full CI must pass on the latest head.
+
+
+### 2026-12-29 — Cloudflare document-routing regression coverage
+
+- User completed the latest staging smoke test: /health returned ready, D1/R2/vault bindings were all present, and unauthenticated registry and account-registration requests both returned HTTP 401. No account was created.
+- Added src/utils/documentActions.test.js with focused tests for canonical resource-path construction, normalized full paths, malformed/traversal path rejection, Cloudflare content/download URL generation, reader event dispatch, and rejection of legacy-only Icedrive URLs.
+- The prior frontend integration head passed CI run 52475292134. The new test commit is d7951773f789cbf88f5317b3d8fa7b5ff2188c6e; a fresh CI run is required for this new test file before validation is complete.
+- Code review found the Office preview helper requests /api/document/content?link=1, but the current Express route only streams authenticated content and does not implement that link response. Office preview therefore remains unsupported; do not send private document bytes to Microsoft's viewer or enable an unauthenticated link without a signed, expiring gateway token design.
+- Next validation: run CI on the new head, then add authenticated staging read/range/download tests against a known migrated object. Keep provider accounts unregistered until real-provider capability and inventory tests are approved. Production remains unchanged; PR #92 remains draft and unmerged.
