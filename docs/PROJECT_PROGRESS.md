@@ -1394,3 +1394,5 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - CI review exposed a missing provider field in two historical-version SQL projections after the adapter was generalized. Added the joined account provider to both projections, aligned fixtures, and added an IDrive overwrite-protection regression test. Earlier CI failures are treated as failed validation, not as passing checks; the latest branch head must pass a fresh run.
 
 - Added direct adapter tests proving IDrive requests are signed for the configured regional S3 host, carry byte-range headers, and reject spoofed endpoints before fetch. The regression suite now tests both endpoint policy and the actual request construction.
+
+- The next CI pass confirmed the historical-version adapter fix; two pre-existing assertions needed case-insensitive matching after the generalized error message changed capitalization. Updated those assertions. Fresh CI on the resulting head is pending.
