@@ -549,6 +549,10 @@ async function dynamicObject(request,env,url) {
           const credentials=bucket.credential_ciphertext ? await decryptCredentials(env,bucket.credential_ciphertext,bucket.credential_iv) :
             (bucket.id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
           if(!credentials) throw new Error("Storage account credentials are unavailable.");
+          if(bucket.provider==="idrive-e2") {
+            const versioning=await s3CompatibleFetch("GET",bucket,"",credentials,null,null,"versioning");
+            if(!versioning.ok || xmlValue(await versioning.text(),"Status").toLowerCase()!=="enabled") throw new Error("IDrive e2 bucket versioning is not enabled; upload was not sent.");
+          }
           providerOutcomeAmbiguous=true;
           const upstream=await s3CompatibleFetch("PUT",bucket,key,credentials,bytes);
           if(!upstream.ok) {
