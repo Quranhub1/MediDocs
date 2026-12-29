@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 const source = await readFile(new URL("./worker.js", import.meta.url), "utf8");
 const workerModule = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
 const worker = workerModule.default;
-const { validS3Endpoint, isVersionedS3Provider } = workerModule;
+const { validS3Endpoint, isVersionedS3Provider, s3CompatibleFetch } = workerModule;
 
 function setup(overrides = {}) {
   const row = {
@@ -1083,4 +1083,32 @@ test("IDrive versioned objects are protected from overwrite before provider acce
   const response=await worker.fetch(new Request("https://gateway.test/v2/object?key=documents%2Fprivate%2Fexisting.pdf",{method:"PUT",headers:{authorization:"Bearer test-secret","content-type":"application/pdf","content-length":"3"},body:"new"}),env);
   assert.equal(response.status,409);
   assert.match((await response.json()).error,/Versioned S3 objects/);
+});
+
+
+test("IDrive e2 requests use the regional S3 host, SigV4 credentials and byte-range header", async () => {
+  const originalFetch=globalThis.fetch;
+  let capturedUrl="",capturedInit=null;
+  globalThis.fetch=async (url,init)=>{capturedUrl=String(url);capturedInit=init;return new Response("ok",{status:206,headers:{"content-range":"bytes 0-1/4"}});};
+  try {
+    const response=await s3CompatibleFetch("GET",{provider:"idrive-e2",bucket_name:"medidocs-archive",endpoint:"https://s3.us-west-4.idrivee2.com",region:"us-west-4"},"documents/private/file.pdf",{keyId:"test-access-key",applicationKey:"test-secret-key"},null,"bytes=0-1");
+    assert.equal(response.status,206);
+    assert.match(capturedUrl,/^https:\/\/s3\.us-west-4\.idrivee2\.com\/medidocs-archive\/documents\/private\/file\.pdf$/);
+    assert.equal(capturedInit.headers.get("range"),"bytes=0-1");
+    assert.match(capturedInit.headers.get("authorization"),/Credential=test-access-key\/\d{8}\/us-west-4\/s3\/aws4_request/);
+    assert.match(capturedInit.headers.get("authorization"),/Signature=[a-f0-9]{64}$/);
+  } finally { globalThis.fetch=originalFetch; }
+});
+
+test("IDrive S3 adapter rejects endpoint spoofing before making a provider request", async () => {
+  const originalFetch=globalThis.fetch;
+  let calls=0;
+  globalThis.fetch=async()=>{calls++;return new Response(null,{status:200});};
+  try {
+    await assert.rejects(
+      s3CompatibleFetch("GET",{provider:"idrive-e2",bucket_name:"medidocs-archive",endpoint:"https://s3.us-west-4.idrivee2.com.attacker.invalid",region:"us-west-4"},"documents/private/file.pdf",{keyId:"test-access-key",applicationKey:"test-secret-key"},null),
+      /do not match/
+    );
+    assert.equal(calls,0);
+  } finally { globalThis.fetch=originalFetch; }
 });
