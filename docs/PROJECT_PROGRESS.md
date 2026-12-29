@@ -1150,3 +1150,13 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The storage PR's changed files include Worker source/tests/configuration, migrations 0003–0008, `server.js`, `src/services/FirestoreService.js`, and `src/components/AdminDashboard.js`. The application PRs also modify `server.js` and `src/services/FirestoreService.js`; these are overlapping integration points and must be reconciled semantically, not overwritten by copying whole files.
 - Safe integration strategy: start from the current PR #91 application head (not the stale `migration/cloudflare-d1` branch), transplant storage-only migrations/Worker/tests/config/docs, then port the storage-specific server and UI changes into the current application versions with targeted edits. Run the combined CI and storage tests on a dedicated integration branch before any merge or deployment.
 - No production configuration, D1 schema/data, R2/B2 objects, Worker deployment, Render deployment, or DNS was changed during this checkpoint. Firestore export remains paused and its checkpoint untouched.
+
+
+### 2026-12-29 — Storage integration branch established
+
+- Created dedicated branch `integration/cloudflare-storage-document-delivery` from the current PR #91 head `57f74f9db5dd3d41b8552260822323e44ccfc8c5`; PR #90/#91 and production `main` remain unchanged.
+- Confirmed the deployed `medidocs-storage-gateway` is running the hardened storage implementation and is bound to the production D1 database and R2 bucket. The Worker exposes authenticated `/v2/object` and versioned `/v2/public-assets` routes.
+- Read-only inspection of the production D1 schema shows that the storage registry tables are not present yet. Do not enable document reads or run bulk storage migration until the ordered storage schema is reviewed and applied in a controlled environment.
+- Transplanted the storage-only Worker source/config/tests and migrations 0003–0008 from the validated storage branch into this integration branch. This is source integration only; no D1 migration or Worker deployment was run.
+- Application delivery remains gated: the current document endpoint still reads metadata and entitlements from Firestore, and the current D1 client has no atomic free-view allowance primitive. The next code step is to implement a D1-gateway atomic entitlement operation and a dedicated authenticated storage delivery route, then add regression coverage before wiring the UI.
+- No Firestore export, customer data, R2/B2 objects, production D1 schema/data, Render deployment, Worker deployment, or PR merge was changed.
