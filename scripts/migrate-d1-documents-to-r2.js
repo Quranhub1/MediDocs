@@ -169,10 +169,12 @@ async function ensureProviderCopy(baseUrl, secret, key, bucketId, bytes, content
   if (alreadyVerified) return { reused: true };
   const upload = await gatewayRequest(baseUrl, secret, 'PUT', key, bytes, contentType, bucketId);
   const uploadResult = await upload.json().catch(() => ({}));
-  if (!upload.ok || !uploadResult.success || uploadResult.provider !== expectedProvider || uploadResult.key !== key) {
+  // The gateway reports its native R2 provider identifier as `r2` while D1 metadata uses `cloudflare-r2`.
+  const expectedUploadProvider = expectedProvider === 'cloudflare-r2' ? 'r2' : expectedProvider;
+  if (!upload.ok || !uploadResult.success || uploadResult.provider !== expectedUploadProvider || uploadResult.key !== key) {
     throw new Error(uploadResult.error || ('Storage gateway did not confirm ' + expectedProvider + ' upload'));
   }
-  if (!await verifyProviderObject(baseUrl, secret, key, expectedHash, bytes.byteLength)) {
+  if (!await verifyProviderObject(baseUrl, secret, key, expectedHash, bytes.byteLength, expectedProvider)) {
     throw new Error('Uploaded ' + expectedProvider + ' object could not be verified');
   }
   return { reused: false };
