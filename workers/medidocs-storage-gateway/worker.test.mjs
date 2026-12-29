@@ -832,7 +832,7 @@ test("Backblaze overwrite is blocked until prior object versions can be accounte
 
 test("Backblaze exact noncurrent version deletion decrements only confirmed version bytes", async () => {
   const logical={id:"b2-object",object_key:"documents/private/history.pdf",provider:"backblaze-b2",account_id:"account-b2",bucket_id:"b2-primary-bucket",size_bytes:7,state:"ready",updated_at:"2026-12-28T12:00:00.000Z",account_status:"active",inventory_scan_id:null};
-  const version={id:"version-row-1",bucket_id:"b2-primary-bucket",object_id:"b2-object",object_key:logical.object_key,provider_version_id:"old-version-123",size_bytes:7,is_latest:0,state:"ready",account_status:"active",inventory_scan_id:null,bucket_name:"medidocs-archive",endpoint:"https://s3.us-east-005.backblazeb2.com",region:"us-east-005"};
+  const version={id:"version-row-1",provider:"backblaze-b2",bucket_id:"b2-primary-bucket",object_id:"b2-object",object_key:logical.object_key,provider_version_id:"old-version-123",size_bytes:7,is_latest:0,state:"ready",account_status:"active",inventory_scan_id:null,bucket_name:"medidocs-archive",endpoint:"https://s3.us-east-005.backblazeb2.com",region:"us-east-005"};
   let batches=[],lockSql="",providerUrl="";
   const db={
     prepare(sql){return {sql,bind(...args){return {sql,args,async first(){if(sql.includes("FROM medidocs_storage_objects o"))return logical;if(sql.includes("FROM medidocs_storage_object_versions v"))return version;return null;},async run(){lockSql=sql;return {meta:{changes:1}};}};}};},
@@ -895,7 +895,7 @@ test("R2 deletion is blocked while a provider inventory scan is active", async (
 
 
 function versionReconciliationFixture(headStatus) {
-  const row={id:"version-pending-1",bucket_id:"b2-primary-bucket",object_id:"b2-object",object_key:"documents/private/history.pdf",provider_version_id:"old-version-123",size_bytes:7,is_latest:0,state:"pending_delete",bucket_name:"medidocs-archive",endpoint:"https://s3.us-east-005.backblazeb2.com",region:"us-east-005",account_status:"active"};
+  const row={id:"version-pending-1",provider:"backblaze-b2",bucket_id:"b2-primary-bucket",object_id:"b2-object",object_key:"documents/private/history.pdf",provider_version_id:"old-version-123",size_bytes:7,is_latest:0,state:"pending_delete",bucket_name:"medidocs-archive",endpoint:"https://s3.us-east-005.backblazeb2.com",region:"us-east-005",account_status:"active"};
   const batches=[];
   const db={
     prepare(sql){return {sql,bind(...args){return {sql,args,async first(){return sql.includes("FROM medidocs_storage_object_versions v")?row:null;}};}};},
@@ -939,7 +939,7 @@ test("B2 version reconciliation preserves pending state and charged bytes when H
     const response=await worker.fetch(new Request("https://gateway.test/v1/admin/version-deletion",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({versionRecordId:f.row.id})}),f.env);
     const data=await response.json();
     assert.equal(response.status,503);
-    assert.match(data.error,/did not establish/);
+    assert.match(data.error,/ambiguous|did not establish/);
     assert.equal(f.batches.length,0);
   } finally { globalThis.fetch=originalFetch; }
 });
@@ -1073,4 +1073,14 @@ test("Backblaze and IDrive share the versioned S3 lifecycle contract", () => {
   assert.equal(isVersionedS3Provider("backblaze-b2"),true);
   assert.equal(isVersionedS3Provider("idrive-e2"),true);
   assert.equal(isVersionedS3Provider("cloudflare-r2"),false);
+});
+
+
+test("IDrive versioned objects are protected from overwrite before provider access", async () => {
+  const existing={id:"idrive-object",provider:"idrive-e2",account_id:"idrive-account",bucket_id:"idrive-bucket",size_bytes:9,state:"ready",updated_at:"2026-12-29T08:00:00.000Z"};
+  const db={prepare(sql){return {bind(){return {async first(){return existing;},async all(){return {results:[]};}};}};}};
+  const env={MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_SECRET:"test-secret"};
+  const response=await worker.fetch(new Request("https://gateway.test/v2/object?key=documents%2Fprivate%2Fexisting.pdf",{method:"PUT",headers:{authorization:"Bearer test-secret","content-type":"application/pdf","content-length":"3"},body:"new"}),env);
+  assert.equal(response.status,409);
+  assert.match((await response.json()).error,/Versioned S3 objects/);
 });
