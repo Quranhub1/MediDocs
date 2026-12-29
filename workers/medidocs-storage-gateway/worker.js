@@ -1,6 +1,6 @@
 const enc = new TextEncoder();
 const MAX_BYTES = 25 * 1024 * 1024;
-const MAX_FREE_BUCKET_CAPACITY_BYTES = 9500000000;
+const MAX_FREE_BUCKET_CAPACITY_BYTES = 10000000000;
 const R2_CAPACITY_BYTES = 9500000000;
 const B2_CAPACITY_BYTES = 9500000000;
 const json = (data, status=200) => new Response(JSON.stringify(data), {status, headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
@@ -142,7 +142,7 @@ async function registerAccount(request,env) {
   const region=String(body.region||"").trim();
   const capacity=Math.floor(Number(body.capacityBytes));
   if(!["backblaze-b2","cloudflare-r2"].includes(provider)||!label||!bucketName||!Number.isSafeInteger(capacity)||capacity<=0||capacity>MAX_FREE_BUCKET_CAPACITY_BYTES)
-    return json({success:false,error:"Provider, label, bucket name and capacityBytes up to the 9.5 GB free-tier safety cap are required."},400);
+    return json({success:false,error:"Provider, label, bucket name and capacityBytes up to the 10 GB per-bucket safety cap are required."},400);
   if(provider==="backblaze-b2"&&(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(accountEmail)||!body.keyId||!body.applicationKey||!/^https:\/\/s3\.[a-z0-9-]+\.backblazeb2\.com$/i.test(endpoint)))
     return json({success:false,error:"A valid account owner email, Backblaze Key ID, Application Key and regional S3 endpoint are required."},400);
   if(provider==="cloudflare-r2"&&bucketName!=="medidocs-files")
