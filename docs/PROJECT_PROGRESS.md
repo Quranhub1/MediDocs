@@ -1367,3 +1367,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Inspected the deployed integration-branch Worker source: `GET /v1/admin/registry` and `POST /v1/admin/accounts` both require the configured bearer secret; `GET /health` is a non-mutating health/configuration-presence endpoint. The health response exposes only service readiness and binding-presence booleans, not secret values.
 - The source confirms IDrive e2 registration encrypts credentials and creates the account paused. Its verification path intentionally keeps IDrive paused; the full IDrive object read/write/range/delete and inventory adapter remains incomplete. Therefore do not register real provider credentials yet, and do not activate or allocate either provider.
 - Remaining staging checks: read-only `GET /health` should return HTTP 200 with D1/R2/vault binding-presence flags; unauthenticated `POST /v1/admin/accounts` should return HTTP 401 without creating a row. Then run the existing Worker regression suite/CI against the exact branch head. Production remains unchanged.
+
+
+### 2026-12-29 — Staging health/auth checks and CI confirmation
+
+- User ran the staging health endpoint: `/health` returned `ready`; `d1LedgerConfigured=True`, `r2BucketConfigured=True`, and `credentialVaultConfigured=True`.
+- User repeated unauthenticated `GET /v1/admin/registry` and received HTTP 401; unauthenticated `POST /v1/admin/accounts` also returned HTTP 401. These confirm the expected auth guards without creating registry rows.
+- GitHub Actions CI run #1003 completed successfully on PR #92 head `9cdfd2c8153b39f20848e0dd0324a57f73d4725d`.
+- Further source review confirms IDrive e2 is not yet a usable storage backend: registration encrypts its S3 credentials, but verification intentionally leaves it paused; upload selection, provider inventory/version accounting, and other lifecycle paths remain B2-specific. Do not register real IDrive credentials, activate it, or allocate documents until those paths are made provider-neutral and covered by tests.
+- Production remains unchanged. PR #92 remains draft and unmerged.
