@@ -305,3 +305,7 @@
 - The marker activates the existing authenticated `/api/document/content` flow, which retains Firebase ID-token verification, registered-account enforcement, premium/free-view checks, and server-side provider delivery. No entitlement checks were removed.
 - Committed the frontend fix directly to `main` in commits `1f7b0891bc6cc1febdfc124477a68680c9dfdf8a` and `1c022315053e3d8babdf8aed518a3096c1dabdf3`.
 - Not yet verified: production deployment completion, a real signed-in Read Online open, and a real Download response. The route's existing server-side document lookup and storage-gateway configuration still need runtime verification; button activation alone is not proof of successful file delivery.
+
+- Follow-up backend correction: `/api/document/content` previously looked up the canonical document path only in Firestore even though the catalogue can now be D1-backed. Added a D1 metadata fallback through the existing authenticated D1 client when the Firestore document is absent. Existing Firebase ID-token checks, registered-account checks, transaction-based free-view accounting, and premium subscription enforcement remain in place. The resolved metadata is then passed through the existing private storage gateway delivery path.
+- Backend change committed to `main` as `8bea424ad6d105375201287543cf418b521cc08e`.
+- Runtime verification remains outstanding; specifically, confirm the D1 gateway returns the expected document shape in production and exercise both buttons against a real document after deployment.
