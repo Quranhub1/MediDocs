@@ -66,7 +66,8 @@ const openCloudDocument = async (url, hint, signal) => {
   // Microsoft fetches Office files itself, using a short-lived link.
   const openOffice = async (extension) => {
     const { url: link } = await (await request(`${url}&link=1&ext=${extension}`)).json();
-    return { kind: 'office', src: officeViewerUrl(window.location.origin + link) };
+    const viewerSource = /^https?:\/\//i.test(link) ? link : window.location.origin + link;
+    return { kind: 'office', src: officeViewerUrl(viewerSource) };
   };
 
   const response = await request(url);
