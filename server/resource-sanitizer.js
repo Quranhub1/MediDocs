@@ -1,3 +1,8 @@
+const INTERNAL_STORAGE_FIELDS = new Set([
+  'storageprovider', 'storageobjectid', 'storageobjectkey', 'storagebucket',
+  'storagebucketid', 'bucketid', 'accountid', 'storageaccountid'
+]);
+
 const SOURCE_LINK_FIELDS = new Set([
   'fileurl', 'downloadurl', 'downloadlink', 'documenturl', 'documentlink',
   'sourceurl', 'storageurl', 'icedriveurl', 'cloudinaryurl', 'url', 'link'
@@ -44,6 +49,7 @@ const sanitizeResourceDocument = (item) => {
 
   for (const [key, value] of Object.entries(data)) {
     const normalizedKey = key.toLowerCase().replace(/[_-]/g, '');
+    if (INTERNAL_STORAGE_FIELDS.has(normalizedKey)) continue;
     if (SOURCE_LINK_FIELDS.has(normalizedKey) || normalizedKey === 'file' ||
         ['requiresauthenticatedcontent', 'requiresfirebasestorageauth', 'legacystoragebucket', 'legacystoragepath'].includes(normalizedKey)) {
       // A MediDocs URI is an opaque object identifier, not a public provider URL.
