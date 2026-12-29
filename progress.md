@@ -35,11 +35,24 @@
 - The production R2 bucket is ready for eligible direct-HTTPS documents, but no source files have been copied yet. The migration runner still needs a dry run and explicit exact-host allowlisting before apply.
 
 
+
+## 2026-12-29 — Authenticated Cloudflare edge delivery
+
+- Added a signed, short-lived document URL flow: the application server verifies Firebase identity and requests the existing D1 entitlement check, then redirects the browser to the Cloudflare Worker instead of proxying document bytes through the application server.
+- Added Worker-side HMAC token verification, document/profile/subscription checks, free-view grant checks, R2 object-ledger validation, and stale-object/version checks before every edge-cache lookup.
+- Added private document edge caching with a versioned cache key. Authorization is rechecked before cache reads; browser responses remain `private, no-store`; range requests bypass the shared cache.
+- Added CORS range-header support and safe inline/attachment filename handling for the signed Worker route.
+- Updated the Worker entitlement check to correctly parse Firestore Timestamp-shaped subscription expiry values as well as ISO date strings.
+- Updated server-route and Worker regression tests for signed redirects, invalid/expired signatures, subscription and free-view checks, banned accounts, cache authorization ordering, range bypass, and timestamp-shaped expiry values.
+- These source changes are committed to the integration branch only. The production Worker and application server have not been deployed with the new edge route; no live traffic has been switched.
+
+
 ## Next work
 
-1. Run the migration script in dry-run mode against the production D1 export, review exact eligible hosts and unsupported provider sources, then migrate bounded batches to R2 with read-back checksum verification. R2-only is supported; Backblaze backup can be added after its inventory and account are verified.
-2. Add provider-specific importers or an operator-assisted migration path for Icedrive, Google Drive, and MEGA sources that cannot be fetched safely by the direct-HTTPS runner.
-3. Change authenticated document delivery to stream directly from the Cloudflare Worker/R2 edge after access checks, then verify range requests, inline viewing, downloads, and cache isolation.
-4. Replace remaining server-side Firestore operations with D1, including atomic payment/subscription workflows, activity reporting, admin operations, and shared-document lookups.
-5. Replace browser-side Firestore payment/subscription operations and Firebase Storage upload/list/delete helpers with authenticated APIs backed by D1/R2.
-6. Remove Firestore SDK initialization and dependencies only after no runtime Firestore paths remain and production verification passes. Keep Firebase Auth unless separately migrated.
+1. Run the CI regression suite for the integration branch, fix any failures, and review the signed-token and cache behavior before deployment.
+2. Run the migration script in dry-run mode against production D1, review eligible source hosts and unsupported providers, then migrate bounded batches to R2 with checksum read-back verification.
+3. Add provider-specific importers or an operator-assisted path for Icedrive, Google Drive, and MEGA sources that cannot be fetched safely by the direct-HTTPS runner.
+4. Deploy the Worker and application-server edge-delivery changes only after tests pass; verify inline viewing, downloads, range requests, entitlement revocation, and cache isolation.
+5. Replace remaining server-side Firestore operations with D1, including atomic payment/subscription workflows, activity reporting, admin operations, and shared-document lookups.
+6. Replace browser-side Firestore payment/subscription operations and Firebase Storage upload/list/delete helpers with authenticated APIs backed by D1/R2.
+7. Remove Firestore SDK initialization and dependencies only after no runtime Firestore paths remain and production verification passes. Keep Firebase Auth unless separately migrated.
