@@ -1119,3 +1119,10 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Backblaze B2 remains versioned and retains its provider-version ledger; its existing overwrite restriction is preserved. R2 remains the supported overwrite destination.
 - No production D1 rows, provider credentials, bucket contents, Worker deployment, or Render settings were changed. This is a source change on `main`; runtime activation requires the normal Worker deployment and a staging allocation test.
 - Verification still required: run Worker syntax/CI checks, then test R2 success, B2 success, R2 rejection followed by B2 fallback, capacity exhaustion, paused/disabled/unverified provider exclusion, and pending-state behavior for ambiguous provider outcomes.
+
+
+### Regulator scope hardening follow-up
+- Tightened the provider allowlist to exact MediDocs bucket identities, not merely provider types: Cloudflare R2 must be `medidocs-files`; Backblaze B2 must be `medidocs-archive`. This prevents another bucket under either provider account from being selected or newly registered.
+- Applied the exact provider-plus-bucket predicate to both allocator candidate queries and both atomic pending-upload reservation checks, in addition to the account-active, bucket-enabled, inventory-verified, and capacity checks.
+- Registration now rejects any R2 or B2 bucket name other than those two MediDocs-owned buckets.
+- Follow-up commit: `ebbd00430fa69fb6ea0e01d06e9b10065d72c5a4` on `main`.
