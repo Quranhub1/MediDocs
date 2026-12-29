@@ -373,6 +373,19 @@ async function publicAsset(request,env,url) {
   return response;
 }
 
+const PRIVATE_DOCUMENT_CORS_HEADERS={
+  "access-control-allow-origin":"*",
+  "access-control-allow-methods":"GET, OPTIONS",
+  "access-control-allow-headers":"Range, If-None-Match, If-Modified-Since",
+  "access-control-expose-headers":"Accept-Ranges, Content-Length, Content-Range, ETag, Content-Disposition, Last-Modified",
+  "access-control-max-age":"86400",
+  "referrer-policy":"no-referrer"
+};
+const privateDocumentJson=(data,status=200)=>{
+  const response=json(data,status),headers=new Headers(response.headers);
+  for(const [name,value] of Object.entries(PRIVATE_DOCUMENT_CORS_HEADERS)) headers.set(name,value);
+  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+};
 const decodeBase64Url = value => {
   const normalized=String(value||"").replace(/-/g,"+").replace(/_/g,"/");
   const padded=normalized+"=".repeat((4-normalized.length%4)%4);
@@ -404,70 +417,63 @@ const timestampMillis = value => {
 };
 
 async function privateDocumentContent(request,env,url) {
-  const corsHeaders={
-    "access-control-allow-origin":"*",
-    "access-control-allow-methods":"GET, OPTIONS",
-    "access-control-allow-headers":"Range, If-None-Match, If-Modified-Since",
-    "access-control-expose-headers":"Accept-Ranges, Content-Length, Content-Range, ETag, Content-Disposition, Last-Modified",
-    "access-control-max-age":"86400",
-    "referrer-policy":"no-referrer"
-  };
+  const corsHeaders=PRIVATE_DOCUMENT_CORS_HEADERS;
   if(request.method==="OPTIONS") return new Response(null,{status:204,headers:corsHeaders});
-  if(request.method!=="GET") return json({success:false,error:"Method not allowed."},405);
-  if(!env.MEDIDOCS_STORAGE_SECRET||!env.MEDIDOCS_STORAGE_DB||!env.MEDIDOCS_R2) return json({success:false,error:"Cloudflare document delivery is not configured."},503);
+  if(request.method!=="GET") return privateDocumentJson({success:false,error:"Method not allowed."},405);
+  if(!env.MEDIDOCS_STORAGE_SECRET||!env.MEDIDOCS_STORAGE_DB||!env.MEDIDOCS_R2) return privateDocumentJson({success:false,error:"Cloudflare document delivery is not configured."},503);
 
   const token=String(url.searchParams.get("token")||"");
-  if(!token||token.length>8192) return json({success:false,error:"A valid signed document token is required."},401);
+  if(!token||token.length>8192) return privateDocumentJson({success:false,error:"A valid signed document token is required."},401);
   const separator=token.lastIndexOf(".");
-  if(separator<1) return json({success:false,error:"Invalid signed document token."},401);
+  if(separator<1) return privateDocumentJson({success:false,error:"Invalid signed document token."},401);
   const payloadPart=token.slice(0,separator),signature=token.slice(separator+1);
   const signingKey=await crypto.subtle.importKey("raw",enc.encode(env.MEDIDOCS_STORAGE_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
   const expectedSignature=encodeBase64Url(await crypto.subtle.sign("HMAC",signingKey,enc.encode(payloadPart)));
-  if(!equal(expectedSignature,signature)) return json({success:false,error:"Invalid signed document token."},401);
+  if(!equal(expectedSignature,signature)) return privateDocumentJson({success:false,error:"Invalid signed document token."},401);
 
   let claims;
   try { claims=JSON.parse(new TextDecoder().decode(decodeBase64Url(payloadPart))); }
-  catch { return json({success:false,error:"Invalid signed document token."},401); }
+  catch { return privateDocumentJson({success:false,error:"Invalid signed document token."},401); }
   if(claims?.v!==1||! /^[A-Za-z0-9_-]{1,180}$/.test(String(claims.uid||""))||
     !validResourceDocumentPath(claims.documentPath)||validKey(claims.storageKey)!==claims.storageKey||
     !Number.isSafeInteger(claims.expiresAt)||claims.expiresAt<=Date.now()||
     claims.expiresAt>Date.now()+60*60*1000+60000) {
-    return json({success:false,error:"The signed document link is invalid or expired."},401);
+    return privateDocumentJson({success:false,error:"The signed document link is invalid or expired."},401);
   }
 
   const documentRow=await env.MEDIDOCS_STORAGE_DB.prepare(
     "SELECT data_json FROM firestore_documents WHERE path=? LIMIT 1"
   ).bind(claims.documentPath).first();
-  if(!documentRow) return json({success:false,error:"This document is no longer available."},404);
+  if(!documentRow) return privateDocumentJson({success:false,error:"This document is no longer available."},404);
   const document=JSON.parse(documentRow.data_json||"{}");
   if(String(document.status||"").toLowerCase()==="deleted"||
     document.storageKey!==claims.storageKey||document.storageProvider!=="cloudflare-r2"||document.storageR2Verified!==true) {
-    return json({success:false,error:"This document is no longer available from Cloudflare storage."},404);
+    return privateDocumentJson({success:false,error:"This document is no longer available from Cloudflare storage."},404);
   }
 
   const profileRow=await env.MEDIDOCS_STORAGE_DB.prepare(
     "SELECT data_json FROM firestore_documents WHERE path=? LIMIT 1"
   ).bind("users/"+claims.uid).first();
-  if(!profileRow) return json({success:false,error:"Your MediDocs account profile could not be verified."},403);
+  if(!profileRow) return privateDocumentJson({success:false,error:"Your MediDocs account profile could not be verified."},403);
   const profile=JSON.parse(profileRow.data_json||"{}");
-  if(profile.banned===true) return json({success:false,error:"This account is not permitted to access documents."},403);
+  if(profile.banned===true) return privateDocumentJson({success:false,error:"This account is not permitted to access documents."},403);
   const expiry=timestampMillis(profile.subscriptionExpiry);
   const hasExpiry=profile.subscriptionExpiry!==null&&profile.subscriptionExpiry!==undefined&&profile.subscriptionExpiry!=="";
   const active=profile.subscriptionApproved===true&&profile.subscriptionStatus==="active"&&(!hasExpiry||(expiry!==null&&expiry>Date.now()));
   if(String(document.status||"free").toLowerCase()==="premium"&&!active) {
-    return json({success:false,error:"An active subscription is required for this premium document."},403);
+    return privateDocumentJson({success:false,error:"An active subscription is required for this premium document."},403);
   }
   if(!active) {
     const access=await env.MEDIDOCS_STORAGE_DB.prepare(
       "SELECT 1 AS found FROM medidocs_document_access WHERE user_uid=? AND document_path=? LIMIT 1"
     ).bind(claims.uid,claims.documentPath).first();
-    if(!access) return json({success:false,error:"Document access has not been granted or has expired."},403);
+    if(!access) return privateDocumentJson({success:false,error:"Document access has not been granted or has expired."},403);
   }
 
   const objectRow=await env.MEDIDOCS_STORAGE_DB.prepare(
     "SELECT o.object_key,o.provider,o.updated_at,o.content_type,o.etag,o.size_bytes FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.provider='cloudflare-r2' AND o.state='ready' AND b.enabled=1 AND a.status='active' LIMIT 1"
   ).bind(claims.storageKey).first();
-  if(!objectRow) return json({success:false,error:"The Cloudflare document object is not ready."},404);
+  if(!objectRow) return privateDocumentJson({success:false,error:"The Cloudflare document object is not ready."},404);
 
   const isRange=Boolean(request.headers.get("range"));
   const cache=globalThis.caches?.default;
@@ -485,7 +491,7 @@ async function privateDocumentContent(request,env,url) {
   let cacheState=upstream?"HIT":(cacheAvailable?"MISS":"BYPASS");
   if(!upstream) {
     upstream=await getFromR2(request,env,claims.storageKey,"public, max-age=0, s-maxage=300");
-    if(!upstream.ok) return upstream;
+    if(!upstream.ok) { const headers=new Headers(upstream.headers); for(const [name,value] of Object.entries(corsHeaders)) headers.set(name,value); return new Response(upstream.body,{status:upstream.status,statusText:upstream.statusText,headers}); }
     if(cacheAvailable&&upstream.status===200) {
       try {
         const cacheHeaders=new Headers(upstream.headers);
@@ -1142,7 +1148,7 @@ export default {
     }
     if(url.pathname==="/v2/document-content") {
       try { return await privateDocumentContent(request,env,url); }
-      catch(e) { return json({success:false,error:e?.message||"Document delivery failed."},502); }
+      catch(e) { return privateDocumentJson({success:false,error:e?.message||"Document delivery failed."},502); }
     }
     if(url.pathname==="/v2/public-assets") {
       try { return await publicAsset(request,env,url); } catch(e) { return json({success:false,error:e?.message||"Public asset delivery failed."},502); }
