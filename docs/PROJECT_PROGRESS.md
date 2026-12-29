@@ -1458,3 +1458,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Fix commit: `a7afc8f52235b947e1ea82c4c50108cd6c7a7aa7`. Fresh CI must pass on this exact head; lint and production build were skipped in the failing run because Jest failed first.
 - PR #92 remains open, draft, and based on `migration/cloudflare-user-data-api`; it is not merged to `main`. Production Worker, D1, Render, credentials, and documents remain unchanged.
 - Office preview remains unsupported pending a signed, short-lived external-viewer access design. Do not expose private document URLs to Microsoft or another external viewer without explicit review.
+
+### 2026-12-29 — Authenticated document delivery regression coverage
+
+- CI run #1034 passed on code commit `a7afc8f52235b947e1ea82c4c50108cd6c7a7aa7`: resource projection tests, 47 Storage Worker tests, migration-runner syntax, frontend Jest, ESLint, and production build all succeeded.
+- Audited `DocumentReader.js` against `server/routes/d1-document-content.js`. The Office reader path requests `link=1`, but the server does not implement signed-link delivery. This is a real integration gap; no claim of working Office preview is made.
+- Kept the Microsoft Office external-viewer route unimplemented rather than exposing private documents to a third-party viewer without an explicit privacy decision.
+- Added `server/routes/d1-document-content.test.js` covering Firebase authentication, anonymous-account rejection, malformed path rejection, D1 gating, authenticated Worker access, byte-range forwarding, private/no-store headers, inline disposition, and rejection of non-assigned storage keys.
+- Added the new route test file to the CI resource regression test command. Latest commits: `281a154` (test file), `116a706` (test naming), `4d8e621` (CI invocation). Fresh CI is required on the latest PR head before considering this coverage validated.
+- PR #92 remains draft/open/unmerged. Production Worker, D1, Render, provider credentials, and customer documents remain unchanged.
