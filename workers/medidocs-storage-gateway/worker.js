@@ -437,7 +437,7 @@ async function rollbackB2VersionDelete(env,row,reason) {
 }
 async function deleteB2Version(env,logicalRow,key,providerVersionId) {
   if(!providerVersionId||providerVersionId.length>1024) return json({success:false,error:"A valid exact provider versionId is required."},400);
-  const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT v.*,b.bucket_name,b.endpoint,b.region,b.inventory_scan_id,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_object_versions v JOIN medidocs_storage_buckets b ON b.id=v.bucket_id JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE v.bucket_id=? AND v.object_key=? AND v.provider_version_id=? AND v.state='ready'").bind(logicalRow.bucket_id,key,providerVersionId).first();
+  const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT v.*,a.provider,b.bucket_name,b.endpoint,b.region,b.inventory_scan_id,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_object_versions v JOIN medidocs_storage_buckets b ON b.id=v.bucket_id JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE v.bucket_id=? AND v.object_key=? AND v.provider_version_id=? AND v.state='ready'").bind(logicalRow.bucket_id,key,providerVersionId).first();
   if(!row) return json({success:false,error:"Ready provider version not found in the version ledger."},404);
   if(row.account_status!=="active") return json({success:false,error:"Storage account is not active."},409);
   if(row.inventory_scan_id) return json({success:false,error:"Provider inventory is in progress; version deletion is paused."},409);
@@ -471,7 +471,7 @@ async function reconcileB2VersionDelete(request,env) {
   if(request.method!=="POST") return json({success:false,error:"Method not allowed."},405);
   const body=await request.json(),id=String(body.versionRecordId||"");
   if(!id) return json({success:false,error:"versionRecordId is required."},400);
-  const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT v.*,b.bucket_name,b.endpoint,b.region,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_object_versions v JOIN medidocs_storage_buckets b ON b.id=v.bucket_id JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE v.id=? AND v.state='pending_delete' AND v.is_latest=0").bind(id).first();
+  const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT v.*,a.provider,b.bucket_name,b.endpoint,b.region,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_object_versions v JOIN medidocs_storage_buckets b ON b.id=v.bucket_id JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE v.id=? AND v.state='pending_delete' AND v.is_latest=0").bind(id).first();
   if(!row) return json({success:false,error:"Pending historical version deletion not found."},404);
   const credentials=row.credential_ciphertext?await decryptCredentials(env,row.credential_ciphertext,row.credential_iv):(row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
   if(!credentials) return json({success:false,error:"Backblaze credentials are unavailable; pending state and bytes are unchanged."},503);
