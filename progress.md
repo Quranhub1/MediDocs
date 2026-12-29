@@ -377,3 +377,11 @@
 - This confirms both expected configuration entries exist, but the available APIs cannot independently compare their secret values or prove the effective runtime value. No secrets, gateway URLs, credentials, D1 rows, or storage objects were changed. No Firestore rules were changed.
 - Cloudflare Observability returned no matching request event for the investigated interval, so there is no independent Worker request trace available from that query.
 - Delivery remains unresolved. Next required action is a controlled comparison/reconciliation of the existing Render and Worker secret values using their dashboards or a non-disclosing authentication diagnostic, followed by a fresh authenticated CPHA12 Read Online and Download test. Do not claim success until document bytes are returned.
+
+
+## 2026-12-29 — Add non-disclosing gateway authentication diagnostics
+- Added a safe diagnostic object to the Worker `/v2/document` 401 response: whether the Worker secret binding exists, whether an Authorization header arrived, whether it uses the Bearer scheme, and whether a non-empty bearer credential was supplied. No credential values, hashes, or lengths are returned.
+- Updated the Express proxy to preserve this diagnostic object from the gateway response and include it in the server-side document failure log. No diagnostic values are sent to the browser.
+- Source commits: Worker `f00bde9f451b23aa311a6c2a3c390b64a93f7bdf`; app `18c9e376425e373132a35e89b38aa5aa85b5b749`.
+- CI run `52578976332` was queued at the time of this entry. Do not deploy until CI passes. Once deployed, a fresh CPHA12 request will distinguish a missing Authorization header from an effective secret mismatch without exposing secrets.
+- No secrets, storage credentials, D1 rows, bucket contents, or Firestore rules were changed. Runtime delivery remains unresolved pending CI, deployment, and a fresh authenticated request.
