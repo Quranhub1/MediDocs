@@ -1216,3 +1216,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 4. Verify ordered D1 migrations and provider inventory in a controlled environment before production rollout.
 5. Keep PR #92 unmerged and production unchanged until the three-provider route and signed-in canary are verified.
 
+## 2026-12-29 — Storage topology clarification: iDrive is secondary; Icedrive retirement
+
+- User clarified the intended provider roles: **Cloudflare R2 is the primary application storage/delivery tier; Backblaze B2 and iDrive are both secondary storage providers**. iDrive is not a primary delivery tier.
+- **Icedrive is the legacy provider to phase out.** The goal is to migrate eligible Icedrive-held documents into the supported storage topology (R2 primary, with B2 and iDrive secondary copies/targets), verify each copy and the D1 manifest, and only then retire Icedrive usage.
+- The provider-neutral D1 manifest must distinguish the primary R2 object from secondary replicas and record provider/account reference, object key, state, version, size/checksum, verification time, and migration status. Delivery should prefer the verified R2 primary; secondary providers support durable copies and controlled recovery/replication rather than being treated as equal public delivery origins.
+- Migration must be resumable and idempotent, preserve source identifiers, verify checksum and byte length after each copy, and retain Icedrive originals until all required target copies and application reads are verified. Do not delete or disable Icedrive source records as part of implementation.
+- Current PR #92 code still only supports R2/B2 in its integrated storage gateway and returns 409 for document rows without a Cloudflare storage key. iDrive secondary replication and Icedrive-to-target migration are not implemented yet.
+- No production configuration, D1 schema/data, provider objects, or customer records were changed for this clarification. PR #92 remains open/draft and production remains unchanged.
+
