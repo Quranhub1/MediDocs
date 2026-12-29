@@ -1003,7 +1003,7 @@ export default {
       const auth=request.headers.get("authorization")||"";
       const serviceAuthorized=Boolean(env.MEDIDOCS_STORAGE_SECRET&&equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET));
       const deliveryClaims=serviceAuthorized?null:await verifyDocumentDeliveryToken(env,url.searchParams.get("token"));
-      if(!serviceAuthorized&&!deliveryClaims) return json({success:false,error:"Unauthorized or expired document delivery link."},401);
+      if(!serviceAuthorized&&!deliveryClaims) return json({success:false,error:"Unauthorized or expired document delivery link.",authDiagnostic:{secretConfigured:Boolean(env.MEDIDOCS_STORAGE_SECRET),authorizationHeaderPresent:Boolean(auth),bearerSchemePresent:auth.startsWith("Bearer "),bearerCredentialPresent:auth.startsWith("Bearer ")&&auth.length>7}},401);
       if(request.method!=="GET") return json({success:false,error:"Method not allowed."},405);
       const documentPath=String(deliveryClaims?.documentPath||url.searchParams.get("documentPath")||"");
       if(!documentPath||documentPath.length>1024||documentPath.split("/").some(part=>!part||part==="."||part===".."||/[\\\\?#]/.test(part))) return json({success:false,error:"A valid document path is required."},400);
