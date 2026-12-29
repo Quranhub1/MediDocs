@@ -910,7 +910,7 @@ export default {
         const uid=String(body.uid||"");
         const documentPath=String(body.documentPath||"");
         const parts=documentPath.split("/");
-        if(!/^[A-Za-z0-9_-]{1,180}$/.test(uid)||parts.length!==8||parts[0]!=="RESOURCES_STUDYPEDIA"||parts[2]!=="semesters"||parts[4]!=="courseunits"||parts[6]!=="documents"||parts.some(p=>!p||p==="."||p===".."||p.includes("\\\\"))) return json({success:false,allowed:false,error:"Invalid document access selector."},400);
+        if(!/^[A-Za-z0-9_-]{1,180}$/.test(uid)||parts.length!==8||parts[0]!=="RESOURCES_STUDYPEDIA"||parts[2]!=="semesters"||parts[4]!=="courseunits"||parts[6]!=="documents"||parts.some(p=>!p||p==="."||p===".."||p.includes("\\"))) return json({success:false,allowed:false,error:"Invalid document access selector."},400);
         const docRow=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT data_json FROM firestore_documents WHERE path=?").bind(documentPath).first();
         if(!docRow) return json({success:false,allowed:false,error:"This document is no longer available."},404);
         const document=JSON.parse(docRow.data_json||"{}");
