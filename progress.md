@@ -174,3 +174,10 @@
 - Re-read staging Worker settings after deployment and verified that all existing secret binding names, D1/R2 bindings, and non-secret B2 configuration remain present.
 - The new `/v2/document` route is deployed to staging. Authenticated document-path delivery has not yet been exercised end-to-end because the gateway service secret is not available in this session.
 - The Node application changes remain on the feature branch. A separate Render staging service and its server-side gateway environment variables are still required; production Render remains unchanged.
+
+
+## 2026-12-29 — Private Backblaze delivery integration merged to main
+- Merged PR #95 (`Fix Backblaze delivery for nested textbook object keys`) into `main` using a squash merge. Merge commit: `962c5e82cd1b850dfcf01ad418ac388a686d56e4`.
+- The PR head CI workflow completed successfully. The merged changes include the authenticated `/v2/document` gateway lookup, server-side Node proxy integration, Range forwarding, and this progress record.
+- The application changes are now in the repository's deployment branch. This does not by itself prove the Render deployment has completed or that end-user delivery works; verify the production service deployment and configure the two gateway environment variables before claiming end-to-end availability.
+- No Render production environment variables, production Cloudflare Worker, or production D1 records were modified as part of this merge.
