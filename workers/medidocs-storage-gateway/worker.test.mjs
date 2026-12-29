@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 const source = await readFile(new URL("./worker.js", import.meta.url), "utf8");
 const workerModule = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
 const worker = workerModule.default;
-const { validS3Endpoint, isVersionedS3Provider, s3CompatibleFetch, verifyAccount } = workerModule;
+const { validS3Endpoint, isVersionedS3Provider, s3CompatibleFetch, verifyAccount, providerInventoryPage } = workerModule;
 
 function setup(overrides = {}) {
   const row = {
@@ -1146,5 +1146,36 @@ test("IDrive account verification reuses decrypted credentials for bucket versio
     assert.ok(calls.every(call=>call.authorization.includes("Credential=idrive-access-key/")));
     assert.equal(updates.length,1);
     assert.match(updates[0].sql,/status='active'/);
+  } finally { globalThis.fetch=originalFetch; }
+});
+
+
+test("IDrive version inventory parses provider versions and pagination totals", async () => {
+  const originalFetch=globalThis.fetch;
+  let requestUrl="",requestAuth="";
+  globalThis.fetch=async(url,init)=>{
+    requestUrl=String(url);
+    requestAuth=init.headers.get("authorization");
+    return new Response(`<?xml version="1.0"?>
+<ListVersionsResult>
+  <IsTruncated>false</IsTruncated>
+  <Version><Key>documents/biology/notes.pdf</Key><VersionId>idrive-version-001</VersionId><IsLatest>true</IsLatest><LastModified>2026-12-29T07:00:00.000Z</LastModified><ETag>"abc123"</ETag><Size>4096</Size></Version>
+  <DeleteMarker><Key>documents/biology/old.pdf</Key><VersionId>idrive-marker-001</VersionId><IsLatest>false</IsLatest><LastModified>2026-12-28T07:00:00.000Z</LastModified></DeleteMarker>
+</ListVersionsResult>`,{status:200});
+  };
+  try {
+    const page=await providerInventoryPage({},{
+      provider:"idrive-e2",bucket_name:"medidocs-archive",
+      endpoint:"https://s3.us-west-4.idrivee2.com",region:"us-west-4"
+    },{keyId:"idrive-access-key",applicationKey:"idrive-secret-key"},null);
+    assert.equal(page.count,2);
+    assert.equal(page.bytes,4096);
+    assert.equal(page.truncated,false);
+    assert.equal(page.entries[0].versionId,"idrive-version-001");
+    assert.equal(page.entries[0].isLatest,true);
+    assert.equal(page.entries[1].isDeleteMarker,true);
+    assert.equal(page.entries[1].size,0);
+    assert.match(requestUrl,/\?max-keys=1000&versions=$/);
+    assert.match(requestAuth,/Credential=idrive-access-key\/\d{8}\/us-west-4\/s3\/aws4_request/);
   } finally { globalThis.fetch=originalFetch; }
 });
