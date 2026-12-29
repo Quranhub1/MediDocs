@@ -1003,3 +1003,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Added a canonical-query helper that reads the exact target URL, URI-encodes parameter names and values, sorts them, and uses the resulting canonical query in both S3 signing paths (including the legacy B2 upload/read path).
 - Committed the fix to branch `fix/backblaze-object-key-delivery` in commit `439cf2f1caddee8916b64aeebe712341d0346a4b`. No Cloudflare Worker was deployed and no production resource was changed in this step.
 - Next: allow PR CI to validate the change, deploy the passing commit to staging while preserving secret bindings, then rerun authenticated B2 verification and exact-object HEAD/GET. Keep production untouched until staging succeeds.
+
+
+## 2026-12-29 — SigV4 fix deployed to staging
+- Uploaded Worker version 19 (`58fc1227-3a1d-441d-a2bb-556ab4db0c6f`) from the corrected repository source. Cloudflare compiled the module successfully and reported the expected fetch handler.
+- Deployed version 19 to the staging Worker at 100% traffic (deployment `846676f2-7821-40ee-a837-2861320d1c95`). A follow-up Cloudflare API read confirms version 19 is the active 100% deployment and confirms the existing four secret bindings, staging D1 database, R2 bucket, B2 bucket name, and regional endpoint remain configured.
+- Production Worker and production D1 remain untouched. The staging runtime's authenticated Backblaze verification and exact CPHA12 object HEAD/GET have not yet been run after this deployment because the gateway service-auth secret is not readable through the connected Cloudflare API. Do not insert or activate a production storage-object record before those checks pass.
+- GitHub Actions CI run `52522845094` has passed resource-projection regression tests and lint; the production build is still running. The PR remains open and draft.
+- Next: complete CI, then perform the authenticated staging verification and exact-object check. If verification still returns a signature error, investigate the remaining canonical request fields and the bound credential pair without exposing secret values.
