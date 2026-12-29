@@ -124,3 +124,11 @@
 - Staging version 19 remains deployed and the code/CI checks pass. Do not describe the Backblaze account as verified: authenticated post-deployment verification and exact-object HEAD/GET have not been completed.
 - The unresolved leading hypothesis is that the Cloudflare `B2_KEY_ID` and `B2_APPLICATION_KEY` secret values do not form the matching pair for the user-provided `medidocs` application key. Cloudflare exposes binding names but not their values; the Application Key was not provided in chat and must not be requested in plaintext.
 - Production Worker, production D1, and the CPHA12 catalogue/object records remain untouched. Next action requires securely replacing/confirming the matching key pair in staging, followed by one authenticated verification and exact-object check.
+
+
+## 2026-12-29 — Staging B2 credentials switched to medidocs2 (verification pending)
+- User supplied the matching Backblaze B2 application-key pair for key name `medidocs2`, scoped for the MediDocs integration. The secret was handled only as a Cloudflare secret update and is not reproduced in repository notes.
+- Read the staging Worker's secret-binding inventory and confirmed both `B2_KEY_ID` and `B2_APPLICATION_KEY` bindings exist.
+- Updated both staging Worker secret bindings together using Cloudflare's bulk secret-binding API. Cloudflare returned success with no errors. This replaces the prior staging pair; secret values remain unreadable.
+- No production Worker/D1 bindings or credentials were changed. No catalogue/object rows were written, and the Backblaze account is not yet considered verified.
+- Next: rerun authenticated staging account verification using the existing MediDocs service secret. If verification succeeds, issue an authenticated HEAD for the exact CPHA12 object and register only measured metadata. The application key was exposed in conversation and should be revoked/rotated after testing.
