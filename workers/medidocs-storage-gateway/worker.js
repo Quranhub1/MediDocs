@@ -1011,3 +1011,5 @@ export default {
     }
   }
 };
+
+export { validS3Endpoint, isVersionedS3Provider };
