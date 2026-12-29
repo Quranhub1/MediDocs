@@ -1440,3 +1440,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The prior frontend integration head passed CI run 52475292134. The new test commit is d7951773f789cbf88f5317b3d8fa7b5ff2188c6e; a fresh CI run is required for this new test file before validation is complete.
 - Code review found the Office preview helper requests /api/document/content?link=1, but the current Express route only streams authenticated content and does not implement that link response. Office preview therefore remains unsupported; do not send private document bytes to Microsoft's viewer or enable an unauthenticated link without a signed, expiring gateway token design.
 - Next validation: run CI on the new head, then add authenticated staging read/range/download tests against a known migrated object. Keep provider accounts unregistered until real-provider capability and inventory tests are approved. Production remains unchanged; PR #92 remains draft and unmerged.
+
+
+### 2026-12-29 — CI coverage correction
+
+- Confirmed the newly added src/utils/documentActions.test.js was not included in the existing CI workflow: the workflow ran server and Worker node:test suites but did not invoke the React Scripts/Jest frontend test runner.
+- Updated .github/workflows/ci.yml to run the frontend regression suite with CI=true npm test -- --watchAll=false --runInBand before lint/build. This ensures the Cloudflare document-routing tests are actually executed in CI rather than merely linted and bundled.
+- CI run 52475689719 had passed resource projection tests, Storage Worker tests, migration-runner syntax and lint; its production build was still in progress at last inspection. The workflow change is now on the PR head and requires a fresh CI run.
+- Office preview remains intentionally unimplemented until the signed, expiring external-viewer delivery flow is designed and tested. The current Express content endpoint does not implement link=1, so Microsoft Office preview must not be represented as working. No private file is exposed to a third-party viewer.
+- Production remains unchanged; PR #92 remains draft/unmerged; no provider accounts, credentials, or document migrations were activated.
