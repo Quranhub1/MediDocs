@@ -200,7 +200,7 @@ app.post('/api/admin/storage/backblaze/verify', async (req, res) => {
     const actor = await authenticateAdminRequest(req, res);
     if (!actor) return;
     const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\/+$/, '');
-    const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '');
+    const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '').trim();
     if (!gateway || !secret) {
       return res.status(503).json({ success: false, error: 'Private storage gateway authentication is not configured.' });
     }
@@ -245,7 +245,7 @@ app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '
     if (!actor) return;
     let gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim();
     while (gateway.endsWith('/')) gateway = gateway.slice(0, -1);
-    const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '');
+    const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '').trim();
     if (!gateway || !secret) return res.status(503).json({ success: false, error: 'Private storage gateway authentication is not configured.' });
 
     const key = String(req.query.key || '').trim();
@@ -1589,7 +1589,7 @@ const streamFirebaseStorageDocument = async (sourceUrl, res, options) => {
 
 const createStorageDeliveryUrl = (documentPath, options = {}) => {
   const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\/+$/, '');
-  const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '');
+  const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '').trim();
   if (!gateway || !secret) throw new Error('Private MediDocs CDN delivery is not configured on this server.');
   const payload = Buffer.from(JSON.stringify({
     documentPath,
@@ -1603,7 +1603,7 @@ const createStorageDeliveryUrl = (documentPath, options = {}) => {
 
 const streamMediDocsStorageDocument = async (documentPath, res, options = {}) => {
   const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\/+$/, '');
-  const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '');
+  const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '').trim();
   if (!gateway || !secret) throw new Error('Private MediDocs storage delivery is not configured on this server.');
 
   const target = new URL(gateway + '/v2/document');
