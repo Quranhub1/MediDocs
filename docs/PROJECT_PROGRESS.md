@@ -1258,3 +1258,13 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The integration branch registration validator currently allows provider `backblaze-b2` and `cloudflare-r2`. It does not require a new Worker secret for each B2 account when the registry-based registration path is used. The legacy `B2_KEY_ID` / `B2_APPLICATION_KEY` environment variables are only a compatibility path for the fixed `b2-primary-bucket` record.
 - Safety gate: do not submit the new credentials until the deployed Worker route, compatible D1 schema, credential-vault secret and account verification path are confirmed. No credential was received or exposed; no endpoint was called; no D1 row, Worker secret, bucket, or object was changed.
 - Next step: verify deployed Worker route/version and live D1 migration readiness. Then onboard the new bucket through the authenticated registration endpoint using a secure local PowerShell prompt for the Application Key, verify the account and inventory, and enable it only after verification.
+
+
+## 2026-12-29 — Second Backblaze bucket allocation confirmed
+
+- User confirmed the new Backblaze bucket should receive a **10 GB MediDocs capacity allocation**. Region is not a placement/allocation constraint.
+- The bucket's actual S3 endpoint still must match the bucket's Backblaze region for API registration; this is a connection parameter, not a storage-placement policy. Do not guess an endpoint from the existing account's bucket.
+- Production Worker architecture was inspected read-only. The deployed `medidocs-storage-gateway` currently exposes its workers.dev hostname and has R2 plus production D1 bindings. The live architecture inspection did not establish that the new-account registration route, credential vault, or multi-account B2 path is deployed.
+- A direct read-only D1 schema query using the previously recorded database identifier returned Cloudflare 404 (database not found). The Worker architecture response surfaced a different-looking D1 identifier; resolve the authoritative database identifier and inspect the live schema before attempting account registration.
+- No new account credentials were submitted, no endpoint was called successfully, and no production D1 row, Worker secret, bucket, object, deployment, or allocation was changed.
+- Next: resolve the exact live D1 database identifier; verify the deployed Worker version and registration/vault support; confirm the bucket-specific S3 endpoint from Backblaze account metadata; then register the account paused with a 10 GB allocation through the encrypted credential-vault flow. Keep the Application Key out of chat and logs.
