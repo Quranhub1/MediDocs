@@ -29,8 +29,8 @@ jobs:
       - name: Storage Worker regression tests
         run: node --test workers/medidocs-storage-gateway/worker.test.mjs
 
-      - name: Check R2 migration runner syntax
-        run: node --check scripts/migrate-d1-documents-to-r2.js
+      - name: Check storage migration runner syntax
+        run: node --check scripts/migrate-d1-documents-to-r2.js && node --check scripts/import-icedrive-synced-files.js
 
       - name: Frontend regression tests
         run: CI=true npm test -- --watchAll=false --runInBand
