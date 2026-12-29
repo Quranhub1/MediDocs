@@ -24,6 +24,17 @@
 - Fixed two defects in `scripts/migrate-d1-documents-to-r2.js`: the migration verifier now maps Cloudflare's upload response provider identifier (`r2`) to the D1 provider label (`cloudflare-r2`), and the post-upload read-back check now validates the expected provider instead of defaulting to Backblaze.
 - The production schema is now prepared for storage inventory and migration. No Firestore reads/writes have been shut down and no application traffic has been switched off Firebase.
 
+
+## 2026-12-29 — R2 inventory and migration runner
+
+- Queried Cloudflare's production R2 API directly: `medidocs-files` is empty (no objects), so its inventory was verified as a complete zero-object inventory in the production D1 ledger. This was not inferred from a zero-initialized counter.
+- Confirmed the production R2 account is active and its bucket is inventory-verified; the Backblaze archive account remains paused with inventory pending. No backup-provider data was changed.
+- Confirmed the R2 bucket has no custom domain attached and its managed `r2.dev` hostname is disabled. The existing storage Worker remains the intended delivery entry point; a branded hostname is not configured in this Cloudflare account.
+- Audited the 7,027 resource-document source records: 7,021 have an HTTPS source, 6 have no HTTPS source, and 6,797 point to the W3C dummy PDF sample. Remaining source hosts include Icedrive, Google Drive, MEGA, YouTube, and a small number of direct external hosts; provider-specific importers will be needed for the blocked providers.
+- Updated the migration runner so a verified R2-only migration is allowed; a verified Backblaze backup bucket is optional. R2 upload response verification now accepts the gateway's native `r2` provider label, and post-upload read-back checks the correct provider.
+- The production R2 bucket is ready for eligible direct-HTTPS documents, but no source files have been copied yet. The migration runner still needs a dry run and explicit exact-host allowlisting before apply.
+
+
 ## Next work
 
 1. Complete provider-side inventory for the production R2 bucket and the selected backup bucket; resolve Backblaze/IDrive verification separately.
