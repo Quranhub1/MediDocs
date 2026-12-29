@@ -1,6 +1,7 @@
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 
+// eslint-disable-next-line no-control-regex
 const validDocumentPath = (value) => {
   const parts = String(value || '').trim().replace(/^\/+|\/+$/g, '').split('/');
   return parts.length === 8 && parts[0] === 'RESOURCES_STUDYPEDIA' && parts[2] === 'semesters' &&
