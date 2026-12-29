@@ -929,3 +929,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Tried opening the three Icedrive share URLs and the app content endpoint using the web viewer; those hosts were inaccessible to the viewer. This does not establish that the Icedrive shares themselves are dead.
 - Browser integration in this session is read-only (list tabs / extract tab content); it cannot click the production buttons or inspect their authenticated network responses. Therefore actual click-through outcomes and file byte delivery remain unverified. No production data, document links, or binaries were modified.
 - Next implementation step: add/restore a secure authenticated `/api/document/content` route on the deployed `main` backend that can resolve the exact D1 document path and safely fetch the Icedrive share content, or route through the intended storage gateway; preserve auth/entitlement checks and test both Read Online and Download in a controllable authenticated browser session before deploying.
+
+
+## 2026-12-29 — Backblaze object-key delivery fix prepared
+- Recovered the complete staging storage-gateway Worker module from the deployed Cloudflare script and added it to the repository at cloudflare/storage-gateway-worker.js so future changes are reproducible.
+- Patched object-key validation to allow safe nested keys such as CPHA12/<filename> while rejecting absolute paths, trailing/empty segments, dot segments, backslashes, control characters, and keys over 1,024 characters.
+- Corrected the staging Backblaze credential fallback to match account ID b2-primary-account together with bucket ID b2-primary-bucket. Updated the related validation error text.
+- Attempted a staging-only Worker upload while carrying forward all existing binding declarations. Cloudflare rejected the upload because secret_text bindings require their secret text values in the script-upload metadata. Those values are intentionally not readable through the API, so no secrets were replaced and the deployed Worker remains unchanged.
+- No D1 rows were mutated and no object was marked ready. Deployment remains blocked until the canonical source is deployed through a workflow that preserves existing secret values (or the secrets are securely re-provisioned).
