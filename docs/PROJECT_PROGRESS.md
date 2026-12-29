@@ -1182,3 +1182,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Changes are on `main`: `6e214d954e88f668e8fd8de2a9e20e4a110ee10c` and `71db1942bac73246eb77001e655ddecc6f641262`.
 - Render production deployment for the latest commit `71db1942bac73246eb77001e655ddecc6f641262` was building when recorded. GitHub CI run `52562584004` was also in progress; final lint/build result and actual browser click-through remain to be confirmed.
 - Verification required after deployment: refresh the website, confirm Read Online and Download are enabled for a regulated storage document, then test both actions while signed in. Verify the server resolves the document through its exact Firestore path and D1 object registration. Existing documents created before this metadata fix should still get their path from the resource subscription's reconstructed `fullPath`.
+
+
+## 2026-12-29 — Fix resource-index projection for MediDocs-managed documents
+- Confirmed why Read Online and Download remained disabled: `server/resource-sanitizer.js` removed `fileUrl`/`filePath` for every document and only set `requiresAuthenticatedContent` for absolute HTTP(S) sources. MediDocs uploads use `medidocs-storage://`, so the public resource-index API returned records without a usable source reference.
+- Updated the sanitizer to preserve only the opaque `medidocs-storage://` value in canonical `fileUrl`/`filePath` fields and mark it as requiring authenticated content. External provider URLs and internal storage provider/object identifiers remain stripped; the Firestore `fullPath` remains the authoritative document path.
+- Added regression tests for managed storage references and for continued removal of external provider URLs.
+- Commits on `main`: sanitizer `d011a5861cd8de96141e62e5477ed84ce375cd79`; tests `19997b47c2b35e5f9276f4c524823de0b36f2229`.
+- CI run `52564132258` was queued when this note was written. Production deployment and live button verification are pending; do not claim the buttons are fixed until CI passes, Render deploys the latest main commit, and the website's resource index is refreshed and checked.
