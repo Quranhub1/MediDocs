@@ -1386,7 +1386,7 @@ app.get('/api/document/content', async (req, res) => {
       documentPath,
       error: error?.message || String(error)
     });
-    return res.status(502).json({
+    return res.status(error?.statusCode || 502).json({
       success: false,
       error: error?.message || 'Unable to retrieve the document from its cloud provider.'
     });
@@ -1455,7 +1455,44 @@ const streamFirebaseStorageDocument = async (sourceUrl, res, options) => {
   return stream.pipe(res);
 };
 
+const streamMediDocsStorageDocument = async (documentPath, res, options = {}) => {
+  const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\/+$/, '');
+  const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '');
+  if (!gateway || !secret) throw new Error('Private MediDocs storage delivery is not configured on this server.');
+  const url = gateway + '/v2/document?documentPath=' + encodeURIComponent(documentPath);
+  const headers = { Authorization: 'Bearer ' + secret, Accept: '*/*' };
+  if (options.rangeHeader) headers.Range = options.rangeHeader;
+  const response = await fetch(url, { method: 'GET', headers, redirect: 'error', signal: AbortSignal.timeout(60000) });
+  if (!response.ok) {
+    const error = new Error(response.status === 404
+      ? 'This private document is not registered in the MediDocs storage ledger.'
+      : 'The private MediDocs storage gateway could not deliver this document.');
+    error.statusCode = response.status === 404 ? 404 : 502;
+    try { await response.body?.cancel(); } catch {}
+    throw error;
+  }
+  return streamWebResponseToExpress(response, res, {
+    filename: options.filename || 'document',
+    download: options.download === true,
+    fallbackMime: mimeTypeFromFilename(options.filename || 'document')
+  });
+};
+
 const sendDocument = async (documentData, req, res) => {
+    const documentPath = String(req.query.documentPath || '').trim();
+    if (documentPath && process.env.MEDIDOCS_STORAGE_GATEWAY_URL && process.env.MEDIDOCS_STORAGE_SECRET) {
+      const filename = getSafeFilename(documentData.fileName || documentData.filename || documentData.name || documentData.title || 'document');
+      res.setHeader('Cache-Control', 'private, no-store');
+      try {
+        return await streamMediDocsStorageDocument(documentPath, res, {
+          filename,
+          download: String(req.query.download || '') === '1',
+          rangeHeader: String(req.headers.range || '')
+        });
+      } catch (error) {
+        if (error?.statusCode !== 404) throw error;
+      }
+    }
     const sourceCandidates = [
       documentData.fileUrl, documentData.fileURL, documentData.file_url,
       documentData.downloadUrl, documentData.downloadURL, documentData.download_url,
@@ -1630,6 +1667,7 @@ app.get('/api/document/shared/:token/:name', async (req, res) => {
     if (!documentData || String(documentData.status || '').toLowerCase() === 'deleted') {
       return res.status(404).json({ success: false, error: 'This document is no longer available.' });
     }
+    req.query.documentPath = documentPath;
     return await sendDocument(documentData, req, res);
   } catch (error) {
     console.error('[DOCUMENT] Shared link request failed:', error?.message || error);
