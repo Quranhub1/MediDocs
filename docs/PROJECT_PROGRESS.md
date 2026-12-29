@@ -1490,3 +1490,6 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Credential rotation pauses the account and clears its last verification timestamp until the normal verification endpoint succeeds. The existing bucket row, capacity, usage, objects, and history are preserved. An audit event records only provider/account/bucket metadata; no credential values or fingerprints are stored in the event.
 - Added regression coverage for encryption, paused status, bucket preservation, missing account, duplicate fingerprint, and malformed payload.
 - Validation is pending: run the Worker test suite and CI against this commit. No staging deployment or provider credential mutation was performed. IDrive remains unavailable for allocation until the new key is rotated into the existing record and bucket verification/versioning succeeds.
+
+
+- CI run #1043 for the credential-rotation change stopped at a pre-existing document-content route regression: the handler returned 503 for an unmigrated document before checking its storage key, while the contract/test expects 409 for that document state. Reordered the configuration gate to occur after the D1 document and storage-key checks; no delivery behavior changes for migrated documents. Fresh CI is required.

@@ -28,9 +28,6 @@ module.exports = function registerD1DocumentContentRoutes(app, { adminAuth, d1Cl
     }
     const documentPath = String(req.query.documentPath || '').trim();
     if (!validDocumentPath(documentPath)) return res.status(400).json({ success: false, error: 'A valid MediDocs document reference is required.' });
-    const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\/$/, '');
-    const gatewaySecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET || '';
-    if (!gatewayUrl || !gatewaySecret) return res.status(503).json({ success: false, error: 'Cloudflare document delivery is not configured.' });
     try {
       const stored = await d1Client.getDocument(documentPath);
       const document = stored.document?.data;
@@ -41,6 +38,9 @@ module.exports = function registerD1DocumentContentRoutes(app, { adminAuth, d1Cl
       if (!storageKey || !storageKey.startsWith('documents/') || storageKey.includes('..') || storageKey.includes('\\')) {
         return res.status(409).json({ success: false, error: 'This document has not yet been migrated to Cloudflare storage.' });
       }
+      const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\/$/, '');
+      const gatewaySecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET || '';
+      if (!gatewayUrl || !gatewaySecret) return res.status(503).json({ success: false, error: 'Cloudflare document delivery is not configured.' });
       const accessResponse = await fetch(gatewayUrl + '/v2/document-access', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + gatewaySecret, 'Content-Type': 'application/json' },
