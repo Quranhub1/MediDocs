@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useBookmarks } from '../context/BookmarkContext';
+import { auth } from '../firebase';
 import {
   downloadDocument,
   getDocumentContentUrl,
