@@ -142,3 +142,12 @@
 - Confirmed the CPHA12 object is `private` and `ready`, with its latest provider version ID and measured metadata. Earlier authenticated ranged GET returned HTTP 206 with `Content-Type: application/pdf` and confirmed the exact object size.
 - Production Worker, production D1, and production catalogue remain untouched. End-to-end application document-access authorization and private delivery through the deployed gateway still require a runtime request using the local service secret and an authorized test UID; do not expose the private bucket URL.
 - Security: the Backblaze Application Key was exposed in conversation during diagnostics; revoke/rotate it after staging verification and update only the staging secret binding through a secure channel. Never store the secret in this repository.
+
+
+## 2026-12-29 — Staging private CPHA12 ranged-delivery verification
+- Re-ran the authenticated staging Backblaze inventory; Worker returned complete=true and verified=true for 5 provider versions totaling 3,213,398 bytes, exactly matching the durable D1 version ledger with zero pending versions.
+- Executed an authenticated GET through the staging gateway at /v2/object for the exact CPHA12 object key with Range: bytes=0-0. The gateway returned HTTP 206, Content-Type application/pdf, Content-Range bytes 0-0/3213398, Content-Length 1, and ETag 7ac4a974608ace8ec6f7ca29d1a4576c. Only one byte was transferred; the full PDF was not downloaded.
+- This confirms service-authenticated gateway-to-Backblaze retrieval and range forwarding for the registered private object. It does not yet prove the end-user MediDocs Read Online/Download authorization and UI flow; that requires an authenticated application session and backend integration test.
+- Production Worker, production D1, production catalogue, and production credentials remain untouched.
+- Security: the Backblaze Application Key was exposed in the conversation during earlier setup. Revoke/rotate it and replace the staging Worker secret binding through a secure channel. Do not store or repeat the secret in repository files.
+- Next: trace and test the application's authenticated document-access and content-delivery path against the staging object, preserving subscription/free-view checks. Keep production changes gated on staging end-to-end verification and explicit approval.
