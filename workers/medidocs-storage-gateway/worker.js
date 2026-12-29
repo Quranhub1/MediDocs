@@ -223,6 +223,46 @@ async function s3CompatibleFetch(method,bucket,key,credentials,body,range,queryS
   try { return await fetch(target,{method,headers,...(method==="PUT"?{body}:{})}); } catch(error) { if(method!=="PUT") throw error; const ambiguous=new Error(error?.message||"Backblaze network request failed."); ambiguous.providerOutcomeAmbiguous=true; throw ambiguous; }
 }
 
+
+async function rotateAccountCredentials(request,env,accountId) {
+  let body;
+  try { body=await request.json(); } catch { return json({success:false,error:"A valid JSON credential payload is required."},400); }
+  const keyId=typeof body?.keyId==="string"?body.keyId.trim():"";
+  const applicationKey=typeof body?.applicationKey==="string"?body.applicationKey:"";
+  if(!body || Object.keys(body).some(key=>!["keyId","applicationKey"].includes(key)) ||
+    !keyId || keyId.length>256 || /\\s/.test(keyId) ||
+    !applicationKey || applicationKey.length>1024 || applicationKey.trim()!==applicationKey) {
+    return json({success:false,error:"A valid keyId and applicationKey are required; credentials must be supplied without extra fields or surrounding whitespace."},400);
+  }
+  const row=await env.MEDIDOCS_STORAGE_DB.prepare(
+    "SELECT a.id,a.provider,b.id AS bucket_id FROM medidocs_storage_accounts a JOIN medidocs_storage_buckets b ON b.account_id=a.id WHERE a.id=? LIMIT 1"
+  ).bind(accountId).first();
+  if(!row) return json({success:false,error:"Storage account not found."},404);
+  if(!["backblaze-b2","idrive-e2"].includes(row.provider)) return json({success:false,error:"Credential replacement is supported only for Backblaze B2 and IDrive e2 accounts."},400);
+  const fingerprint=await hash(enc.encode(keyId));
+  const duplicate=await env.MEDIDOCS_STORAGE_DB.prepare(
+    "SELECT id FROM medidocs_storage_accounts WHERE credential_fingerprint=? AND id<>? LIMIT 1"
+  ).bind(fingerprint,accountId).first();
+  if(duplicate) return json({success:false,error:"This access key is already registered to another storage account."},409);
+  const encrypted=await encryptCredentials(env,{keyId,applicationKey});
+  const now=new Date().toISOString();
+  try {
+    const results=await env.MEDIDOCS_STORAGE_DB.batch([
+      env.MEDIDOCS_STORAGE_DB.prepare(
+        "UPDATE medidocs_storage_accounts SET credential_ciphertext=?,credential_iv=?,credential_fingerprint=?,status='paused',last_verified_at=NULL,updated_at=? WHERE id=? AND provider=? AND NOT EXISTS (SELECT 1 FROM medidocs_storage_accounts WHERE credential_fingerprint=? AND id<>?)"
+      ).bind(encrypted.ciphertext,encrypted.iv,fingerprint,now,accountId,row.provider,fingerprint,accountId),
+      env.MEDIDOCS_STORAGE_DB.prepare(
+        "INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,details_json,created_at) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM medidocs_storage_accounts WHERE id=? AND credential_fingerprint=?)"
+      ).bind(makeId(),"account.credentials.rotated",accountId,row.bucket_id,JSON.stringify({provider:row.provider}),now,accountId,fingerprint)
+    ]);
+    if(Number(results?.[0]?.meta?.changes||0)!==1) return json({success:false,error:"Credentials were not updated; the account changed or the key is already registered."},409);
+  } catch(error) {
+    if(/credential_fingerprint|UNIQUE constraint/i.test(String(error?.message||""))) return json({success:false,error:"This access key is already registered to another storage account."},409);
+    throw error;
+  }
+  return json({success:true,accountId,provider:row.provider,status:"paused",requiresVerification:true});
+}
+
 async function verifyAccount(env,accountId) {
   const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT a.id,a.provider,a.credential_ciphertext,a.credential_iv,b.id AS bucket_id,b.bucket_name,b.endpoint,b.region FROM medidocs_storage_accounts a JOIN medidocs_storage_buckets b ON b.account_id=a.id WHERE a.id=? LIMIT 1").bind(accountId).first();
   if(!row) return json({success:false,error:"Storage account not found."},404);
@@ -917,6 +957,12 @@ export default {
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
       try { return json({success:true,...await listRegistry(env)}); } catch(e) { return json({success:false,error:"Storage registry unavailable."},503); }
     }
+    const credentialMatch=url.pathname.match(/^\/v1\/admin\/accounts\/([a-zA-Z0-9-]{1,80})\/credentials$/i);
+    if(credentialMatch&&request.method==="PUT") {
+      const auth=request.headers.get("authorization")||"";
+      if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
+      try { return await rotateAccountCredentials(request,env,credentialMatch[1]); } catch(e) { return json({success:false,error:"Credential replacement failed."},500); }
+    }
     const verifyMatch=url.pathname.match(/^\/v1\/admin\/accounts\/([a-zA-Z0-9-]{1,80})\/verify$/i);
     if(verifyMatch&&request.method==="POST") {
       const auth=request.headers.get("authorization")||"";
@@ -1017,4 +1063,4 @@ export default {
   }
 };
 
-export { validS3Endpoint, isVersionedS3Provider, s3CompatibleFetch, verifyAccount, providerInventoryPage };
+export { validS3Endpoint, isVersionedS3Provider, s3CompatibleFetch, verifyAccount, providerInventoryPage, rotateAccountCredentials };

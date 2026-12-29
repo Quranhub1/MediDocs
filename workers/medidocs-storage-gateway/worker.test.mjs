@@ -1179,3 +1179,45 @@ test("IDrive version inventory parses provider versions and pagination totals", 
     assert.match(requestAuth,/Credential=idrive-access-key\/\d{8}\/us-west-4\/s3\/aws4_request/);
   } finally { globalThis.fetch=originalFetch; }
 });
+
+
+test("credential rotation encrypts new credentials, pauses the account and preserves its bucket", async () => {
+  const vaultBytes=crypto.getRandomValues(new Uint8Array(32));
+  const encode=value=>Buffer.from(value).toString("base64");
+  const account={id:"idrive-account",provider:"idrive-e2",bucket_id:"idrive-bucket"};
+  const statements=[];
+  const db={prepare(sql){return {bind(...args){return {sql,args,async first(){if(sql.includes("SELECT a.id,a.provider,b.id"))return account;return null;}};}};},async batch(items){statements.push(...items);return [{meta:{changes:1}},{meta:{changes:1}}];}};
+  const response=await rotateAccountCredentials(new Request("https://gateway.test",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({keyId:"new-idrive-key",applicationKey:"new-idrive-secret"})}),{MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_VAULT_KEY:encode(vaultBytes)},"idrive-account");
+  const result=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(result.status,"paused");
+  assert.equal(result.requiresVerification,true);
+  assert.equal(statements.length,2);
+  assert.match(statements[0].sql,/status='paused'/);
+  assert.match(statements[0].sql,/last_verified_at=NULL/);
+  assert.equal(statements[0].args[4],"idrive-account");
+  assert.equal(statements[1].args[1],"account.credentials.rotated");
+  assert.equal(statements[1].args[3],"idrive-bucket");
+  assert.equal(statements[1].args[4],JSON.stringify({provider:"idrive-e2"}));
+  assert.ok(!JSON.stringify(result).includes("new-idrive-secret"));
+  const key=await crypto.subtle.importKey("raw",vaultBytes,"AES-GCM",false,["decrypt"]);
+  const clear=await crypto.subtle.decrypt({name:"AES-GCM",iv:Buffer.from(statements[0].args[1],"base64")},key,Buffer.from(statements[0].args[0],"base64"));
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(clear)),{keyId:"new-idrive-key",applicationKey:"new-idrive-secret"});
+});
+
+test("credential rotation rejects missing accounts and duplicate fingerprints", async () => {
+  const vault=Buffer.alloc(32,7).toString("base64");
+  for(const [account,expected] of [[null,404],[{id:"idrive-account",provider:"idrive-e2",bucket_id:"b",duplicate:true},409]]) {
+    const db={prepare(sql){return {bind(){return {async first(){if(sql.includes("SELECT a.id,a.provider,b.id"))return account;if(sql.includes("SELECT id FROM medidocs_storage_accounts"))return account?.duplicate?{id:"other-account"}:null;return null;}};}};},async batch(){throw Error("must not write");}};
+    const response=await rotateAccountCredentials(new Request("https://gateway.test",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({keyId:"key",applicationKey:"secret"})}),{MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_VAULT_KEY:vault},"idrive-account");
+    assert.equal(response.status,expected);
+  }
+});
+
+test("credential rotation rejects malformed payloads without writing", async () => {
+  let writes=0;
+  const db={prepare(sql){return {bind(){return {async first(){return {id:"a",provider:"idrive-e2",bucket_id:"b"};}};}};},async batch(){writes++;}};
+  const response=await rotateAccountCredentials(new Request("https://gateway.test",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({keyId:"bad key",applicationKey:"secret"})}),{MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_VAULT_KEY:Buffer.alloc(32,1).toString("base64")},"a");
+  assert.equal(response.status,400);
+  assert.equal(writes,0);
+});

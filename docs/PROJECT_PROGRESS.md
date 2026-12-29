@@ -1482,3 +1482,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Production D1 currently has the expected document table plus migration metadata tables, but `medidocs_migration_state` and `medidocs_database_meta` contain no rows. The earlier export cursor (1,396 collection paths visited; 127 outstanding) is therefore not recorded in those D1 tables and must be recovered from the original export runner's persisted checkpoint before resuming.
 - The current integration branch contains no Firestore-to-D1 exporter; `google-apps-script/Code.gs` is an email gateway, not an export runner. No connected Firebase/Firestore source-export action is available in this session. The production D1 checks were read-only; no export, overwrite, deletion, or production mutation was performed.
 - Resume gate: recover the exact original exporter entry point and its persisted cursor/state, then compare source and destination counts and resume idempotently. Do not restart from the beginning or mark the export complete based only on the D1 row count.
+
+
+### 2026-12-29 — Secure provider credential rotation endpoint
+
+- Added authenticated `PUT /v1/admin/accounts/{id}/credentials` for existing Backblaze B2 and IDrive e2 accounts. The endpoint validates the payload, checks access-key fingerprint uniqueness, encrypts credentials with the existing vault key, and updates the existing account in place.
+- Credential rotation pauses the account and clears its last verification timestamp until the normal verification endpoint succeeds. The existing bucket row, capacity, usage, objects, and history are preserved. An audit event records only provider/account/bucket metadata; no credential values or fingerprints are stored in the event.
+- Added regression coverage for encryption, paused status, bucket preservation, missing account, duplicate fingerprint, and malformed payload.
+- Validation is pending: run the Worker test suite and CI against this commit. No staging deployment or provider credential mutation was performed. IDrive remains unavailable for allocation until the new key is rotated into the existing record and bucket verification/versioning succeeds.
