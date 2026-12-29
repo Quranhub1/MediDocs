@@ -379,18 +379,18 @@ const decodeBase64Url = value => {
   return Uint8Array.from(atob(padded),character=>character.charCodeAt(0));
 };
 const encodeBase64Url = value => btoa(String.fromCharCode(...new Uint8Array(value)))
-  .replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+  .replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 const validResourceDocumentPath = value => {
   const parts=String(value||"").split("/");
   return parts.length===8&&parts[0]==="RESOURCES_STUDYPEDIA"&&parts[2]==="semesters"&&parts[4]==="courseunits"&&parts[6]==="documents"&&
-    parts.every(part=>part&&part!=="."&&part!==".."&&!part.includes("\\\\")&&!/[\\u0000-\\u001f\\u007f]/.test(part));
+    parts.every(part=>part&&part!=="."&&part!==".."&&!part.includes("\\")&&!/[\u0000-\u001f\u007f]/.test(part));
 };
 const safeDocumentFilename = value => String(value||"document").trim()
-  .replace(/[\\\\/:*?"<>|]+/g,"_").replace(/[\\r\\n]+/g," ").slice(0,180)||"document";
+  .replace(/[\\/:*?"<>|]+/g,"_").replace(/[\r\n]+/g," ").slice(0,180)||"document";
 const documentDisposition = (download,filename) => {
   const safe=safeDocumentFilename(filename);
-  const ascii=safe.replace(/[^\\x20-\\x7e]/g,"_").replace(/"/g,"_");
-  return (download?"attachment":"inline")+'; filename="'+ascii+'"; filename*=UTF-8\\'\\''+encodeURIComponent(safe);
+  const ascii=safe.replace(/[^\x20-\x7e]/g,"_").replace(/"/g,"_");
+  return (download?"attachment":"inline")+'; filename="'+ascii+'"; filename*=UTF-8\'\''+encodeURIComponent(safe);
 };
 const timestampMillis = value => {
   if(value===null||value===undefined||value==="") return null;
