@@ -40,3 +40,137 @@
 - Confirmed the storage gateway source is not tracked in the MediDocs repository; the only checked-in Cloudflare Worker source is cloudflare/d1-worker.js. The deployed gateway is therefore not safely reproducible from the current repository.
 - No Worker deployment, D1 mutation, account activation, or object registration was performed. Replacing the deployed script without its original source/build metadata and a safe secret-binding preservation path risks removing production credentials or bindings. The object must not be marked ready until an authenticated B2 HEAD/GET verifies the exact key.
 - Required next implementation: recover the canonical storage-gateway source/deployment manifest, patch safe relative object-key validation and the staging account-ID fallback, deploy to staging while preserving secret bindings, verify the B2 object, then register its measured size/ETag and exercise private Read Online/Download. Only then apply the verified fix to production.
+
+
+## 2026-12-29 — Backblaze object-key delivery fix prepared
+- Recovered the complete staging storage-gateway Worker module from the deployed Cloudflare script and added it to the repository at cloudflare/storage-gateway-worker.js so future changes are reproducible.
+- Patched object-key validation to allow safe nested keys such as CPHA12/<filename> while rejecting absolute paths, trailing/empty segments, dot segments, backslashes, control characters, and keys over 1,024 characters.
+- Corrected the staging Backblaze credential fallback to match account ID b2-primary-account together with bucket ID b2-primary-bucket. Updated the related validation error text.
+- Attempted a staging-only Worker upload while carrying forward all existing binding declarations. Cloudflare rejected the upload because secret_text bindings require their secret text values in the script-upload metadata. Those values are intentionally not readable through the API, so no secrets were replaced and the deployed Worker remains unchanged.
+- No D1 rows were mutated and no object was marked ready. Deployment remains blocked until the canonical source is deployed through a workflow that preserves existing secret values (or the secrets are securely re-provisioned).
+
+- Exercised the patched object-key validation logic against 10 cases: valid CPHA12 nested key and documents/ key accepted; absolute paths, traversal/dot segments, backslashes, empty segments, trailing slash, control characters, and overlength keys rejected. All 10 checks passed. This validates the predicate logic, not the deployed Worker runtime.
+
+
+## 2026-12-29 — Backblaze deployment-path audit
+- Re-inspected PR #95 and confirmed it remains open, draft, and mergeable; its head is `53b453d63b6683b3aa50167fe27907d653140179`.
+- Audited `.github/workflows`: the branch contains only `.github/workflows/ci.yml`. It runs regression tests, ESLint, and the frontend production build; there is no Cloudflare Worker deployment workflow.
+- Audited `package.json` and repository root: there is no Wrangler dependency, deploy script, or Wrangler configuration. The recovered Worker source is therefore not connected to a secret-preserving deployment mechanism in this repository.
+- GitHub Actions run `52516916313` passed dependency installation, resource projection regression tests, and lint; the production build was still running at the last status check. No completed CI result is claimed.
+- No Cloudflare deployment was attempted in this pass. The earlier direct upload remains rejected due to secret_text requirements. No credentials, Worker bindings, D1 rows, bucket state, or document records were changed.
+- Next safe step: establish an authorized Wrangler deployment path with existing Worker secrets preserved (or securely re-provision the required secrets), then deploy to staging and verify the exact B2 object with authenticated HEAD/GET before writing a ready object row. Do not activate the production account or publish the private bucket URL before verification.
+
+
+## 2026-12-29 — Staging Worker version deployed with secret bindings preserved
+- Found and used Cloudflare's Worker Versions upload path with `keep_bindings: ["secret_text"]`, avoiding the previous direct-script upload failure. Uploaded Worker version 12 (`1239ca08-0f29-438c-85f5-5a91f3fc50f1`) from the recovered PR #95 source.
+- Cloudflare confirmed the new version retains all four existing secret binding names (`B2_APPLICATION_KEY`, `B2_KEY_ID`, `MEDIDOCS_STORAGE_SECRET`, `MEDIDOCS_STORAGE_VAULT_KEY`) and the existing staging D1 and R2 bindings.
+- Deployed version 12 to the staging Worker at 100% traffic. Cloudflare's deployment list confirms deployment `9d9b2c50-7589-42e9-9f39-9d5812c5098b` points 100% to version 12. Production Worker was not changed.
+- GitHub Actions CI for PR #95 completed successfully: regression tests, lint, production build, and build-output verification all passed.
+- Runtime `/health`, authenticated Backblaze account verification, and an authenticated HEAD/GET for the uploaded CPHA12 PDF are not yet confirmed. The connected browser/web reader could not access the staging Worker URL, and the Cloudflare API does not reveal secret values. No production D1 rows were changed and the CPHA12 object has not been marked ready.
+- Next step: obtain an authenticated runtime request path to the staging Worker (without exposing secrets), verify the exact private B2 object and measured size/ETag, then insert the storage-object row and test delivery. Keep production paused until this succeeds.
+
+
+## 2026-12-29 — Staging Backblaze environment configuration
+- Received the staging runtime health response: service ready; D1, service authentication, and credential vault bindings configured; Backblaze reported unconfigured.
+- Inspected the live Worker settings and found the two non-secret environment bindings required by the health check and legacy B2 signer were absent: B2_BUCKET_NAME and B2_ENDPOINT. The B2 key ID and application-key secret bindings were present; their values were not read.
+- Added B2_BUCKET_NAME=medidocs-archive and B2_ENDPOINT=https://s3.us-east-005.backblazeb2.com to a new staging Worker version using Cloudflare's Worker Versions API with keep_bindings: ["secret_text"]. Preserved all four secret bindings and the existing staging D1/R2 bindings.
+- Uploaded Worker version 13 (4ecd2f31-5a47-4da2-ae0c-358e74909098) and deployed it to staging at 100% traffic (deployment bc48fec9-322e-4a13-a04b-77cabcee08aa). Cloudflare deployment and settings APIs confirm the active version and expected bindings.
+- Production Worker and production D1 were not changed. The staging health endpoint has not yet been re-queried after version 13; Backblaze account verification and exact-object HEAD/GET remain pending. Do not activate the account or register the object until those runtime checks pass.
+- Next: recheck staging /health, then perform authenticated staging-only account verification; add/use an authenticated exact-key HEAD check for the CPHA12 object and register only measured provider metadata.
+
+
+## 2026-12-29 — Staging Backblaze verification rejected (HTTP 403)
+- Re-ran the authenticated staging account verification after Worker version 13 was deployed and the public health check confirmed all required bindings are present.
+- The gateway service-secret authentication succeeded, but the Backblaze S3 ListObjectsV2 request returned HTTP 403. The staging account is therefore marked invalid; its last_verified_at remains null and bucket inventory remains pending.
+- Inspected the deployed source and confirmed the verification path signs a bucket-level ListObjectsV2 request using the configured B2 key ID/application-key pair. The registry points to bucket medidocs-archive at the matching us-east-005 endpoint. Cloudflare settings confirm both B2 secret bindings exist, but secret values are intentionally not readable.
+- Staging D1 schema confirms the storage-object ledger is available. No object row was inserted and no size, ETag, or content type was fabricated. Production account, production D1, and production Worker remain untouched.
+- Likely causes are a mismatched key ID/application-key pair, a key scoped to another bucket, or missing Backblaze listFiles capability. For this gateway's planned upload/read/inventory lifecycle, confirm the application key is restricted to medidocs-archive and includes listFiles, readFiles, and writeFiles; include deleteFiles only if MediDocs should manage provider-side deletions. Never share the application-key secret in chat.
+- Next: correct the B2 application-key configuration through the secure secret-binding path, rerun staging verification, then perform an authenticated HEAD on the exact CPHA12 object and register only measured metadata. Do not activate production or mark the object ready before those checks pass.
+
+
+## 2026-12-29 — Backblaze application-key capability review
+- User supplied the Backblaze key metadata for key name medidocs, Key ID 005e640807b80210000000002, scoped to medidocs-archive, with no namePrefix restriction.
+- The key includes listFiles, readFiles, writeFiles, and deleteFiles, plus the broader bucket-management capabilities. Its permissions and bucket scope are sufficient for the current MediDocs storage operations.
+- This makes a mismatched B2_KEY_ID/B2_APPLICATION_KEY pair in the staging Worker the leading hypothesis for the earlier S3 HTTP 403. Cloudflare does not expose existing secret values, so the bound pair cannot be compared directly.
+- Next: replace both staging Worker secrets with this Key ID and its matching Application Key through a secure local/dashboard secret-entry flow; do not send the Application Key in chat. Then rerun staging account verification. Production remains untouched.
+
+
+## 2026-12-29 — Staging Backblaze 403 diagnostics
+- Repeated authenticated staging verification continued to return HTTP 403 even though the user confirmed the `medidocs` Backblaze key is scoped to `medidocs-archive` and includes `listFiles`, `readFiles`, `writeFiles`, and `deleteFiles`.
+- Inspected the staging Worker source and D1 registry. The account/bucket row and regional endpoint are consistent; the account remains `invalid` after failed verification. Secret values were not read.
+- Updated `verifyAccount` to include only Backblaze's sanitized XML error code and message in the failure response, enabling distinction between signature, key, and bucket-authorization errors.
+- Uploaded Worker version 18 and deployed it to the staging Worker at 100% (deployment `de447ab1-4264-4999-b66d-97e2b2c95824`). Existing `secret_text` bindings, staging D1, R2, and B2 plain-text configuration were preserved. Production Worker and D1 remain untouched.
+- Next: rerun the authenticated staging account verification and inspect the returned provider error. Do not insert the CPHA12 object or activate production until verification and exact-object HEAD succeed.
+
+
+## 2026-12-29 — Fix SigV4 canonical query ordering
+- Inspected both Backblaze S3 signing implementations used by the staging gateway. The account-verification ListObjectsV2 request supplied `list-type=2&max-keys=1`, but the signer copied the raw query order into the SigV4 canonical request instead of sorting encoded parameter names and values as required by AWS Signature Version 4.
+- This is a concrete signing defect consistent with Backblaze's `SignatureDoesNotMatch` response; it is independent of bucket capabilities and does not require exposing or changing any secret values.
+- Added a canonical-query helper that reads the exact target URL, URI-encodes parameter names and values, sorts them, and uses the resulting canonical query in both S3 signing paths (including the legacy B2 upload/read path).
+- Committed the fix to branch `fix/backblaze-object-key-delivery` in commit `439cf2f1caddee8916b64aeebe712341d0346a4b`. No Cloudflare Worker was deployed and no production resource was changed in this step.
+- Next: allow PR CI to validate the change, deploy the passing commit to staging while preserving secret bindings, then rerun authenticated B2 verification and exact-object HEAD/GET. Keep production untouched until staging succeeds.
+
+
+## 2026-12-29 — SigV4 fix deployed to staging
+- Uploaded Worker version 19 (`58fc1227-3a1d-441d-a2bb-556ab4db0c6f`) from the corrected repository source. Cloudflare compiled the module successfully and reported the expected fetch handler.
+- Deployed version 19 to the staging Worker at 100% traffic (deployment `846676f2-7821-40ee-a837-2861320d1c95`). A follow-up Cloudflare API read confirms version 19 is the active 100% deployment and confirms the existing four secret bindings, staging D1 database, R2 bucket, B2 bucket name, and regional endpoint remain configured.
+- Production Worker and production D1 remain untouched. The staging runtime's authenticated Backblaze verification and exact CPHA12 object HEAD/GET have not yet been run after this deployment because the gateway service-auth secret is not readable through the connected Cloudflare API. Do not insert or activate a production storage-object record before those checks pass.
+- GitHub Actions CI run `52522845094` has passed resource-projection regression tests and lint; the production build is still running. The PR remains open and draft.
+- Next: complete CI, then perform the authenticated staging verification and exact-object check. If verification still returns a signature error, investigate the remaining canonical request fields and the bound credential pair without exposing secret values.
+
+
+## 2026-12-29 — Qualification of SigV4 diagnosis
+- A closer lexical-order check found that the original verification query `list-type=2&max-keys=1` was already in AWS SigV4 alphabetical order (`list-type` precedes `max-keys`). Therefore the canonical-query helper deployed in Worker version 19 is valid general hardening for arbitrary multi-parameter requests, but it is not proven to fix the specific verification `SignatureDoesNotMatch` failure.
+- Staging version 19 remains deployed and the code/CI checks pass. Do not describe the Backblaze account as verified: authenticated post-deployment verification and exact-object HEAD/GET have not been completed.
+- The unresolved leading hypothesis is that the Cloudflare `B2_KEY_ID` and `B2_APPLICATION_KEY` secret values do not form the matching pair for the user-provided `medidocs` application key. Cloudflare exposes binding names but not their values; the Application Key was not provided in chat and must not be requested in plaintext.
+- Production Worker, production D1, and the CPHA12 catalogue/object records remain untouched. Next action requires securely replacing/confirming the matching key pair in staging, followed by one authenticated verification and exact-object check.
+
+
+## 2026-12-29 — Staging B2 credentials switched to medidocs2 (verification pending)
+- User supplied the matching Backblaze B2 application-key pair for key name `medidocs2`, scoped for the MediDocs integration. The secret was handled only as a Cloudflare secret update and is not reproduced in repository notes.
+- Read the staging Worker's secret-binding inventory and confirmed both `B2_KEY_ID` and `B2_APPLICATION_KEY` bindings exist.
+- Updated both staging Worker secret bindings together using Cloudflare's bulk secret-binding API. Cloudflare returned success with no errors. This replaces the prior staging pair; secret values remain unreadable.
+- No production Worker/D1 bindings or credentials were changed. No catalogue/object rows were written, and the Backblaze account is not yet considered verified.
+- Next: rerun authenticated staging account verification using the existing MediDocs service secret. If verification succeeds, issue an authenticated HEAD for the exact CPHA12 object and register only measured metadata. The application key was exposed in conversation and should be revoked/rotated after testing.
+
+
+## 2026-12-29 — CPHA12 Backblaze staging inventory reconciled
+- Completed authenticated staging Backblaze inventory scan `e9b8d3e2-7b74-4fa8-97e9-62c3047d5ba2`; provider reported 5 versions and 3,213,398 bytes.
+- Reconciled the staging D1 ledger using the exact provider inventory: registered all five version IDs (one PDF and four zero-byte `.bzEmpty` folder markers), and created one logical private PDF object record for `CPHA12/Pharmaceutical and Clinical Calculations ed 2 (Mansoor A. Khan; 2002).PDF.pdf`.
+- Linked the logical object to catalogue path `RESOURCES_STUDYPEDIA/CERTIFICATE PHARMACY/semesters/CPHA1:2/courseunits/unit10/documents/cpha12-pharmaceutical-clinical-calculations-ed2-2002`; recorded 3,213,398 bytes, `application/pdf`, and the measured ETag. Folder markers were not created as document records.
+- Re-ran the authenticated inventory. Worker returned `success=true`, `complete=true`, `verified=true`; provider and durable ledger both report 5 versions / 3,213,398 bytes, with zero pending entries and zero mismatches. D1 now reports bucket inventory `verified` and used bytes 3,213,398.
+- Confirmed the CPHA12 object is `private` and `ready`, with its latest provider version ID and measured metadata. Earlier authenticated ranged GET returned HTTP 206 with `Content-Type: application/pdf` and confirmed the exact object size.
+- Production Worker, production D1, and production catalogue remain untouched. End-to-end application document-access authorization and private delivery through the deployed gateway still require a runtime request using the local service secret and an authorized test UID; do not expose the private bucket URL.
+- Security: the Backblaze Application Key was exposed in conversation during diagnostics; revoke/rotate it after staging verification and update only the staging secret binding through a secure channel. Never store the secret in this repository.
+
+
+## 2026-12-29 — Staging private CPHA12 ranged-delivery verification
+- Re-ran the authenticated staging Backblaze inventory; Worker returned complete=true and verified=true for 5 provider versions totaling 3,213,398 bytes, exactly matching the durable D1 version ledger with zero pending versions.
+- Executed an authenticated GET through the staging gateway at /v2/object for the exact CPHA12 object key with Range: bytes=0-0. The gateway returned HTTP 206, Content-Type application/pdf, Content-Range bytes 0-0/3213398, Content-Length 1, and ETag 7ac4a974608ace8ec6f7ca29d1a4576c. Only one byte was transferred; the full PDF was not downloaded.
+- This confirms service-authenticated gateway-to-Backblaze retrieval and range forwarding for the registered private object. It does not yet prove the end-user MediDocs Read Online/Download authorization and UI flow; that requires an authenticated application session and backend integration test.
+- Production Worker, production D1, production catalogue, and production credentials remain untouched.
+- Security: the Backblaze Application Key was exposed in the conversation during earlier setup. Revoke/rotate it and replace the staging Worker secret binding through a secure channel. Do not store or repeat the secret in repository files.
+- Next: trace and test the application's authenticated document-access and content-delivery path against the staging object, preserving subscription/free-view checks. Keep production changes gated on staging end-to-end verification and explicit approval.
+
+
+## 2026-12-29 — End-user delivery integration audit
+- Traced the existing application route `GET /api/document/content`: it verifies the Firebase ID token, loads the catalogue document and user profile from Firebase Admin/Firestore, and enforces banned-account, premium-subscription, and three-distinct-document free-view rules before calling `sendDocument`.
+- The current `sendDocument` provider resolver recognizes Firebase Storage, Icedrive, MEGA, Google Drive, Dropbox, OneDrive, Box, and pCloud, but does not recognize Backblaze B2 or MediDocs storage-gateway object references. It therefore cannot currently serve the newly registered B2 object through the existing Read Online/Download route.
+- The staging storage-gateway D1 database contains the private CPHA12 object record, but has no `firestore_documents` table. The Worker's `POST /v2/document-access` endpoint depends on that absent table and duplicates authorization logic already performed by the Node/Firebase application route; it is not the appropriate end-user authorization source in this configuration.
+- The correct integration boundary is the existing Node `/api/document/content` route: retain Firebase Admin authorization and free-view/subscription enforcement, then resolve the catalogue document's registered storage object by its document path and proxy bytes from the service-authenticated `/v2/object` gateway, forwarding Range and setting safe Content-Disposition/Content-Type headers. Do not expose the private B2 URL or service secret to clients.
+- No application code or production resources were changed in this audit. Before implementation, confirm the deployed Node service can be provisioned with the staging gateway base URL and service secret; then add isolated tests for authorized range reads, downloads, missing objects, and unauthorized users. Keep production rollout gated on staging validation and explicit approval.
+
+
+## 2026-12-29 — Private Backblaze document delivery integration
+- Added authenticated staging gateway endpoint `GET /v2/document?documentPath=...`; it resolves only ready, private objects by their registered document path and streams through the existing ledger-backed object reader.
+- Extended the existing Firebase-authenticated Node document proxy to try the private MediDocs gateway first, preserve byte-range requests, and retain the existing cloud-provider fallback when no private ledger object is registered.
+- Office temporary-share delivery now carries the signed document path into the same server-side proxy. The gateway secret remains server-only and is never sent to the browser.
+- Runtime configuration expected by the Node service: `MEDIDOCS_STORAGE_GATEWAY_URL` and `MEDIDOCS_STORAGE_SECRET`.
+- Not deployed or tested against a staging application service yet; the connected Render account currently exposes only the existing MediDocs service, which deploys from `main`. No production service settings were changed.
+
+
+## 2026-12-29 — Staging gateway code deployed
+- Published the feature-branch Worker source to the staging Worker's content endpoint only (deployment ID `516f7081e7634548bab83f8bbf0aaa41`, tag `ceb728cee94d45768e634ca94dae2df9`). The first full-script upload attempt was rejected before deployment because secret values are write-only; switched to the content-only endpoint.
+- Re-read staging Worker settings after deployment and verified that all existing secret binding names, D1/R2 bindings, and non-secret B2 configuration remain present.
+- The new `/v2/document` route is deployed to staging. Authenticated document-path delivery has not yet been exercised end-to-end because the gateway service secret is not available in this session.
+- The Node application changes remain on the feature branch. A separate Render staging service and its server-side gateway environment variables are still required; production Render remains unchanged.
