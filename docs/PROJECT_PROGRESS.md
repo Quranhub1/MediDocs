@@ -1404,3 +1404,13 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Added an end-to-end unit test for IDrive account verification: it encrypts test credentials with the vault key, verifies the initial bucket-list request and the subsequent versioning request both use the decrypted key, and confirms account activation occurs only after versioning reports Enabled.
 
 - Added an IDrive-specific ListObjectVersions inventory test covering signed regional requests, ordinary object versions, delete markers, byte totals, and pagination completion.
+
+
+### 2026-12-29 — Provider-neutral S3 adapter validated and deployed to staging
+
+- CI run #1019 passed on the provider-neutral S3 implementation commit: resource projection tests, Storage Worker regression tests (including IDrive verification and version inventory), migration-runner syntax check, lint, production build, and build-output verification.
+- Deployed the validated integration Worker to the existing staging script medidocs-storage-gateway-staging. Deployment ID: 58a37ff2-1809-4d85-99d6-9d55689d776a; version ID: f999427a-7ce4-41e5-9fb2-0266fbc07934.
+- Confirmed after deployment that the staging Worker retains its R2 bucket binding, staging D1 binding, MEDIDOCS_STORAGE_SECRET, and MEDIDOCS_STORAGE_VAULT_KEY secret bindings. No secret values were read or changed.
+- Deployment is staging-only. No Backblaze or IDrive credentials were registered, no provider bucket was activated, no documents were uploaded/deleted, and production Worker/D1 remain unchanged.
+- Runtime /health and unauthorized endpoint smoke checks still need to be repeated against the newly deployed version; the public workers.dev URL was not accessible through the available web fetch, so no runtime health result is claimed for this deployment.
+- PR #92 remains draft and unmerged.
