@@ -1061,3 +1061,10 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Office temporary-share delivery now carries the signed document path into the same server-side proxy. The gateway secret remains server-only and is never sent to the browser.
 - Runtime configuration expected by the Node service: `MEDIDOCS_STORAGE_GATEWAY_URL` and `MEDIDOCS_STORAGE_SECRET`.
 - Not deployed or tested against a staging application service yet; the connected Render account currently exposes only the existing MediDocs service, which deploys from `main`. No production service settings were changed.
+
+
+## 2026-12-29 — Staging gateway code deployed
+- Published the feature-branch Worker source to the staging Worker's content endpoint only (deployment ID `516f7081e7634548bab83f8bbf0aaa41`, tag `ceb728cee94d45768e634ca94dae2df9`). The first full-script upload attempt was rejected before deployment because secret values are write-only; switched to the content-only endpoint.
+- Re-read staging Worker settings after deployment and verified that all existing secret binding names, D1/R2 bindings, and non-secret B2 configuration remain present.
+- The new `/v2/document` route is deployed to staging. Authenticated document-path delivery has not yet been exercised end-to-end because the gateway service secret is not available in this session.
+- The Node application changes remain on the feature branch. A separate Render staging service and its server-side gateway environment variables are still required; production Render remains unchanged.
