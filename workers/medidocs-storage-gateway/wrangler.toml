@@ -1,0 +1,17 @@
+name = "medidocs-storage-gateway"
+main = "worker.js"
+compatibility_date = "2026-12-27"
+
+[vars]
+B2_BUCKET_NAME = "medidocs-archive"
+B2_ENDPOINT = "https://s3.us-east-005.backblazeb2.com"
+
+[[r2_buckets]]
+binding = "MEDIDOCS_R2"
+bucket_name = "medidocs-files"
+
+[[d1_databases]]
+binding = "MEDIDOCS_STORAGE_DB"
+database_name = "medidocs-production"
+database_id = "602c38c7-5b97-4891-9a16-d8b928cc538c"
+migrations_dir = "../../migrations/d1"

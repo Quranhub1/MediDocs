@@ -1150,3 +1150,373 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The storage PR's changed files include Worker source/tests/configuration, migrations 0003–0008, `server.js`, `src/services/FirestoreService.js`, and `src/components/AdminDashboard.js`. The application PRs also modify `server.js` and `src/services/FirestoreService.js`; these are overlapping integration points and must be reconciled semantically, not overwritten by copying whole files.
 - Safe integration strategy: start from the current PR #91 application head (not the stale `migration/cloudflare-d1` branch), transplant storage-only migrations/Worker/tests/config/docs, then port the storage-specific server and UI changes into the current application versions with targeted edits. Run the combined CI and storage tests on a dedicated integration branch before any merge or deployment.
 - No production configuration, D1 schema/data, R2/B2 objects, Worker deployment, Render deployment, or DNS was changed during this checkpoint. Firestore export remains paused and its checkpoint untouched.
+
+
+### 2026-12-29 — Storage integration branch established
+
+- Created dedicated branch `integration/cloudflare-storage-document-delivery` from the current PR #91 head `57f74f9db5dd3d41b8552260822323e44ccfc8c5`; PR #90/#91 and production `main` remain unchanged.
+- Confirmed the deployed `medidocs-storage-gateway` is running the hardened storage implementation and is bound to the production D1 database and R2 bucket. The Worker exposes authenticated `/v2/object` and versioned `/v2/public-assets` routes.
+- Read-only inspection of the production D1 schema shows that the storage registry tables are not present yet. Do not enable document reads or run bulk storage migration until the ordered storage schema is reviewed and applied in a controlled environment.
+- Transplanted the storage-only Worker source/config/tests and migrations 0003–0008 from the validated storage branch into this integration branch. This is source integration only; no D1 migration or Worker deployment was run.
+- Application delivery remains gated: the current document endpoint still reads metadata and entitlements from Firestore, and the current D1 client has no atomic free-view allowance primitive. The next code step is to implement a D1-gateway atomic entitlement operation and a dedicated authenticated storage delivery route, then add regression coverage before wiring the UI.
+- No Firestore export, customer data, R2/B2 objects, production D1 schema/data, Render deployment, Worker deployment, or PR merge was changed.
+
+
+### 2026-12-29 — D1 document delivery implementation checkpoint
+
+- Added `server/routes/d1-document-content.js` and registered it from `server.js`. The replacement `/api/document/content` route verifies Firebase identity, reads document metadata from the existing D1 gateway, checks access through the storage Worker, and streams private R2/B2 objects through `/v2/object` with Range and attachment/inline handling. It returns an explicit HTTP 409 for documents without a Cloudflare `storageKey`; it does not fall back to Firestore or external providers.
+- Added migration `0009_document_access.sql` and Worker endpoint `POST /v2/document-access`. The endpoint checks D1 document/profile records, subscription and ban state, and uses a unique per-user/document access ledger plus a conditional D1 batch to enforce the three-distinct-document free allowance under concurrent requests. Migration 0009 backfills existing `freeDocumentViews` records already present in D1 to avoid charging repeat views twice.
+- Added Worker tests for service authentication and atomic free-view SQL behavior. These are source-level tests; no D1 migration was applied and no live entitlement concurrency test has yet run against a staging D1 database.
+- Opened draft PR #92 against `migration/cloudflare-user-data-api` (not `main`): https://github.com/Quranhub1/MediDocs/pull/92. The PR head is `b00137f2a21850825fd3a60e4edc7d2cc0cc7b49` at the last PR snapshot. GitHub currently reports no status checks for that SHA, so CI is not yet verified.
+- Production D1 is still missing the storage registry schema; the Worker source and app route have not been deployed. Render production and PRs #90/#91 remain unchanged. Firestore export remains paused; no customer data or R2/B2 objects were modified.
+- Before any deployment: run the Worker test suite and application build; review the complete migration order 0003–0009 and migration 0009 backfill query; verify D1 gateway and storage Worker use the same production DB and secret contract; test authenticated document access and concurrent free-view requests in staging; then validate Read Online/Download against a migrated canary document.
+
+
+## 2026-12-29 — PR #92 CI lint remediation
+- Inspected failing GitHub Actions run 974 on integration commit `7675f25`.
+- All 17 resource and D1 user-data regression tests passed; storage migration runner syntax check passed.
+- CI failed only because ESLint treated four warnings as errors: three pre-existing unused declarations in `server.js` and the intentional control-character guard in `d1-document-content.js`.
+- Removed unused declarations and documented the targeted ESLint exception for the path-validation control-character regex.
+- No production Worker, D1 schema, Render service, or document data was changed. Awaiting CI rerun before any deployment.
+
+
+## 2026-12-29 — Document delivery integration validation
+- The second CI attempt still failed on two remaining lint warnings: an unused share-token lifetime constant and the intentional control-character validation regex. Both have now been corrected without changing route behavior.
+- Existing regression tests continued to pass (17/17) in both CI attempts; migration-runner syntax check also passed. The production build was skipped because lint failed first.
+- Audited the current storage Worker source: `/v2/document-access` and `/v2/object` are present in the integration branch; the access endpoint verifies profile/subscription state and uses a unique user/document access record for the free-view allowance.
+- Read-only inspection of the live production D1 database found none of the new storage registry or document-access tables. No migration was applied.
+- Inspected the deployed storage Worker architecture: it is currently bound to the production D1 database and `medidocs-files` R2 bucket. No Worker deployment was performed.
+- Next gate: obtain a clean CI run including lint and production build, then add explicit document-delivery and Worker access tests before any controlled schema migration or deployment.
+- Firestore export remains paused; production and `main` remain unchanged.
+
+## 2026-12-29 — Three-provider storage direction and PR #92 CI checkpoint
+
+### User-approved storage direction
+- Keep **iDrive, Backblaze B2, and Cloudflare R2** available together for the current MediDocs storage architecture. Do not plan an immediate iDrive retirement or force all existing iDrive documents through a bulk migration.
+- Cloudflare R2 remains the preferred application/CDN delivery tier; Backblaze B2 remains a durable secondary/archive provider; iDrive remains a supported provider for existing and eligible new documents while the multi-provider design is completed.
+- D1 should hold the authoritative document-to-provider/object manifest. The application should resolve a document through one authenticated delivery interface, with provider-specific resolution hidden behind the storage gateway. Provider fallback must be explicit, observable, and constrained by entitlement checks; never expose raw private provider URLs to clients.
+- Preserve existing iDrive objects and metadata until a verified copy exists and deletion is explicitly approved.
+
+### Current implementation gap
+- PR #92's current `server/routes/d1-document-content.js` requires a `storageKey` beginning with `documents/` and streams through the Cloudflare storage Worker `/v2/object` route. It currently returns HTTP 409 for documents without a Cloudflare storage key; it does not yet resolve an iDrive provider record.
+- The integrated storage Worker currently implements R2 and Backblaze B2 provider paths. iDrive is not yet represented as an active provider in the integrated storage account registry or document delivery resolver.
+- Therefore, the three-provider direction is recorded, but iDrive support is **not implemented or verified yet**. Do not claim Read Online/Download already work across all three providers.
+- Next implementation: inspect existing iDrive metadata/source fields and current iDrive access contract; define a provider-neutral D1 manifest (provider, account/bucket reference, object key or protected source reference, state/version/checksum); add a secure iDrive resolver/adapter without storing credentials or share secrets in document rows; then add provider-specific authorization, range/stream, failure and fallback tests. Keep iDrive fallback disabled for any source that cannot be accessed under its legitimate configured account/API contract.
+
+### CI checkpoint
+- PR #92 `integration/cloudflare-storage-document-delivery`, head `1bdfdce620c5220f3e7461c3de9dc52ccd647d8e`, remains open and draft, based on `migration/cloudflare-user-data-api`; it is not based on `main`.
+- GitHub Actions run `52455121792` (run #977) completed successfully. The build-and-inspect job passed resource projection regression tests, R2 migration runner syntax, ESLint, production build, and build-output verification.
+- This CI result validates the current branch pipeline only. It does not validate live iDrive/B2/R2 reads, staging D1 migrations, signed-in end-to-end document delivery, or production deployment.
+- No production Worker/Render deployment, D1 migration, provider migration, or customer-data mutation was performed for this checkpoint. Firestore export remains paused and untouched.
+
+### Next steps
+1. Inspect the existing iDrive metadata and supported access mechanism in the current app and storage code.
+2. Design and implement the provider-neutral D1 manifest and iDrive adapter alongside the existing R2/B2 adapter.
+3. Add provider resolution, authentication, range, error handling, and parity tests for iDrive, B2, and R2.
+4. Verify ordered D1 migrations and provider inventory in a controlled environment before production rollout.
+5. Keep PR #92 unmerged and production unchanged until the three-provider route and signed-in canary are verified.
+
+## 2026-12-29 — Storage topology clarification: iDrive is secondary; Icedrive retirement
+
+- User clarified the intended provider roles: **Cloudflare R2 is the primary application storage/delivery tier; Backblaze B2 and iDrive are both secondary storage providers**. iDrive is not a primary delivery tier.
+- **Icedrive is the legacy provider to phase out.** The goal is to migrate eligible Icedrive-held documents into the supported storage topology (R2 primary, with B2 and iDrive secondary copies/targets), verify each copy and the D1 manifest, and only then retire Icedrive usage.
+- The provider-neutral D1 manifest must distinguish the primary R2 object from secondary replicas and record provider/account reference, object key, state, version, size/checksum, verification time, and migration status. Delivery should prefer the verified R2 primary; secondary providers support durable copies and controlled recovery/replication rather than being treated as equal public delivery origins.
+- Migration must be resumable and idempotent, preserve source identifiers, verify checksum and byte length after each copy, and retain Icedrive originals until all required target copies and application reads are verified. Do not delete or disable Icedrive source records as part of implementation.
+- Current PR #92 code still only supports R2/B2 in its integrated storage gateway and returns 409 for document rows without a Cloudflare storage key. iDrive secondary replication and Icedrive-to-target migration are not implemented yet.
+- No production configuration, D1 schema/data, provider objects, or customer records were changed for this clarification. PR #92 remains open/draft and production remains unchanged.
+
+
+
+## 2026-12-29 — Distributed document placement across storage providers
+
+- User clarified the intended model: **different documents may be stored on different providers**. A document may have Cloudflare R2 as its assigned storage location, another may be stored in Backblaze B2, and another in iDrive. The providers are not required to hold identical copies of every document.
+- Treat this as a multi-provider, provider-neutral document placement architecture. D1 is the authoritative manifest mapping each MediDocs document to its active provider, provider account/bucket reference, object key, state, size/checksum, version, and verification metadata.
+- The application should use one authenticated document-delivery interface. The storage gateway resolves the document's assigned provider and streams it securely; clients should not need to know which provider holds the object or receive raw private provider URLs.
+- Provider placement should be policy-driven (capacity, cost, reliability, document class, region/compliance requirements, and provider availability), with deterministic routing and an auditable reassignment/migration process. Optional replicas can be supported for selected documents, but replication is not the default assumption and must not be confused with the user's requested distribution model.
+- Cloudflare R2 can still provide edge delivery where the object is in R2. B2 and iDrive objects need secure gateway delivery or an explicitly designed edge-proxy/cache path; do not claim that every provider automatically receives Cloudflare CDN treatment.
+- Existing Icedrive-held documents remain a separate migration source to be assigned to an approved destination provider. Keep originals until the destination copy, D1 manifest, and application read path are verified. Do not delete source objects as part of this design step.
+- Implementation status is unchanged: current PR #92 delivery route is R2-key-centric and the integrated Worker supports R2/B2 paths, not the complete provider-neutral placement resolver or iDrive adapter. No code, production configuration, D1 data, or provider objects were changed for this clarification.
+- Next step: audit existing document metadata and provider inventory, determine the actual iDrive product/API contract, then implement the provider-neutral manifest and resolver with tests before changing document placement or production data.
+
+
+## 2026-12-29 — Critical correction: equal independent primary storage providers
+
+- **This entry supersedes any earlier wording in this log that describes Cloudflare R2 as the primary tier and Backblaze B2 or iDrive as secondary, backup, archive, or replica providers. That earlier interpretation was incorrect.**
+- User's intended architecture is three equal, independent primary storage providers: Cloudflare R2, Backblaze B2, and iDrive. Each provider stores its own assigned documents and is an active source of truth for those documents. No provider is designated as backup or secondary.
+- Documents are distributed across providers; they do not need to be copied to all providers. Replication, if ever introduced, must be an explicitly optional feature and is not part of the default architecture.
+- D1 is the central document-location registry. Each document record must identify its owning provider, provider account/bucket, object key, version, state, size/checksum and verification metadata. The document's provider assignment determines where its content is read from and written to.
+- MediDocs must expose one authenticated document API and a provider resolver that dispatches reads, writes, range requests and deletes to the assigned provider. Provider failure must not silently imply that a backup exists or trigger a read from an unrelated provider. Any reassignment between providers must be an explicit, tracked migration that preserves document identity and access controls.
+- Cloudflare R2 objects may use Cloudflare edge delivery. B2 and iDrive require their own supported secure gateway/proxy delivery paths; do not claim they are automatically backed by R2 or share R2's CDN behavior.
+- Icedrive remains a legacy source to be migrated into one of the three equal providers according to the document-placement policy. Do not assume every Icedrive document must land in R2, and do not delete originals until the chosen destination and application reads are verified and deletion is explicitly approved.
+- Current code status remains unchanged: PR #92's app delivery route is R2-key-centric and the integrated Worker has R2/B2 support; the complete provider-neutral resolver and iDrive adapter are not implemented. No production changes or object movements were made for this clarification.
+
+
+## 2026-12-29 — Additional Backblaze account onboarding request
+
+- User created another Backblaze bucket under a separate Backblaze account and wants its Key ID and Application Key connected to MediDocs.
+- Read-only code audit of `workers/medidocs-storage-gateway/worker.js` on `integration/cloudflare-storage-document-delivery` found an account-registration handler at `POST /v1/admin/accounts`. It accepts Backblaze account email, bucket name, regional S3 endpoint, Key ID and Application Key; the implementation encrypts credentials through the Worker credential vault before storing them in D1. New accounts are initially paused and require account verification before allocation.
+- The integration branch registration validator currently allows provider `backblaze-b2` and `cloudflare-r2`. It does not require a new Worker secret for each B2 account when the registry-based registration path is used. The legacy `B2_KEY_ID` / `B2_APPLICATION_KEY` environment variables are only a compatibility path for the fixed `b2-primary-bucket` record.
+- Safety gate: do not submit the new credentials until the deployed Worker route, compatible D1 schema, credential-vault secret and account verification path are confirmed. No credential was received or exposed; no endpoint was called; no D1 row, Worker secret, bucket, or object was changed.
+- Next step: verify deployed Worker route/version and live D1 migration readiness. Then onboard the new bucket through the authenticated registration endpoint using a secure local PowerShell prompt for the Application Key, verify the account and inventory, and enable it only after verification.
+
+
+## 2026-12-29 — Second Backblaze bucket allocation confirmed
+
+- User confirmed the new Backblaze bucket should receive a **10 GB MediDocs capacity allocation**. Region is not a placement/allocation constraint.
+- The bucket's actual S3 endpoint still must match the bucket's Backblaze region for API registration; this is a connection parameter, not a storage-placement policy. Do not guess an endpoint from the existing account's bucket.
+- Production Worker architecture was inspected read-only. The deployed `medidocs-storage-gateway` currently exposes its workers.dev hostname and has R2 plus production D1 bindings. The live architecture inspection did not establish that the new-account registration route, credential vault, or multi-account B2 path is deployed.
+- A direct read-only D1 schema query using the previously recorded database identifier returned Cloudflare 404 (database not found). The Worker architecture response surfaced a different-looking D1 identifier; resolve the authoritative database identifier and inspect the live schema before attempting account registration.
+- No new account credentials were submitted, no endpoint was called successfully, and no production D1 row, Worker secret, bucket, object, deployment, or allocation was changed.
+- Next: resolve the exact live D1 database identifier; verify the deployed Worker version and registration/vault support; confirm the bucket-specific S3 endpoint from Backblaze account metadata; then register the account paused with a 10 GB allocation through the encrypted credential-vault flow. Keep the Application Key out of chat and logs.
+
+
+### Live prerequisite check — corrected database ID and schema finding (2026-12-29)
+
+- Resolved the production D1 database UUID directly from Cloudflare's D1 database list: `602c38c7-5b97-4891-9a16-d8b928cc538c`. The earlier failed query used an incorrectly transcribed UUID; no database mutation occurred.
+- Read-only query against the correct production database found only `firestore_documents` and `medidocs_storage_usage` among tables matching storage/document names. The required multi-account storage registry and account-registration schema are not present.
+- The deployed storage Worker architecture inspection confirms R2 and D1 bindings, but does not expose a deployed multi-account B2 account registry or credential-vault readiness. Treat new-account registration as blocked until the compatible Worker and ordered D1 schema are deployed through the approved rollout.
+- The requested 10 GB allocation is recorded. Region is not a placement constraint, but the exact bucket S3 endpoint remains required for a valid Backblaze connection and must be obtained from the bucket's actual Backblaze region rather than guessed.
+- No production changes were made. Keep the new account unregistered/unallocated pending the implementation and deployment gate.
+
+
+### 2026-12-29 — Backblaze 10 GB registration limit aligned
+
+- User confirmed a 10 GB allocation for the additional Backblaze bucket and stated that region is not an allocation constraint.
+- Read-only production inspection confirms the deployed storage Worker is still on its older deployment and production D1 lacks the multi-account registry tables. No production migration or deployment is safe yet.
+- Updated the integration Worker registration cap from 9.5 GB to 10,000,000,000 bytes (decimal 10 GB), leaving the existing fixed-provider operational caps unchanged. Updated the validation error text.
+- Added a Worker regression test that registers a Backblaze account with exactly 10 GB, verifies the account remains paused, and asserts the Application Key is not stored as plaintext in the registration batch.
+- The registry migration currently models Cloudflare R2 and Backblaze B2 only; iDrive is not yet implemented in this branch and must not be represented as supported.
+- No credentials were submitted, no live account was registered, and no production D1 schema/data, Worker deployment, Render deployment, bucket, or object was changed.
+
+
+- Extended the integration branch CI workflow to execute the complete storage Worker regression suite (node --test workers/medidocs-storage-gateway/worker.test.mjs); previously CI omitted these tests, so the new 10 GB registration test would otherwise not run in pull-request validation.
+
+
+### 2026-12-29 — Staging registry schema inspection
+
+- Located the existing staging D1 database and confirmed that migrations 0003–0008 are already represented there: account, bucket, object, event, object-version, and version-inventory tables exist.
+- Staging D1 does not contain the Firestore export table or the medidocs_document_access ledger. Migration 0009 includes a backfill query against firestore_documents, so it cannot be applied unchanged to this staging database; the staging test plan must either seed the expected Firestore fixture table or use a migration variant that safely handles its absence.
+- Staging storage Worker is deployed and bound to the staging D1 database and staging R2 bucket. Its live route implementation and vault-secret readiness have not yet been confirmed, so no account-registration request or credential submission was attempted.
+- The latest PR #92 CI run (#986) has passed the resource projection regression tests, the newly added full storage Worker regression suite (including exact 10 GB Backblaze registration and encrypted-credential assertions), and the migration-runner syntax check. Lint and production build were still running at this checkpoint.
+- No staging or production database mutation, Worker deployment, bucket registration, or object operation was performed.
+
+
+### 2026-12-29 — Make document-access migration safe across environments
+
+- Split the optional Firestore historical free-view backfill out of migration 0009. The core migration now creates only the unique document-access ledger and index, so it can run on staging or production even when the optional Firestore export table is absent.
+- Added a separate one-time backfill SQL file. It must only be executed after checking sqlite_master and verifying the expected export-table columns; no backfill is run automatically against an unknown schema.
+- Confirmed CI run #986 completed successfully: resource projection tests, storage Worker regression tests, migration-runner syntax check, ESLint, production build, and build-output verification all passed.
+- This is a migration safety correction only. No D1 migration has been applied and no live rows were changed.
+
+
+### 2026-12-29 — Staging document-access ledger applied
+
+- Applied the corrected core migration 0009 to the non-production medidocs-staging D1 database only. The medidocs_document_access table and its user/view-time index were created successfully.
+- Verified the migration request succeeded with D1 reporting changed_db=true. No historical backfill was attempted because staging has no firestore_documents export table.
+- Production D1 remains unchanged. No Worker or Render deployment, account registration, credentials, bucket or document operations were performed.
+
+### 2026-12-29 — IDrive e2 connection details received
+
+- User supplied an IDrive e2 S3-compatible endpoint (s3.us-west-4.idrivee2.com), region code (us-west-4), and an access key ID. The secret access key was not supplied and must never be requested in chat; use a secure local prompt only after the supported registration path is deployed and verified.
+- This confirms the intended third independent storage provider is IDrive e2, not consumer iDrive backup. Its region is a required S3 signing/endpoint parameter, not a placement or capacity restriction.
+- Read-only inspection of the current integration branch Worker confirms account registration currently accepts only backblaze-b2 and cloudflare-r2; credential encryption and verification are currently specialized for those providers. IDrive e2 is not registered, verified, inventoried, or routable yet. Do not treat the generic S3-compatible request-signing code as complete IDrive support.
+- Next implementation work: add an explicit IDrive e2 provider adapter and registry validation; encrypt its access key ID/secret pair in the existing vault; verify bucket access and inventory; support object reads, writes, byte ranges, deletes, and error handling through the provider-neutral location resolver; add regression tests. Keep new account paused until verification and explicit activation approval.
+- No access key ID or secret was copied into the repository/progress log. No account registration, credential submission, D1 mutation, deployment, bucket operation, or document movement was performed. Production remains unchanged.
+
+### 2026-12-29 — Secure credential onboarding for Backblaze B2 and IDrive e2
+
+- Extended the storage Worker account-registration API to accept IDrive e2 as an explicit provider, validate its regional S3 endpoint and region, and encrypt its access key ID/secret pair with the existing AES-GCM credential vault. Backblaze B2 registration remains supported and retains its 10 GB per-bucket cap.
+- Added D1 migration 0010 to expand the account-provider CHECK constraint to include idrive-e2 while preserving existing account IDs and account metadata. This migration has been committed to the integration branch only; it has not been applied to staging or production.
+- Added Worker regression coverage for encrypted IDrive e2 registration and rejection of mismatched endpoint/region values before any D1 write.
+- Added scripts/register-storage-accounts.ps1. It collects the Backblaze Application Key and IDrive Secret Access Key using PowerShell secure prompts, posts them over HTTPS to the authenticated Worker registration endpoint, and prints only account/bucket IDs and paused status. The Backblaze endpoint/region and IDrive bucket/capacity are prompted rather than guessed. The gateway admin token can be supplied via MEDIDOCS_STORAGE_SECRET or entered securely.
+- IDrive e2 verification, when invoked, tests S3-compatible bucket listing but deliberately leaves the account paused and allocation-disabled. The full IDrive object read/write/range/delete and inventory adapter is not yet implemented; this work only makes safe credential registration possible. Backblaze B2 retains its existing verification path.
+- No credentials were submitted, no account was registered, no migration was applied, and no Worker/Render deployment or object operation occurred. PR #92 remains open and draft; production is unchanged.
+- CI run #996 was queued for commit eebc597f6a858b2c2c59671602ac69222d20fd81 at the time of this progress entry; its result must be checked before treating validation as complete.
+
+### Follow-up validation — IDrive migration dependency preservation and onboarding script behavior
+
+- Corrected migration 0010 after a SQLite foreign-key simulation showed that rebuilding only the parent account table would fail while child tables referenced it. The migration now rebuilds the dependent storage table chain (accounts, buckets, objects, object versions, and version inventory), preserves existing rows/IDs, drops children before parents, restores the same table names, and recreates the existing indexes.
+- Updated the PowerShell onboarding script so a failure registering one provider is reported without preventing the second provider registration attempt. The script still suppresses credential output and clears secret-bearing variables after each request.
+- CI run #996 completed successfully for the Worker and tests: storage Worker regression suite (including the new IDrive encrypted-registration and endpoint-region validation tests), migration-runner syntax check, lint, production build, and build-output verification all passed. A follow-up CI run #998 was queued after the migration correction; its result remains pending.
+- Migration 0010 has not been applied to staging or production. No keys have been submitted, no accounts registered, and no Worker/Render deployment or production change occurred.
+
+
+### 2026-12-29 — Staging onboarding gate inspection and local PowerShell recovery
+
+- User's local checkout is now on `integration/cloudflare-storage-document-delivery`; the branch fast-forward pull completed and the unrelated local `package-lock.json` modification was stashed (not discarded). The PowerShell onboarding script exists and its parser check returned no syntax errors.
+- PR #92 remains open/draft and unmerged at head `e8cb243963314d5be1b976aaf9236b4e3f4542c1`. GitHub Actions CI run #1000 completed successfully for this exact head.
+- Live staging Worker inspection confirms `medidocs-storage-gateway-staging` is deployed and bound to staging D1/R2. Cloudflare lists secret bindings named `MEDIDOCS_STORAGE_SECRET` and `MEDIDOCS_STORAGE_VAULT_KEY`; secret values were not accessed. Binding-name presence does not independently prove the vault key is valid at runtime.
+- Read-only staging D1 inspection confirms the storage registry tables exist and `PRAGMA foreign_key_check` returns no violations. However, the current `medidocs_storage_accounts` schema still has its earlier provider constraint/schema; migration 0010 is not applied. Therefore the current staging database is not ready for IDrive registration.
+- The staging Worker deployment predates the latest PR #92 head; it has not been deployed from the integration branch. No registration endpoint was called, no credentials were submitted, and no staging or production data/configuration was changed.
+- Next: safely test migration 0010 against an isolated copy of the staging schema, then apply it to staging only after table/index/row-count/FK validation; deploy the matching Worker to staging; exercise a non-production registration/verification test with disposable credentials before asking the user to run the local script. Keep production untouched.
+
+
+### 2026-12-29 — Staging migration 0010 applied and integration Worker deployed
+
+- Reconstructed the live staging storage-table schema and index set from read-only D1 metadata, then ran migration 0010 against an isolated in-memory SQLite database with representative linked account/bucket/object/version/inventory rows. Simulation passed; all sample rows survived, foreign-key check was empty, and an `idrive-e2` account passed the expanded provider constraint.
+- Applied the exact migration 0010 SQL to non-production D1 database `medidocs-staging` only. D1 reported successful execution. Before/after counts were preserved: 2 accounts, 2 buckets, 0 objects, 0 object versions, 0 version-inventory rows, and 0 events.
+- Post-migration checks passed: `PRAGMA foreign_key_check` returned no violations; all six storage tables remain; the accounts provider schema was rebuilt with the `idrive-e2` provider value accepted in the isolated constraint test.
+- Deployed the integration branch `workers/medidocs-storage-gateway/worker.js` to the existing staging Worker `medidocs-storage-gateway-staging` using the existing staging R2 and D1 bindings. Existing `MEDIDOCS_STORAGE_SECRET` and `MEDIDOCS_STORAGE_VAULT_KEY` secret bindings were retained; secret values were not read or changed. New staging deployment/version: `efea0e55-cc4a-4097-87e4-8edbb635b045` / `f955795e-1a6f-436f-af4a-5bc16e3c9e0e`.
+- Production Worker, production D1, Render, production credentials, and provider objects were not changed. No B2 or IDrive credentials were submitted and no storage accounts were registered.
+- Remaining validation: execute HTTP smoke tests against the staging Worker (unauthenticated admin request must return 401; safe read-only health/registry check), confirm vault encryption at runtime without using real credentials, and test disposable provider registration only after endpoint behavior is verified. The PowerShell onboarding script must still not be run against production.
+
+
+### 2026-12-29 — Staging admin authentication smoke test
+
+- User executed an unauthenticated GET request against the deployed staging `/v1/admin/registry` endpoint from PowerShell. The gateway returned HTTP 401, matching the expected authorization guard response.
+- Inspected the deployed integration-branch Worker source: `GET /v1/admin/registry` and `POST /v1/admin/accounts` both require the configured bearer secret; `GET /health` is a non-mutating health/configuration-presence endpoint. The health response exposes only service readiness and binding-presence booleans, not secret values.
+- The source confirms IDrive e2 registration encrypts credentials and creates the account paused. Its verification path intentionally keeps IDrive paused; the full IDrive object read/write/range/delete and inventory adapter remains incomplete. Therefore do not register real provider credentials yet, and do not activate or allocate either provider.
+- Remaining staging checks: read-only `GET /health` should return HTTP 200 with D1/R2/vault binding-presence flags; unauthenticated `POST /v1/admin/accounts` should return HTTP 401 without creating a row. Then run the existing Worker regression suite/CI against the exact branch head. Production remains unchanged.
+
+
+### 2026-12-29 — Staging health/auth checks and CI confirmation
+
+- User ran the staging health endpoint: `/health` returned `ready`; `d1LedgerConfigured=True`, `r2BucketConfigured=True`, and `credentialVaultConfigured=True`.
+- User repeated unauthenticated `GET /v1/admin/registry` and received HTTP 401; unauthenticated `POST /v1/admin/accounts` also returned HTTP 401. These confirm the expected auth guards without creating registry rows.
+- GitHub Actions CI run #1003 completed successfully on PR #92 head `9cdfd2c8153b39f20848e0dd0324a57f73d4725d`.
+- Further source review confirms IDrive e2 is not yet a usable storage backend: registration encrypts its S3 credentials, but verification intentionally leaves it paused; upload selection, provider inventory/version accounting, and other lifecycle paths remain B2-specific. Do not register real IDrive credentials, activate it, or allocate documents until those paths are made provider-neutral and covered by tests.
+- Production remains unchanged. PR #92 remains draft and unmerged.
+
+
+### 2026-12-29 — Provider-neutral S3 lifecycle implementation (integration branch)
+
+- Replaced the B2-named dynamic S3 request path with a provider-neutral S3-compatible request adapter used by registered Backblaze B2 and IDrive e2 buckets. It signs requests using each account's encrypted credentials and the bucket's configured region.
+- Added strict endpoint validation: HTTPS only, no embedded credentials/ports/path/query/fragment, and exact provider-specific regional host matching. This prevents arbitrary endpoint routing and rejects provider/region mismatches before a network request.
+- Unified B2 and IDrive under the versioned-S3 lifecycle contract: upload version IDs are recorded, overwrites remain blocked pending safe historical-version retirement, inventory uses S3 ListObjectVersions, and exact historical-version deletion/reconciliation use provider version IDs.
+- IDrive account verification now checks the bucket's versioning configuration. Accounts remain paused unless versioning is enabled; the upload path rechecks versioning before sending each IDrive PUT so a later suspension cannot silently break version accounting.
+- Added regression tests for accepted B2/IDrive regional endpoints, wrong-provider hosts, HTTP endpoints, credential-bearing endpoints, host suffix spoofing, and versioned-provider classification.
+- Public IDrive e2 S3 API documentation lists ListObjectVersions, Get Bucket Versioning, and Put Bucket Versioning; it also states that versioning can be suspended but not fully disabled. MediDocs does not silently change the user's bucket configuration; enable versioning in the provider console before verification.
+- GitHub Actions CI was queued for the endpoint-validation/test commit (run #1007) at the time of this entry; the latest upload guard commit requires its own CI result. No real provider credentials were submitted, no IDrive/B2 account was registered or activated, and no production or staging Worker/D1 resource was changed.
+- PR #92 remains draft and unmerged. Production remains unchanged.
+
+- Follow-up lifecycle audit extended the overwrite guard to IDrive as well as Backblaze, corrected provider-identifying response headers and inventory event metadata, and retained the legacy fixed-B2 endpoint as a separate compatibility route.
+
+- CI review exposed a missing provider field in two historical-version SQL projections after the adapter was generalized. Added the joined account provider to both projections, aligned fixtures, and added an IDrive overwrite-protection regression test. Earlier CI failures are treated as failed validation, not as passing checks; the latest branch head must pass a fresh run.
+
+- Added direct adapter tests proving IDrive requests are signed for the configured regional S3 host, carry byte-range headers, and reject spoofed endpoints before fetch. The regression suite now tests both endpoint policy and the actual request construction.
+
+- The next CI pass confirmed the historical-version adapter fix; two pre-existing assertions needed case-insensitive matching after the generalized error message changed capitalization. Updated those assertions. Fresh CI on the resulting head is pending.
+
+- CI run #1015 isolated one remaining case-sensitive assertion in the Backblaze name-only deletion test. Updated the assertion to match the generalized provider-neutral message without case sensitivity; no runtime behavior changed.
+
+- Follow-up verification-path audit found an IDrive-only block-scope defect: decrypted credentials were scoped to the initial bucket-list branch and unavailable to the subsequent versioning check. Hoisted the credential variable to the verification transaction scope and retained the same decrypted value for both signed requests.
+
+- Added an end-to-end unit test for IDrive account verification: it encrypts test credentials with the vault key, verifies the initial bucket-list request and the subsequent versioning request both use the decrypted key, and confirms account activation occurs only after versioning reports Enabled.
+
+- Added an IDrive-specific ListObjectVersions inventory test covering signed regional requests, ordinary object versions, delete markers, byte totals, and pagination completion.
+
+
+### 2026-12-29 — Provider-neutral S3 adapter validated and deployed to staging
+
+- CI run #1019 passed on the provider-neutral S3 implementation commit: resource projection tests, Storage Worker regression tests (including IDrive verification and version inventory), migration-runner syntax check, lint, production build, and build-output verification.
+- Deployed the validated integration Worker to the existing staging script medidocs-storage-gateway-staging. Deployment ID: 58a37ff2-1809-4d85-99d6-9d55689d776a; version ID: f999427a-7ce4-41e5-9fb2-0266fbc07934.
+- Confirmed after deployment that the staging Worker retains its R2 bucket binding, staging D1 binding, MEDIDOCS_STORAGE_SECRET, and MEDIDOCS_STORAGE_VAULT_KEY secret bindings. No secret values were read or changed.
+- Deployment is staging-only. No Backblaze or IDrive credentials were registered, no provider bucket was activated, no documents were uploaded/deleted, and production Worker/D1 remain unchanged.
+- Runtime /health and unauthorized endpoint smoke checks still need to be repeated against the newly deployed version; the public workers.dev URL was not accessible through the available web fetch, so no runtime health result is claimed for this deployment.
+- PR #92 remains draft and unmerged.
+
+### 2026-12-29 — Staging smoke verification and Cloudflare-only document actions
+
+- User verified the latest staging Worker: `/health` returned `ready`; D1, R2, and credential-vault bindings all reported configured. Unauthenticated registry and account-registration requests both returned HTTP 401 as expected. No account was created.
+- Confirmed GitHub Actions CI run #1021-equivalent latest-head run (commit `3eee961ff1577c9d66a6db401494c8de585c8569`) completed successfully.
+- Updated `src/utils/documentActions.js`: every document with a valid MediDocs resource path now resolves through authenticated `/api/document/content`, independent of legacy URL fields. Removed Firebase Storage downloads, direct external URL downloads, and Icedrive pop-up fallback.
+- Updated `src/components/DocumentReader.js`: removed direct Firebase Storage and external URL reader fallbacks. Reader now requests the authenticated Cloudflare content route; documents without a valid resource path are reported as not yet registered in Cloudflare rather than silently served from a legacy provider. Firebase Authentication remains in use for identity tokens.
+- These app-side changes are committed on `integration/cloudflare-storage-document-delivery`; fresh CI validation is pending. PR #92 remains draft and unmerged.
+- No production deployment, production D1 change, provider credential registration, provider activation, document migration, or deletion was performed.
+- Next: validate frontend lint/build and add focused tests for Cloudflare document-path resolution; inspect the Office-document viewer path; then perform authenticated staging read/download tests against a known migrated object before any production rollout.
+
+- Follow-up cleanup removed the now-unused legacy viewer branch variables and corrected the reader timeout message so it no longer suggests direct-download fallback. Latest app integration head: `594951d83c2d9105200c5a88cc6216ab2d1beb1b`.
+- Office-format delivery remains a separate unresolved item: the current private Cloudflare content endpoint streams authenticated bytes, while the existing Office web-viewer helper expects an unauthenticated/JSON link flow that is not implemented by this endpoint. Do not claim DOC/DOCX/PPT/XLS browser preview is validated; PDF and image delivery remain the immediate staging targets.
+- CI for the app-side routing changes must be confirmed on the latest head before treating the changes as validated.
+
+- CI for the first frontend pass exposed two lint issues in `DocumentReader.js`: an obsolete viewer-kind variable and a source-label reference to the removed legacy provider variable. Both were corrected; latest code head is `318419e350296c01aa5976f11d46d031b0a0f2bd`.
+- Fresh CI run `52475250328` is queued for that code head. Earlier runs on intermediate commits failed at lint and are not treated as validation. Storage Worker regression tests passed in those runs (47/47), but full CI must pass on the latest head.
+
+
+### 2026-12-29 — Cloudflare document-routing regression coverage
+
+- User completed the latest staging smoke test: /health returned ready, D1/R2/vault bindings were all present, and unauthenticated registry and account-registration requests both returned HTTP 401. No account was created.
+- Added src/utils/documentActions.test.js with focused tests for canonical resource-path construction, normalized full paths, malformed/traversal path rejection, Cloudflare content/download URL generation, reader event dispatch, and rejection of legacy-only Icedrive URLs.
+- The prior frontend integration head passed CI run 52475292134. The new test commit is d7951773f789cbf88f5317b3d8fa7b5ff2188c6e; a fresh CI run is required for this new test file before validation is complete.
+- Code review found the Office preview helper requests /api/document/content?link=1, but the current Express route only streams authenticated content and does not implement that link response. Office preview therefore remains unsupported; do not send private document bytes to Microsoft's viewer or enable an unauthenticated link without a signed, expiring gateway token design.
+- Next validation: run CI on the new head, then add authenticated staging read/range/download tests against a known migrated object. Keep provider accounts unregistered until real-provider capability and inventory tests are approved. Production remains unchanged; PR #92 remains draft and unmerged.
+
+
+### 2026-12-29 — CI coverage correction
+
+- Confirmed the newly added src/utils/documentActions.test.js was not included in the existing CI workflow: the workflow ran server and Worker node:test suites but did not invoke the React Scripts/Jest frontend test runner.
+- Updated .github/workflows/ci.yml to run the frontend regression suite with CI=true npm test -- --watchAll=false --runInBand before lint/build. This ensures the Cloudflare document-routing tests are actually executed in CI rather than merely linted and bundled.
+- CI run 52475689719 had passed resource projection tests, Storage Worker tests, migration-runner syntax and lint; its production build was still in progress at last inspection. The workflow change is now on the PR head and requires a fresh CI run.
+- Office preview remains intentionally unimplemented until the signed, expiring external-viewer delivery flow is designed and tested. The current Express content endpoint does not implement link=1, so Microsoft Office preview must not be represented as working. No private file is exposed to a third-party viewer.
+- Production remains unchanged; PR #92 remains draft/unmerged; no provider accounts, credentials, or document migrations were activated.
+
+### 2026-12-29 — Frontend CI regression correction
+
+- Inspected failed CI run 52475929833 on the integration branch. The resource projection suite, all 47 Storage Worker tests, and migration-runner syntax check passed; the newly enabled Jest suite exposed one real failing assertion.
+- Root cause: `getDocumentFullPath` stripped leading slashes from stored full paths but did not strip trailing slashes, despite the normalization contract and regression test.
+- Corrected `src/utils/documentActions.js` to trim both leading and trailing path separators before validating the canonical eight-segment resource path.
+- Fix commit: `a7afc8f52235b947e1ea82c4c50108cd6c7a7aa7`. Fresh CI must pass on this exact head; lint and production build were skipped in the failing run because Jest failed first.
+- PR #92 remains open, draft, and based on `migration/cloudflare-user-data-api`; it is not merged to `main`. Production Worker, D1, Render, credentials, and documents remain unchanged.
+- Office preview remains unsupported pending a signed, short-lived external-viewer access design. Do not expose private document URLs to Microsoft or another external viewer without explicit review.
+
+### 2026-12-29 — Authenticated document delivery regression coverage
+
+- CI run #1034 passed on code commit `a7afc8f52235b947e1ea82c4c50108cd6c7a7aa7`: resource projection tests, 47 Storage Worker tests, migration-runner syntax, frontend Jest, ESLint, and production build all succeeded.
+- Audited `DocumentReader.js` against `server/routes/d1-document-content.js`. The Office reader path requests `link=1`, but the server does not implement signed-link delivery. This is a real integration gap; no claim of working Office preview is made.
+- Kept the Microsoft Office external-viewer route unimplemented rather than exposing private documents to a third-party viewer without an explicit privacy decision.
+- Added `server/routes/d1-document-content.test.js` covering Firebase authentication, anonymous-account rejection, malformed path rejection, D1 gating, authenticated Worker access, byte-range forwarding, private/no-store headers, inline disposition, and rejection of non-assigned storage keys.
+- Added the new route test file to the CI resource regression test command. Latest commits: `281a154` (test file), `116a706` (test naming), `4d8e621` (CI invocation). Fresh CI is required on the latest PR head before considering this coverage validated.
+- PR #92 remains draft/open/unmerged. Production Worker, D1, Render, provider credentials, and customer documents remain unchanged.
+
+
+### 2026-12-29 — Streaming route test harness correction
+
+- Latest CI run #1038 exposed a test-harness dead wait: the route awaited `stream.pipeline()`, which already resolves only after the response stream finishes, while the test then attached a new `finish` listener after completion. That listener could never fire and caused the test runner to cancel the remaining case.
+- Removed the redundant post-handler finish wait; assertions now run after the route's awaited pipeline has completed. This changes test synchronization only, not production delivery behavior.
+- Fix commit: `e7a1f0707596913860ac97b04bbe35c2eb66c93d`. A fresh CI run on this commit is required. PR #92 remains draft/open/unmerged; staging and production services/data remain unchanged.
+
+
+### 2026-12-29 — Firestore export resume preflight after quota reset
+
+- Rechecked the production D1 database read-only before resuming the paused Firestore export. The `firestore_documents` table currently contains **8,153 rows** (one more than the prior progress note's 8,152 copied documents).
+- Production D1 currently has the expected document table plus migration metadata tables, but `medidocs_migration_state` and `medidocs_database_meta` contain no rows. The earlier export cursor (1,396 collection paths visited; 127 outstanding) is therefore not recorded in those D1 tables and must be recovered from the original export runner's persisted checkpoint before resuming.
+- The current integration branch contains no Firestore-to-D1 exporter; `google-apps-script/Code.gs` is an email gateway, not an export runner. No connected Firebase/Firestore source-export action is available in this session. The production D1 checks were read-only; no export, overwrite, deletion, or production mutation was performed.
+- Resume gate: recover the exact original exporter entry point and its persisted cursor/state, then compare source and destination counts and resume idempotently. Do not restart from the beginning or mark the export complete based only on the D1 row count.
+
+
+### 2026-12-29 — Secure provider credential rotation endpoint
+
+- Added authenticated `PUT /v1/admin/accounts/{id}/credentials` for existing Backblaze B2 and IDrive e2 accounts. The endpoint validates the payload, checks access-key fingerprint uniqueness, encrypts credentials with the existing vault key, and updates the existing account in place.
+- Credential rotation pauses the account and clears its last verification timestamp until the normal verification endpoint succeeds. The existing bucket row, capacity, usage, objects, and history are preserved. An audit event records only provider/account/bucket metadata; no credential values or fingerprints are stored in the event.
+- Added regression coverage for encryption, paused status, bucket preservation, missing account, duplicate fingerprint, and malformed payload.
+- Validation is pending: run the Worker test suite and CI against this commit. No staging deployment or provider credential mutation was performed. IDrive remains unavailable for allocation until the new key is rotated into the existing record and bucket verification/versioning succeeds.
+
+
+- CI run #1043 for the credential-rotation change stopped at a pre-existing document-content route regression: the handler returned 503 for an unmigrated document before checking its storage key, while the contract/test expects 409 for that document state. Reordered the configuration gate to occur after the D1 document and storage-key checks; no delivery behavior changes for migrated documents. Fresh CI is required.
+
+
+- CI run #1044 identified a test-module import omission: the credential-rotation helper was exported by the Worker but not included in the test file's named imports. Added the missing import; the route authentication test already passed. Run #1045 will validate the corrected test module.
+
+- Triggered a fresh PR CI run after correcting the Worker test import; the prior run's three failures were all the same missing named import, not endpoint execution failures.
+
+
+- CI run #1045 exposed a malformed-payload test mock that returned the account row for every SQL query, including the duplicate-fingerprint lookup. The production validation correctly returned 409 for the mock's false duplicate; corrected the mock to return the account only for the account lookup and null for the fingerprint lookup. Fix commit: `2d1673d`. Fresh CI is required.
+- Staging IDrive verification currently passes the initial bucket listing but receives HTTP 403 on the separate `?versioning` request. The account remains unverified/paused. This is consistent with missing bucket-versioning read permission or an IDrive S3 API restriction; it does not establish whether versioning is enabled. No credential or bucket changes were made during these repeated verification attempts.
+
+
+## 2026-12-29 — IDrive credential rotation validation
+- Inspected the redacted IDrive e2 access-key file structure; it contains endpoint, region code, access key ID, and secret access key fields. Credential values were not shared or recorded.
+- Latest CI run #1048 exposed an over-escaped whitespace regex in the credential-rotation key ID validator, causing malformed key IDs to reach the duplicate-fingerprint path and return HTTP 409 instead of HTTP 400.
+- Corrected the validator in `workers/medidocs-storage-gateway/worker.js` so whitespace-containing key IDs are rejected before database access. Commit: `50593671cb99c58b3d4e7fa1b10810e5dc1dbca2`.
+- CI must pass before deployment or rotating the existing IDrive account credentials. The new endpoint/region must also be applied safely; do not assume the existing bucket endpoint is correct.
+
+
+## 2026-12-29 — Existing-document delivery inspection (IDrive E2, no migration)
+- User clarified the immediate goal: keep existing document binaries in the external object store and restore MediDocs Read Online and Download through Cloudflare; do not copy/move binaries into R2 in this phase.
+- Inspected PR #92, currently open as a draft against migration/cloudflare-user-data-api (not production main). Its latest head has two successful CI runs.
+- The PR src/utils/documentActions.js routes both Read Online and Download exclusively through /api/document/content; it no longer uses the legacy direct URL/Firebase Storage fallback. getDocumentFullPath() must resolve the canonical eight-segment MediDocs resource path.
+- The PR server/routes/d1-document-content.js rejects any document unless storageProvider is cloudflare-r2 and storageR2Verified is true. It does not accept idrive-e2 assignments.
+- The Worker privateDocumentContent() independently enforces the same R2-only restriction, requires the R2 binding, looks up only provider=cloudflare-r2 objects, and reads bytes with getFromR2(). This is the delivery blocker even though the Worker already has an S3-compatible IDrive E2 adapter for /v2/object and public assets.
+- The separate scripts/import-icedrive-synced-files.js is explicitly an Icedrive desktop-sync to R2 importer; it uploads local copies into R2 and changes document metadata. It is not the required direct IDrive E2 delivery path and must not be run for this task.
+- The staging registry currently contains two medidocs2 IDrive E2 account rows, both invalid, with pending inventory. Therefore live reads cannot be proven until the intended account credentials verify and provider inventory/object ledger is reconciled. No storage objects were moved, uploaded, deleted, or made public.
+- Next implementation: add provider-neutral private document reads for verified idrive-e2 objects using the existing S3-compatible adapter, preserve signed-token and entitlement checks, keep Cloudflare edge caching private and authorization-gated, then wire all document cards to the canonical document path. Before live enablement, inventory existing IDrive objects and map existing document records to exact object keys without changing binary locations.

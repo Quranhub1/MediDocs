@@ -7,6 +7,7 @@ const app = express();
 const d1Client = require('./server/d1-client');
 const registerD1ResourceReadRoutes = require('./server/routes/d1-resource-reads');
 const registerD1UserDataRoutes = require('./server/routes/d1-user-data');
+const registerD1DocumentContentRoutes = require('./server/routes/d1-document-content');
 const { sanitizeResourceDocument } = require('./server/resource-sanitizer');
 
 app.set('trust proxy', 1);
@@ -125,6 +126,7 @@ try {
 
 // Verify Firebase identity on the server, then scope all user-data paths to the verified UID.
 registerD1UserDataRoutes(app, { adminAuth, d1Client });
+registerD1DocumentContentRoutes(app, { adminAuth, d1Client });
 
 const CONFIGURED_ADMIN_EMAILS = new Set([
   ADMIN_EMAIL,
@@ -1261,21 +1263,11 @@ const streamMegaDocument = async (sourceUrl, res, options = {}) => {
   stream.pipe(res);
 };
 
-const OFFICE_EXTENSIONS = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'];
-const SHARE_LINK_LIFETIME_MS = 10 * 60 * 1000;
 // A new key on each restart is fine: links only need to last a few minutes.
 const SHARE_LINK_KEY = crypto.randomBytes(32);
 
 const signShareValue = (value) =>
   crypto.createHmac('sha256', SHARE_LINK_KEY).update(value).digest('base64url');
-
-const createShareToken = (documentPath) => {
-  const payload = Buffer.from(JSON.stringify({
-    path: documentPath,
-    expires: Date.now() + SHARE_LINK_LIFETIME_MS
-  })).toString('base64url');
-  return payload + '.' + signShareValue(payload);
-};
 
 const readShareToken = (token) => {
   const [payload, signature] = String(token || '').split('.');
@@ -1291,132 +1283,7 @@ const readShareToken = (token) => {
   }
 };
 
-app.get('/api/document/content', async (req, res) => {
-  if (!adminAuth || !adminDb) {
-    return res.status(503).json({ success: false, error: 'Document access service is not configured' });
-  }
-
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!token) return res.status(401).json({ success: false, error: 'Sign in to open this document.' });
-
-  let decodedToken;
-  try {
-    decodedToken = await adminAuth.verifyIdToken(token);
-  } catch {
-    return res.status(401).json({ success: false, error: 'Your session has expired. Sign in again.' });
-  }
-
-  if (decodedToken.firebase?.sign_in_provider === 'anonymous') {
-    return res.status(403).json({ success: false, error: 'A registered account is required to open documents.' });
-  }
-
-  const documentPath = String(req.query.documentPath || '').trim();
-  const pathParts = documentPath.split('/');
-  const validDocumentPath =
-    pathParts.length === 8 &&
-    pathParts[0] === 'RESOURCES_STUDYPEDIA' &&
-    pathParts[2] === 'semesters' &&
-    pathParts[4] === 'courseunits' &&
-    pathParts[6] === 'documents' &&
-    pathParts.every((part) => part && part !== '.' && part !== '..');
-
-  if (!validDocumentPath) {
-    return res.status(400).json({ success: false, error: 'A valid MediDocs document reference is required.' });
-  }
-
-  const isAdmin = isConfiguredAdmin(decodedToken.email || '');
-  try {
-    const documentRef = adminDb.doc(documentPath);
-    const userRef = adminDb.collection('users').doc(decodedToken.uid);
-    const accessId = require('crypto').createHash('sha256').update(documentPath).digest('hex');
-    const accessRef = userRef.collection('freeDocumentViews').doc(accessId);
-
-    const accessResult = await adminDb.runTransaction(async (transaction) => {
-      const [documentSnapshot, userSnapshot, accessSnapshot] = await Promise.all([
-        transaction.get(documentRef),
-        isAdmin ? Promise.resolve(null) : transaction.get(userRef),
-        isAdmin ? Promise.resolve(null) : transaction.get(accessRef)
-      ]);
-
-      if (!documentSnapshot.exists) return { errorStatus: 404, error: 'This document is no longer available.' };
-      const documentData = documentSnapshot.data() || {};
-      if (String(documentData.status || '').toLowerCase() === 'deleted') {
-        return { errorStatus: 404, error: 'This document is no longer available.' };
-      }
-      if (isAdmin) return { documentData };
-
-      if (!userSnapshot?.exists) {
-        return { errorStatus: 403, error: 'Your MediDocs account profile could not be verified.' };
-      }
-      const profile = userSnapshot.data() || {};
-      if (profile.banned === true) {
-        return { errorStatus: 403, error: 'This account is not permitted to access documents.' };
-      }
-
-      const expiry = toDate(profile.subscriptionExpiry);
-      const hasActiveSubscription =
-        profile.subscriptionApproved === true &&
-        profile.subscriptionStatus === 'active' &&
-        (!profile.subscriptionExpiry || (expiry && expiry.getTime() > Date.now()));
-      const isPremiumDocument = String(documentData.status || 'free').toLowerCase() === 'premium';
-
-      if (isPremiumDocument && !hasActiveSubscription) {
-        return { errorStatus: 403, error: 'An active subscription is required for this premium document.' };
-      }
-
-      // Enforce the same three-distinct-document free allowance on the server.
-      // The transaction makes concurrent requests for different documents safe.
-      if (!hasActiveSubscription && !accessSnapshot.exists) {
-        const freeDocumentViewCount = Math.max(0, Number(profile.freeDocumentViewCount) || 0);
-        if (freeDocumentViewCount >= 3) {
-          return { errorStatus: 429, error: 'Your three free document views have been used. An active subscription is required to continue.' };
-        }
-        const timestamp = global.FirestoreFieldValue.serverTimestamp();
-        transaction.create(accessRef, {
-          documentPath,
-          viewedAt: timestamp
-        });
-        transaction.update(userRef, {
-          freeDocumentViewCount: freeDocumentViewCount + 1,
-          freeDocumentLastViewedAt: timestamp
-        });
-      }
-
-      return { documentData };
-    });
-
-    if (accessResult.errorStatus) {
-      return res.status(accessResult.errorStatus).json({
-        success: false,
-        error: accessResult.error,
-        limitReached: accessResult.errorStatus === 429
-      });
-    }
-
-    if (req.query.link === '1') {
-      const extension = String(req.query.ext || '').toLowerCase();
-      if (!OFFICE_EXTENSIONS.includes(extension)) {
-        return res.status(400).json({ success: false, error: 'Unsupported document type.' });
-      }
-      return res.json({
-        success: true,
-        url: '/api/document/shared/' + createShareToken(documentPath) + '/document.' + extension
-      });
-    }
-
-    return await sendDocument(accessResult.documentData, req, res);
-  } catch (error) {
-    console.error('[DOCUMENT] Authenticated cloud document request failed:', {
-      documentPath,
-      error: error?.message || String(error)
-    });
-    return res.status(502).json({
-      success: false,
-      error: error?.message || 'Unable to retrieve the document from its cloud provider.'
-    });
-  }
-});
+// Authenticated document delivery is registered by d1-document-content.js above.
 
 const parseFirebaseStorageSource = (value) => {
   try {
@@ -1688,13 +1555,6 @@ app.post('/api/debug/cloudinary', debugLimiter, (req, res) => {
 
   res.status(204).end();
 });
-
-const toDate = (value) => {
-  if (!value) return null;
-  if (typeof value.toDate === 'function') return value.toDate();
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-};
 
 const resourceIndexCache = { data: null, cachedAt: 0 };
 const RESOURCE_INDEX_CACHE_MS = 6 * 60 * 60 * 1000; // Reuse the catalogue index for six hours to reduce repeated full collection-group scans.

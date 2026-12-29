@@ -14,17 +14,13 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useBookmarks } from '../context/BookmarkContext';
+import { auth } from '../firebase';
 import {
   downloadDocument,
   getDocumentContentUrl,
   getDocumentFileName,
-  getDocumentFullPath,
-  getDocumentHostName,
-  getDocumentUrl,
-  isValidDocumentUrl
+  getDocumentFullPath
 } from '../utils/documentActions';
-import { getBlob, getDownloadURL, getStorage, ref } from 'firebase/storage';
-import { auth, storage } from '../firebase';
 import AdUnit from './AdUnit';
 import PdfViewer from './PdfViewer';
 import { getExtension, getMimeExtension, getViewerKind, sniffExtension } from '../utils/documentType';
@@ -66,7 +62,7 @@ const openCloudDocument = async (url, hint, signal) => {
   // Microsoft fetches Office files itself, using a short-lived link.
   const openOffice = async (extension) => {
     const { url: link } = await (await request(`${url}&link=1&ext=${extension}`)).json();
-    return { kind: 'office', src: officeViewerUrl(window.location.origin + link) };
+    return { kind: 'office', src: officeViewerUrl(new URL(link, window.location.origin).toString()) };
   };
 
   const response = await request(url);
@@ -153,10 +149,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
   const resolvedFullPath = getDocumentFullPath(doc);
   const normalizedDoc = doc ? { ...doc, ...(resolvedFullPath ? { fullPath: resolvedFullPath } : {}) } : null;
   const docKey = resolvedFullPath || doc?.id || '';
-  const filePath = getDocumentUrl(normalizedDoc) || '';
-  const validUrl = isValidDocumentUrl(normalizedDoc);
-  const provider = getDocumentHostName(filePath);
-  const fileName = getDocumentFileName(normalizedDoc);
+    const fileName = getDocumentFileName(normalizedDoc);
   const contentUrl = getDocumentContentUrl(normalizedDoc);
   const cloudSource = Boolean(contentUrl);
   const badge = getFileTypeBadge(fileName);
@@ -280,7 +273,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
     if (!currentDoc) return undefined;
 
     loadTimeoutRef.current = window.setTimeout(() => {
-      setContentError('Loading took too long. Check your connection and try again, or download the file directly.');
+      setContentError('Loading took too long. Check your connection and try again.');
     }, LOAD_TIMEOUT_MS);
 
     const open = async () => {
@@ -292,40 +285,11 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
         getExtension(fileName) ||
         getMimeExtension(currentDoc.mimeType || currentDoc.contentType);
 
-      const kind = getViewerKind(hint || 'pdf') || 'pdf';
-
-      if (currentDoc.requiresFirebaseStorageAuth && currentDoc.legacyStoragePath) {
-        if (!storage || !auth?.currentUser || auth.currentUser.isAnonymous) {
-          throw new Error('Sign in with a registered MediDocs account to open this document.');
-        }
-        const firebaseStorage = currentDoc.legacyStorageBucket
-          ? getStorage(storage.app, `gs://${currentDoc.legacyStorageBucket}`)
-          : storage;
-        const fileRef = ref(firebaseStorage, currentDoc.legacyStoragePath);
-        if (kind === 'office') return { kind, src: officeViewerUrl(await getDownloadURL(fileRef)) };
-        const blob = await getBlob(fileRef);
-        if (kind === 'image') return { kind, src: URL.createObjectURL(blob) };
-        return { kind, source: { data: await new Response(blob).arrayBuffer() } };
-      }
-
       if (cloudSource && contentUrl) {
         return openCloudDocument(contentUrl, hint, abortController.signal);
       }
-      if (validUrl && !cloudSource) {
-        if (kind === 'office') return { kind, src: officeViewerUrl(new URL(filePath, window.location.origin).href) };
-        return kind === 'image' ? { kind, src: filePath } : { kind, source: { url: filePath } };
-      }
-      if (!validUrl && storage && filePath) {
-        const fileRef = ref(storage, filePath);
-        if (kind === 'office') return { kind, src: officeViewerUrl(await getDownloadURL(fileRef)) };
-        const blob = await getBlob(fileRef);
-        if (kind === 'image') return { kind, src: URL.createObjectURL(blob) };
-        return { kind, source: { data: await new Response(blob).arrayBuffer() } };
-      }
       throw new Error(
-        filePath
-          ? 'This document does not have a valid file path registered yet.'
-          : 'This document has no file URL.'
+        'This document is not registered in Cloudflare storage yet. Contact an administrator to complete its migration.'
       );
     };
 
@@ -348,8 +312,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
     };
     // Depend on the file's identity, not the document object: updating metadata
     // such as a thumbnail must not reload the file.
-  }, [docKey, filePath, fileName, cloudSource, contentUrl, validUrl, reloadKey, markFailed]);
-
+  }, [docKey, fileName, cloudSource, contentUrl, reloadKey, markFailed]);
   const handlePdfLoad = (total) => {
     setPageCount(total);
     const saved = readSavedPage(docKey);
@@ -403,7 +366,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
                 {doc.title || fileName || 'Document'}
               </h3>
               <p className="text-[11px] sm:text-xs text-slate-400 truncate mt-0.5">
-                {provider ? `Source: ${provider}` : 'MediDocs Viewer'}
+                {'Source: Cloudflare Storage'}
                 {doc.courseName ? ` · ${doc.courseName}` : ''}
               </p>
             </div>
