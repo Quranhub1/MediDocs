@@ -1504,7 +1504,7 @@ app.get('/api/document/content', async (req, res) => {
       }
       const filename = getSafeFilename(accessResult.documentData.fileName || accessResult.documentData.filename || accessResult.documentData.name || accessResult.documentData.title || ('document.' + extension));
       if (process.env.MEDIDOCS_STORAGE_GATEWAY_URL && process.env.MEDIDOCS_STORAGE_SECRET) {
-        return res.json({ success: true, url: createStorageDeliveryUrl(documentPath, { filename, download: false }) });
+        return res.json({ success: true, url: createStorageDeliveryUrl(documentPath, { filename, download: false, expiresInSeconds: 1800 }) });
       }
       return res.json({
         success: true,
