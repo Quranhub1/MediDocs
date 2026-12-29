@@ -143,9 +143,9 @@ async function registerAccount(request,env) {
   const capacity=Math.floor(Number(body.capacityBytes));
   if(!["backblaze-b2","cloudflare-r2","idrive-e2"].includes(provider)||!label||!bucketName||!Number.isSafeInteger(capacity)||capacity<=0||capacity>MAX_FREE_BUCKET_CAPACITY_BYTES)
     return json({success:false,error:"Provider, label, bucket name and capacityBytes up to the 10 GB per-bucket safety cap are required."},400);
-  if(provider==="backblaze-b2"&&(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(accountEmail)||!body.keyId||!body.applicationKey||!/^https:\\/\\/s3\\.[a-z0-9-]+\\.backblazeb2\\.com$/i.test(endpoint)||!region))
+  if(provider==="backblaze-b2"&&(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(accountEmail)||!body.keyId||!body.applicationKey||!/^https:\/\/s3\.[a-z0-9-]+\.backblazeb2\.com$/i.test(endpoint)||!region))
     return json({success:false,error:"A valid account owner email, Backblaze Key ID, Application Key, region and regional S3 endpoint are required."},400);
-  if(provider==="idrive-e2"&&(!body.keyId||!body.applicationKey||!region||!/^https:\\/\\/s3\\.[a-z0-9-]+\\.idrivee2\\.com$/i.test(endpoint)||!new URL(endpoint).hostname.startsWith("s3."+region+".")))
+  if(provider==="idrive-e2"&&(!body.keyId||!body.applicationKey||!region||!/^https:\/\/s3\.[a-z0-9-]+\.idrivee2\.com$/i.test(endpoint)||!new URL(endpoint).hostname.startsWith("s3."+region+".")))
     return json({success:false,error:"IDrive e2 requires an access key ID, secret access key, matching region and regional S3 endpoint."},400);
   if(provider==="cloudflare-r2"&&bucketName!=="medidocs-files")
     return json({success:false,error:"This gateway currently supports its bound R2 bucket medidocs-files; additional R2 buckets require separate bindings."},400);
