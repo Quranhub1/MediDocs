@@ -987,3 +987,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The key has the required `listFiles`, `readFiles`, `writeFiles`, and `deleteFiles` capabilities. Bucket scope and permissions are adequate for MediDocs storage verification, upload, read, and delete flows.
 - Because the staging S3 ListObjectsV2 request returned HTTP 403 despite adequate capabilities, a mismatched bound `B2_KEY_ID` / `B2_APPLICATION_KEY` pair is now the leading hypothesis. Existing secret values cannot be read through Cloudflare API.
 - Next: securely replace both staging Worker secrets with the supplied Key ID and its matching Application Key, then rerun verification. Do not change production bindings or share the Application Key in chat.
+
+
+## 2026-12-29 — Staging Backblaze 403 diagnostics
+- Repeated authenticated staging verification continued to return HTTP 403 even though the user confirmed the `medidocs` Backblaze key is scoped to `medidocs-archive` and includes `listFiles`, `readFiles`, `writeFiles`, and `deleteFiles`.
+- Inspected the staging Worker source and D1 registry. The account/bucket row and regional endpoint are consistent; the account remains `invalid` after failed verification. Secret values were not read.
+- Updated `verifyAccount` to include only Backblaze's sanitized XML error code and message in the failure response, enabling distinction between signature, key, and bucket-authorization errors.
+- Uploaded Worker version 18 and deployed it to the staging Worker at 100% (deployment `de447ab1-4264-4999-b66d-97e2b2c95824`). Existing `secret_text` bindings, staging D1, R2, and B2 plain-text configuration were preserved. Production Worker and D1 remain untouched.
+- Next: rerun the authenticated staging account verification and inspect the returned provider error. Do not insert the CPHA12 object or activate production until verification and exact-object HEAD succeed.
