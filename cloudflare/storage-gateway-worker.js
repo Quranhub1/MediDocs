@@ -3,7 +3,7 @@ const MAX_BYTES = 25 * 1024 * 1024;
 const MAX_FREE_BUCKET_CAPACITY_BYTES = 10000000000;
 const R2_CAPACITY_BYTES = 9500000000;
 const B2_CAPACITY_BYTES = 9500000000;
-const json = (data, status=200) => new Response(JSON.stringify(data), {status, headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
+const json = (data, status=200) => new Response(JSON.stringify(data), {status, headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","access-control-allow-origin":"*","access-control-expose-headers":"content-disposition,content-length,content-range,accept-ranges,etag,x-medidocs-cache"}});
 const hex = b => [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
 const hash = async v => hex(await crypto.subtle.digest("SHA-256", v));
 const hmac = (k,v) => crypto.subtle.sign("HMAC", k, enc.encode(v));
@@ -127,7 +127,7 @@ async function getFromR2(request, env, key, cacheControl="private, no-store") {
     throw error;
   }
   if (!object || !object.body) return json({success:false,error:"Object not found in Cloudflare R2."},404);
-  const headers = new Headers({"cache-control":cacheControl,"x-storage-provider":"r2","accept-ranges":"bytes"});
+  const headers = new Headers({"cache-control":cacheControl,"x-storage-provider":"r2","accept-ranges":"bytes","access-control-allow-origin":"*","access-control-expose-headers":"content-disposition,content-length,content-range,accept-ranges,etag,x-medidocs-cache"});
   object.writeHttpMetadata(headers);
   if (object.httpEtag) headers.set("etag",object.httpEtag);
   if (object.range) {
@@ -655,7 +655,7 @@ async function dynamicObject(request,env,url) {
     if(!credentials) return json({success:false,error:"Storage account credentials are unavailable."},503);
     const upstream=await s3CompatibleFetch("GET",row,key,credentials,null,request.headers.get("range"));
     if(!upstream.ok) return json({success:false,error:"S3-compatible provider read returned HTTP "+upstream.status},upstream.status===404?404:502);
-    const headers=new Headers({"cache-control":"private, no-store","content-type":upstream.headers.get("content-type")||row.content_type,"x-storage-provider":row.provider});
+    const headers=new Headers({"cache-control":"private, no-store","content-type":upstream.headers.get("content-type")||row.content_type,"x-storage-provider":row.provider,"access-control-allow-origin":"*","access-control-expose-headers":"content-disposition,content-length,content-range,accept-ranges,etag,x-medidocs-cache"});
     for(const h of ["content-length","content-range","accept-ranges","etag","last-modified"]) {const v=upstream.headers.get(h);if(v)headers.set(h,v);}
     return new Response(upstream.body,{status:upstream.status,headers});
   }
@@ -999,6 +999,7 @@ export default {
       try { return await publicAsset(request,env,url); } catch(e) { return json({success:false,error:e?.message||"Public asset delivery failed."},502); }
     }
     if(url.pathname==="/v2/document") {
+      if(request.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"GET,HEAD,OPTIONS","access-control-allow-headers":"authorization,range","access-control-max-age":"86400"}});
       const auth=request.headers.get("authorization")||"";
       const serviceAuthorized=Boolean(env.MEDIDOCS_STORAGE_SECRET&&equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET));
       const deliveryClaims=serviceAuthorized?null:await verifyDocumentDeliveryToken(env,url.searchParams.get("token"));
@@ -1029,6 +1030,8 @@ export default {
               const headers=new Headers(cached.headers);
               headers.set("cache-control","private, no-store");
               headers.set("x-medidocs-cache","HIT");
+              headers.set("access-control-allow-origin","*");
+              headers.set("access-control-expose-headers","content-disposition,content-length,content-range,accept-ranges,etag,x-medidocs-cache");
               if(disposition) headers.set("content-disposition",disposition);
               return new Response(cached.body,{status:cached.status,statusText:cached.statusText,headers});
             }
@@ -1044,6 +1047,8 @@ export default {
         if(request.method!=="GET"||isRange||!cache||!response.ok) {
           const headers=new Headers(response.headers);
           headers.set("cache-control","private, no-store");
+          headers.set("access-control-allow-origin","*");
+          headers.set("access-control-expose-headers","content-disposition,content-length,content-range,accept-ranges,etag,x-medidocs-cache");
           headers.set("x-medidocs-cache","BYPASS");
           return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
         }
@@ -1057,6 +1062,8 @@ export default {
         }
         const clientHeaders=new Headers(response.headers);
         clientHeaders.set("cache-control","private, no-store");
+        clientHeaders.set("access-control-allow-origin","*");
+        clientHeaders.set("access-control-expose-headers","content-disposition,content-length,content-range,accept-ranges,etag,x-medidocs-cache");
         clientHeaders.set("x-medidocs-cache","MISS");
         return new Response(response.body,{status:response.status,statusText:response.statusText,headers:clientHeaders});
       } catch(e) { return json({success:false,error:e?.message||"Private document delivery failed."},502); }
