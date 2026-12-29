@@ -1602,7 +1602,7 @@ const createStorageDeliveryUrl = (documentPath, options = {}) => {
 };
 
 const streamMediDocsStorageDocument = async (documentPath, res, options = {}) => {
-  const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\\/+$/, '');
+  const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\/+$/, '');
   const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '');
   if (!gateway || !secret) throw new Error('Private MediDocs storage delivery is not configured on this server.');
 
