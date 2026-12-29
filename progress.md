@@ -132,3 +132,13 @@
 - Updated both staging Worker secret bindings together using Cloudflare's bulk secret-binding API. Cloudflare returned success with no errors. This replaces the prior staging pair; secret values remain unreadable.
 - No production Worker/D1 bindings or credentials were changed. No catalogue/object rows were written, and the Backblaze account is not yet considered verified.
 - Next: rerun authenticated staging account verification using the existing MediDocs service secret. If verification succeeds, issue an authenticated HEAD for the exact CPHA12 object and register only measured metadata. The application key was exposed in conversation and should be revoked/rotated after testing.
+
+
+## 2026-12-29 — CPHA12 Backblaze staging inventory reconciled
+- Completed authenticated staging Backblaze inventory scan `e9b8d3e2-7b74-4fa8-97e9-62c3047d5ba2`; provider reported 5 versions and 3,213,398 bytes.
+- Reconciled the staging D1 ledger using the exact provider inventory: registered all five version IDs (one PDF and four zero-byte `.bzEmpty` folder markers), and created one logical private PDF object record for `CPHA12/Pharmaceutical and Clinical Calculations ed 2 (Mansoor A. Khan; 2002).PDF.pdf`.
+- Linked the logical object to catalogue path `RESOURCES_STUDYPEDIA/CERTIFICATE PHARMACY/semesters/CPHA1:2/courseunits/unit10/documents/cpha12-pharmaceutical-clinical-calculations-ed2-2002`; recorded 3,213,398 bytes, `application/pdf`, and the measured ETag. Folder markers were not created as document records.
+- Re-ran the authenticated inventory. Worker returned `success=true`, `complete=true`, `verified=true`; provider and durable ledger both report 5 versions / 3,213,398 bytes, with zero pending entries and zero mismatches. D1 now reports bucket inventory `verified` and used bytes 3,213,398.
+- Confirmed the CPHA12 object is `private` and `ready`, with its latest provider version ID and measured metadata. Earlier authenticated ranged GET returned HTTP 206 with `Content-Type: application/pdf` and confirmed the exact object size.
+- Production Worker, production D1, and production catalogue remain untouched. End-to-end application document-access authorization and private delivery through the deployed gateway still require a runtime request using the local service secret and an authorized test UID; do not expose the private bucket URL.
+- Security: the Backblaze Application Key was exposed in conversation during diagnostics; revoke/rotate it after staging verification and update only the staging secret binding through a secure channel. Never store the secret in this repository.
