@@ -201,3 +201,9 @@
 ## 2026-12-29 — Backblaze B2 account activated in production catalogue
 - Changed production D1 account `b2-primary-account` from `paused` to `active` at the user's explicit request. The associated `medidocs-archive` bucket remains enabled; its verified inventory and 3,213,398-byte usage ledger were not changed.
 - `last_verified_at` remains NULL: this was a deliberate administrative activation, not a successful live credential verification. Run the Worker's authenticated account-verification endpoint before treating the Backblaze credentials/provider connection as independently verified. Existing Backblaze secrets were not read, rotated, or replaced.
+
+## 2026-12-29 — Admin-only Backblaze verification proxy
+- Added `POST /api/admin/storage/backblaze/verify` to the Node application. It authenticates the caller with the existing Firebase administrator allowlist, then forwards the verification request to the production-configured storage gateway using the existing server-side `MEDIDOCS_STORAGE_SECRET`; the secret is never returned to the caller or written to logs.
+- The route is restricted to the known primary account ID, applies a 60-second timeout, reports the gateway verification result, and writes a Firestore administrator audit event only after the Worker confirms `success=true` and `verified=true`.
+- The Worker remains responsible for validating the configured Backblaze key against S3 ListObjectsV2 and updating `last_verified_at`; no credential values or account status were manually altered by this route implementation.
+- Committed directly to `main` as part of the user's instruction that project changes remain on main. Live provider verification is still pending a successful authenticated admin invocation after the Render deployment is live.
