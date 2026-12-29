@@ -979,3 +979,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 ### Diagnosis and next action
 - Most likely causes: the key ID and application key do not belong to the same Backblaze application key, the key is scoped to a different bucket, or it lacks `listFiles` permission. For MediDocs upload/read/inventory, the key should be scoped to `medidocs-archive` and include `listFiles`, `readFiles`, and `writeFiles`. Add `deleteFiles` only if provider-side deletion is intended.
 - Correct the B2 key pair through the secure secret-binding path, rerun staging verification, then HEAD the exact CPHA12 object and register its measured size/ETag/content type. Keep production account paused and production Worker/D1 unchanged until staging delivery tests pass.
+
+
+## 2026-12-29 — Backblaze key capability review
+
+- User confirmed the Backblaze application key named `medidocs` has Key ID `005e640807b80210000000002`, is scoped to `medidocs-archive`, and has no name-prefix restriction.
+- The key has the required `listFiles`, `readFiles`, `writeFiles`, and `deleteFiles` capabilities. Bucket scope and permissions are adequate for MediDocs storage verification, upload, read, and delete flows.
+- Because the staging S3 ListObjectsV2 request returned HTTP 403 despite adequate capabilities, a mismatched bound `B2_KEY_ID` / `B2_APPLICATION_KEY` pair is now the leading hypothesis. Existing secret values cannot be read through Cloudflare API.
+- Next: securely replace both staging Worker secrets with the supplied Key ID and its matching Application Key, then rerun verification. Do not change production bindings or share the Application Key in chat.
