@@ -1414,3 +1414,13 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Deployment is staging-only. No Backblaze or IDrive credentials were registered, no provider bucket was activated, no documents were uploaded/deleted, and production Worker/D1 remain unchanged.
 - Runtime /health and unauthorized endpoint smoke checks still need to be repeated against the newly deployed version; the public workers.dev URL was not accessible through the available web fetch, so no runtime health result is claimed for this deployment.
 - PR #92 remains draft and unmerged.
+
+### 2026-12-29 — Staging smoke verification and Cloudflare-only document actions
+
+- User verified the latest staging Worker: `/health` returned `ready`; D1, R2, and credential-vault bindings all reported configured. Unauthenticated registry and account-registration requests both returned HTTP 401 as expected. No account was created.
+- Confirmed GitHub Actions CI run #1021-equivalent latest-head run (commit `3eee961ff1577c9d66a6db401494c8de585c8569`) completed successfully.
+- Updated `src/utils/documentActions.js`: every document with a valid MediDocs resource path now resolves through authenticated `/api/document/content`, independent of legacy URL fields. Removed Firebase Storage downloads, direct external URL downloads, and Icedrive pop-up fallback.
+- Updated `src/components/DocumentReader.js`: removed direct Firebase Storage and external URL reader fallbacks. Reader now requests the authenticated Cloudflare content route; documents without a valid resource path are reported as not yet registered in Cloudflare rather than silently served from a legacy provider. Firebase Authentication remains in use for identity tokens.
+- These app-side changes are committed on `integration/cloudflare-storage-document-delivery`; fresh CI validation is pending. PR #92 remains draft and unmerged.
+- No production deployment, production D1 change, provider credential registration, provider activation, document migration, or deletion was performed.
+- Next: validate frontend lint/build and add focused tests for Cloudflare document-path resolution; inspect the Office-document viewer path; then perform authenticated staging read/download tests against a known migrated object before any production rollout.
