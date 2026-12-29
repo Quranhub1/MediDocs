@@ -1277,3 +1277,13 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The deployed storage Worker architecture inspection confirms R2 and D1 bindings, but does not expose a deployed multi-account B2 account registry or credential-vault readiness. Treat new-account registration as blocked until the compatible Worker and ordered D1 schema are deployed through the approved rollout.
 - The requested 10 GB allocation is recorded. Region is not a placement constraint, but the exact bucket S3 endpoint remains required for a valid Backblaze connection and must be obtained from the bucket's actual Backblaze region rather than guessed.
 - No production changes were made. Keep the new account unregistered/unallocated pending the implementation and deployment gate.
+
+
+### 2026-12-29 — Backblaze 10 GB registration limit aligned
+
+- User confirmed a 10 GB allocation for the additional Backblaze bucket and stated that region is not an allocation constraint.
+- Read-only production inspection confirms the deployed storage Worker is still on its older deployment and production D1 lacks the multi-account registry tables. No production migration or deployment is safe yet.
+- Updated the integration Worker registration cap from 9.5 GB to 10,000,000,000 bytes (decimal 10 GB), leaving the existing fixed-provider operational caps unchanged. Updated the validation error text.
+- Added a Worker regression test that registers a Backblaze account with exactly 10 GB, verifies the account remains paused, and asserts the Application Key is not stored as plaintext in the registration batch.
+- The registry migration currently models Cloudflare R2 and Backblaze B2 only; iDrive is not yet implemented in this branch and must not be represented as supported.
+- No credentials were submitted, no live account was registered, and no production D1 schema/data, Worker deployment, Render deployment, bucket, or object was changed.
