@@ -897,3 +897,15 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The legacy Firestore resource-index fallback is also sanitized before returning public data.
 - PR #89 CI run 903 is in progress. No Render production deployment has occurred yet. The app branch remains open against `main` pending CI and review.
 - CDN delivery from R2 remains blocked by the empty production R2 bucket and the incomplete storage-ledger/inventory setup; no private document is marked public and no cache bypass was introduced.
+
+
+## 2026-12-29 — iDrive E2 registration audit
+
+- Inspected the connected GitHub repository and the deployed Cloudflare staging storage Worker directly.
+- Confirmed the staging Worker uses D1 database `medidocs-staging`, R2 bucket `medidocs-staging-files`, and an encrypted credential vault.
+- Confirmed the Worker supports `idrive-e2` registration and enforces a maximum per-bucket capacity of 10,000,000,000 bytes (10 GB).
+- Read-only D1 registry audit found two iDrive E2 registrations for `medidocs2`: an older `us-west-4` entry and a newer `us-midwest-1` entry. Both currently have status `invalid`, and neither has a verified inventory.
+- The newer entry has the requested 10 GB capacity and endpoint `https://s3.us-midwest-1.idrivee2.com`. The Worker requires the SigV4 signing region to match the endpoint hostname; the region is therefore an implementation requirement, not a bucket-selection constraint.
+- Cloudflare confirms that the credential-vault key and admin/service secret bindings exist, but existing secret values are not readable. The local iDrive access-key file is not attached to this conversation and its secret access key is not available to the connected tools.
+- No credentials, account rows, storage objects, inventory state, or deployed Worker code were changed. The new account must be verified before allocation; do not re-enable the older `us-west-4` entry.
+- Next: submit the iDrive access-key file securely through the authenticated admin registration flow, verify the newer account, then run a provider inventory scan.
