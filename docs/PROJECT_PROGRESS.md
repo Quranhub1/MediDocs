@@ -1496,3 +1496,5 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 
 
 - CI run #1044 identified a test-module import omission: the credential-rotation helper was exported by the Worker but not included in the test file's named imports. Added the missing import; the route authentication test already passed. Run #1045 will validate the corrected test module.
+
+- Triggered a fresh PR CI run after correcting the Worker test import; the prior run's three failures were all the same missing named import, not endpoint execution failures.
