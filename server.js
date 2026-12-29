@@ -195,6 +195,50 @@ const getAdminProfile = (uid, email, existing = {}) => ({
   updatedAt: new Date().toISOString()
 });
 
+app.post('/api/admin/storage/backblaze/verify', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\\/+$/, '');
+    const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '');
+    if (!gateway || !secret) {
+      return res.status(503).json({ success: false, error: 'Private storage gateway authentication is not configured.' });
+    }
+    const response = await fetch(gateway + '/v1/admin/accounts/b2-primary-account/verify', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + secret, Accept: 'application/json' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(60000)
+    });
+    let result = {};
+    try { result = await response.json(); } catch {}
+    if (!response.ok || result.success !== true || result.verified !== true) {
+      console.error('[ADMIN_STORAGE_VERIFY] Backblaze verification failed:', response.status, String(result.error || result.reason || 'Provider verification was unsuccessful').slice(0, 300));
+      return res.status(response.ok ? 502 : response.status === 401 || response.status === 403 ? 502 : 503).json({
+        success: false,
+        verified: false,
+        error: String(result.error || result.reason || 'Backblaze credential verification failed.').slice(0, 300)
+      });
+    }
+    await writeAdminAuditLog(actor, 'storage.backblaze.verified', 'storage_account', 'b2-primary-account', req, {
+      provider: 'backblaze-b2',
+      status: String(result.status || 'active'),
+      verified: true
+    });
+    return res.json({
+      success: true,
+      verified: true,
+      accountId: 'b2-primary-account',
+      provider: 'backblaze-b2',
+      status: result.status || 'active',
+      reason: result.reason || 'Backblaze accepted the configured credentials.'
+    });
+  } catch (error) {
+    console.error('[ADMIN_STORAGE_VERIFY] Verification request failed:', error?.message || error);
+    return res.status(502).json({ success: false, verified: false, error: 'Unable to complete Backblaze verification through the storage gateway.' });
+  }
+});
+
 app.get('/api/admin/audit-logs', async (req, res) => {
   try {
     const actor = await authenticateAdminRequest(req, res);
