@@ -1188,3 +1188,31 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Inspected the deployed storage Worker architecture: it is currently bound to the production D1 database and `medidocs-files` R2 bucket. No Worker deployment was performed.
 - Next gate: obtain a clean CI run including lint and production build, then add explicit document-delivery and Worker access tests before any controlled schema migration or deployment.
 - Firestore export remains paused; production and `main` remain unchanged.
+
+## 2026-12-29 — Three-provider storage direction and PR #92 CI checkpoint
+
+### User-approved storage direction
+- Keep **iDrive, Backblaze B2, and Cloudflare R2** available together for the current MediDocs storage architecture. Do not plan an immediate iDrive retirement or force all existing iDrive documents through a bulk migration.
+- Cloudflare R2 remains the preferred application/CDN delivery tier; Backblaze B2 remains a durable secondary/archive provider; iDrive remains a supported provider for existing and eligible new documents while the multi-provider design is completed.
+- D1 should hold the authoritative document-to-provider/object manifest. The application should resolve a document through one authenticated delivery interface, with provider-specific resolution hidden behind the storage gateway. Provider fallback must be explicit, observable, and constrained by entitlement checks; never expose raw private provider URLs to clients.
+- Preserve existing iDrive objects and metadata until a verified copy exists and deletion is explicitly approved.
+
+### Current implementation gap
+- PR #92's current `server/routes/d1-document-content.js` requires a `storageKey` beginning with `documents/` and streams through the Cloudflare storage Worker `/v2/object` route. It currently returns HTTP 409 for documents without a Cloudflare storage key; it does not yet resolve an iDrive provider record.
+- The integrated storage Worker currently implements R2 and Backblaze B2 provider paths. iDrive is not yet represented as an active provider in the integrated storage account registry or document delivery resolver.
+- Therefore, the three-provider direction is recorded, but iDrive support is **not implemented or verified yet**. Do not claim Read Online/Download already work across all three providers.
+- Next implementation: inspect existing iDrive metadata/source fields and current iDrive access contract; define a provider-neutral D1 manifest (provider, account/bucket reference, object key or protected source reference, state/version/checksum); add a secure iDrive resolver/adapter without storing credentials or share secrets in document rows; then add provider-specific authorization, range/stream, failure and fallback tests. Keep iDrive fallback disabled for any source that cannot be accessed under its legitimate configured account/API contract.
+
+### CI checkpoint
+- PR #92 `integration/cloudflare-storage-document-delivery`, head `1bdfdce620c5220f3e7461c3de9dc52ccd647d8e`, remains open and draft, based on `migration/cloudflare-user-data-api`; it is not based on `main`.
+- GitHub Actions run `52455121792` (run #977) completed successfully. The build-and-inspect job passed resource projection regression tests, R2 migration runner syntax, ESLint, production build, and build-output verification.
+- This CI result validates the current branch pipeline only. It does not validate live iDrive/B2/R2 reads, staging D1 migrations, signed-in end-to-end document delivery, or production deployment.
+- No production Worker/Render deployment, D1 migration, provider migration, or customer-data mutation was performed for this checkpoint. Firestore export remains paused and untouched.
+
+### Next steps
+1. Inspect the existing iDrive metadata and supported access mechanism in the current app and storage code.
+2. Design and implement the provider-neutral D1 manifest and iDrive adapter alongside the existing R2/B2 adapter.
+3. Add provider resolution, authentication, range, error handling, and parity tests for iDrive, B2, and R2.
+4. Verify ordered D1 migrations and provider inventory in a controlled environment before production rollout.
+5. Keep PR #92 unmerged and production unchanged until the three-provider route and signed-in canary are verified.
+
