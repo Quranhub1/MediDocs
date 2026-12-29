@@ -86,3 +86,10 @@
 - Staging D1 schema confirms the storage-object ledger is available. No object row was inserted and no size, ETag, or content type was fabricated. Production account, production D1, and production Worker remain untouched.
 - Likely causes are a mismatched key ID/application-key pair, a key scoped to another bucket, or missing Backblaze listFiles capability. For this gateway's planned upload/read/inventory lifecycle, confirm the application key is restricted to medidocs-archive and includes listFiles, readFiles, and writeFiles; include deleteFiles only if MediDocs should manage provider-side deletions. Never share the application-key secret in chat.
 - Next: correct the B2 application-key configuration through the secure secret-binding path, rerun staging verification, then perform an authenticated HEAD on the exact CPHA12 object and register only measured metadata. Do not activate production or mark the object ready before those checks pass.
+
+
+## 2026-12-29 — Backblaze application-key capability review
+- User supplied the Backblaze key metadata for key name medidocs, Key ID 005e640807b80210000000002, scoped to medidocs-archive, with no namePrefix restriction.
+- The key includes listFiles, readFiles, writeFiles, and deleteFiles, plus the broader bucket-management capabilities. Its permissions and bucket scope are sufficient for the current MediDocs storage operations.
+- This makes a mismatched B2_KEY_ID/B2_APPLICATION_KEY pair in the staging Worker the leading hypothesis for the earlier S3 HTTP 403. Cloudflare does not expose existing secret values, so the bound pair cannot be compared directly.
+- Next: replace both staging Worker secrets with this Key ID and its matching Application Key through a secure local/dashboard secret-entry flow; do not send the Application Key in chat. Then rerun staging account verification. Production remains untouched.
