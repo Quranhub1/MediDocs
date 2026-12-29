@@ -1,32 +1,50 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const { PassThrough } = require('node:stream');
 const registerRoutes = require('./d1-document-content');
 
-function harness({ actor = { uid: 'student-1' }, document = { storageKey: 'documents/course/file.pdf', fileName: 'lecture.pdf', status: 'active' } } = {}) {
+function harness({
+  actor = { uid: 'student-1' },
+  document = {
+    storageKey: 'documents/course/file.pdf',
+    storageProvider: 'cloudflare-r2',
+    storageR2Verified: true,
+    fileName: 'lecture.pdf',
+    status: 'free'
+  }
+} = {}) {
   const routes = new Map();
   let documentReads = 0;
   const app = { get(path, handler) { routes.set(path, handler); } };
-  const adminAuth = { async verifyIdToken(token) {
-    if (token !== 'valid-token') throw new Error('invalid token');
-    return actor;
-  } };
-  const d1Client = { async getDocument(path) {
-    documentReads += 1;
-    assert.equal(path, 'RESOURCES_STUDYPEDIA/course/semesters/sem/courseunits/unit/documents/file');
-    return { document: document ? { data: document } : null };
-  } };
+  const adminAuth = {
+    async verifyIdToken(token) {
+      if (token !== 'valid-token') throw new Error('invalid token');
+      return actor;
+    }
+  };
+  const d1Client = {
+    async getDocument(path) {
+      documentReads += 1;
+      assert.equal(path, 'RESOURCES_STUDYPEDIA/course/semesters/sem/courseunits/unit/documents/file');
+      return { document: document ? { data: document } : null };
+    }
+  };
   registerRoutes(app, { adminAuth, d1Client });
   return { handler: routes.get('/api/document/content'), get documentReads() { return documentReads; } };
 }
 
 function makeResponse() {
   const stream = new PassThrough();
-  const result = { statusCode: 200, headers: {}, body: null, text: '' };
+  const result = { statusCode: 200, headers: {}, body: null };
   stream.status = (code) => { result.statusCode = code; return stream; };
   stream.setHeader = (name, value) => { result.headers[name.toLowerCase()] = value; };
   stream.json = (body) => { result.body = body; return stream; };
-  stream.on('data', (chunk) => { result.text += chunk.toString(); });
+  stream.redirect = (status, location) => {
+    result.statusCode = status;
+    result.headers.location = location;
+    return stream;
+  };
   return { stream, result };
 }
 
@@ -61,53 +79,106 @@ test('rejects anonymous accounts and malformed document paths before D1 access',
   assert.equal(malformed.documentReads, 0);
 });
 
-test('streams authenticated Cloudflare content with range and safe inline headers', async () => {
+test('redirects authorized document requests to a signed Cloudflare edge URL', async () => {
   const h = harness();
   const originalFetch = global.fetch;
+  const originalUrl = process.env.MEDIDOCS_STORAGE_GATEWAY_URL;
+  const originalSecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET;
   const calls = [];
-  global.process.env.MEDIDOCS_STORAGE_GATEWAY_URL = 'https://gateway.example.test';
-  global.process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET = 'gateway-secret';
+  process.env.MEDIDOCS_STORAGE_GATEWAY_URL = 'https://gateway.example.test';
+  process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET = 'gateway-secret';
   global.fetch = async (url, init) => {
     calls.push({ url: String(url), init });
-    if (calls.length === 1) return new Response(JSON.stringify({ allowed: true }), { status: 200 });
-    return new Response('PDF-PART', {
-      status: 206,
-      headers: {
-        'content-type': 'application/pdf',
-        'content-length': '8',
-        'content-range': 'bytes 0-7/20',
-        'accept-ranges': 'bytes',
-        etag: '"doc-etag"'
-      }
-    });
+    return new Response(JSON.stringify({ success: true, allowed: true }), { status: 200 });
   };
   const res = makeResponse();
   try {
-    await h.handler(request({ headers: { range: 'bytes=0-7' } }), res.stream);
-    // The route awaits stream.pipeline(), which resolves only after the response finishes.
-    assert.equal(res.result.statusCode, 206);
-    assert.equal(res.result.text, 'PDF-PART');
-    assert.equal(res.result.headers['content-type'], 'application/pdf');
-    assert.equal(res.result.headers['content-range'], 'bytes 0-7/20');
-    assert.equal(res.result.headers['accept-ranges'], 'bytes');
-    assert.match(res.result.headers['content-disposition'], /^inline;/);
+    await h.handler(request({ query: { download: '1' }, headers: { range: 'bytes=0-7' } }), res.stream);
+    assert.equal(res.result.statusCode, 302);
     assert.equal(res.result.headers['cache-control'], 'private, no-store');
-    assert.equal(calls.length, 2);
+    assert.equal(res.result.headers['referrer-policy'], 'no-referrer');
+    assert.equal(calls.length, 1);
     assert.equal(calls[0].url, 'https://gateway.example.test/v2/document-access');
-    assert.equal(calls[1].init.headers.Range, 'bytes=0-7');
-    assert.equal(calls[1].init.headers.Authorization, 'Bearer gateway-secret');
-    assert.equal(new URL(calls[1].url).searchParams.get('key'), 'documents/course/file.pdf');
+    assert.equal(calls[0].init.headers.Authorization, 'Bearer gateway-secret');
+    assert.deepEqual(JSON.parse(calls[0].init.body), { uid: 'student-1', documentPath });
+
+    const target = new URL(res.result.headers.location);
+    assert.equal(target.origin, 'https://gateway.example.test');
+    assert.equal(target.pathname, '/v2/document-content');
+    const [payload, signature] = target.searchParams.get('token').split('.');
+    assert.equal(signature, crypto.createHmac('sha256', 'gateway-secret').update(payload).digest('base64url'));
+    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    assert.equal(claims.v, 1);
+    assert.equal(claims.uid, 'student-1');
+    assert.equal(claims.documentPath, documentPath);
+    assert.equal(claims.storageKey, 'documents/course/file.pdf');
+    assert.equal(claims.download, true);
+    assert.equal(claims.filename, 'lecture.pdf');
+    assert.ok(claims.expiresAt > Date.now());
+    assert.ok(claims.expiresAt <= Date.now() + 30 * 60 * 1000 + 1000);
+    assert.equal(h.documentReads, 1);
   } finally {
     global.fetch = originalFetch;
-    delete global.process.env.MEDIDOCS_STORAGE_GATEWAY_URL;
-    delete global.process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET;
+    if (originalUrl === undefined) delete process.env.MEDIDOCS_STORAGE_GATEWAY_URL;
+    else process.env.MEDIDOCS_STORAGE_GATEWAY_URL = originalUrl;
+    if (originalSecret === undefined) delete process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET;
+    else process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET = originalSecret;
   }
 });
 
-test('refuses document records that are not assigned to an approved storage key', async () => {
-  const h = harness({ document: { storageKey: 'legacy/file.pdf', fileName: 'lecture.pdf' } });
+test('preserves inline mode and rejects unverified or non-R2 storage metadata', async () => {
+  const originalFetch = global.fetch;
+  const originalUrl = process.env.MEDIDOCS_STORAGE_GATEWAY_URL;
+  const originalSecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET;
+  process.env.MEDIDOCS_STORAGE_GATEWAY_URL = 'https://gateway.example.test';
+  process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET = 'gateway-secret';
+  global.fetch = async () => new Response(JSON.stringify({ allowed: true }), { status: 200 });
+  try {
+    const inline = harness();
+    const inlineResponse = makeResponse();
+    await inline.handler(request(), inlineResponse.stream);
+    const inlineClaims = JSON.parse(Buffer.from(new URL(inlineResponse.result.headers.location).searchParams.get('token').split('.')[0], 'base64url').toString('utf8'));
+    assert.equal(inlineClaims.download, false);
+
+    for (const document of [
+      { storageKey: 'documents/course/file.pdf', storageProvider: 'backblaze-b2', storageR2Verified: true },
+      { storageKey: 'documents/course/file.pdf', storageProvider: 'cloudflare-r2', storageR2Verified: false },
+      { storageKey: 'legacy/file.pdf', storageProvider: 'cloudflare-r2', storageR2Verified: true }
+    ]) {
+      const h = harness({ document });
+      const res = makeResponse();
+      await h.handler(request(), res.stream);
+      assert.equal(res.result.statusCode, 409);
+      assert.equal(h.documentReads, 1);
+    }
+  } finally {
+    global.fetch = originalFetch;
+    if (originalUrl === undefined) delete process.env.MEDIDOCS_STORAGE_GATEWAY_URL;
+    else process.env.MEDIDOCS_STORAGE_GATEWAY_URL = originalUrl;
+    if (originalSecret === undefined) delete process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET;
+    else process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET = originalSecret;
+  }
+});
+
+test('does not issue a signed URL when the Cloudflare entitlement check denies access', async () => {
+  const h = harness();
+  const originalFetch = global.fetch;
+  const originalUrl = process.env.MEDIDOCS_STORAGE_GATEWAY_URL;
+  const originalSecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET;
+  process.env.MEDIDOCS_STORAGE_GATEWAY_URL = 'https://gateway.example.test';
+  process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET = 'gateway-secret';
+  global.fetch = async () => new Response(JSON.stringify({ success: false, allowed: false, error: 'Premium subscription required.' }), { status: 403 });
   const res = makeResponse();
-  await h.handler(request({ query: { download: '1' } }), res.stream);
-  assert.equal(res.result.statusCode, 409);
-  assert.match(res.result.body.error, /not yet been migrated/);
+  try {
+    await h.handler(request(), res.stream);
+    assert.equal(res.result.statusCode, 403);
+    assert.match(res.result.body.error, /Premium subscription required/);
+    assert.equal(res.result.headers.location, undefined);
+  } finally {
+    global.fetch = originalFetch;
+    if (originalUrl === undefined) delete process.env.MEDIDOCS_STORAGE_GATEWAY_URL;
+    else process.env.MEDIDOCS_STORAGE_GATEWAY_URL = originalUrl;
+    if (originalSecret === undefined) delete process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET;
+    else process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET = originalSecret;
+  }
 });
