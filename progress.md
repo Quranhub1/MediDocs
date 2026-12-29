@@ -215,3 +215,13 @@
 - The Verify Backblaze credentials action obtains the signed-in Firebase administrator's ID token and calls the existing `/api/admin/storage/backblaze/verify` endpoint. Provider credentials remain server-side; no key values are exposed to the browser.
 - The panel reports success only when the server confirms both `success=true` and `verified=true`; failures are shown as errors. Live provider verification is pending the production frontend deployment and an authenticated click in the admin session.
 - Committed directly to `main` as `d61837bec5c59d816f031e15c328d9c37b52bda4`.
+
+
+## 2026-12-29 — Storage regulator restricted to MediDocs providers
+- Updated `cloudflare/storage-gateway-worker.js` directly on `main` (commit `438a36eea01882a57606bb0c2073a6e70ebad495`).
+- The account-registration API now accepts only `cloudflare-r2` and `backblaze-b2`; unrelated IDrive E2 registrations are rejected.
+- The allocator's candidate queries and the atomic pending-upload reservation predicates both enforce the same provider allowlist. Only active accounts with enabled buckets, verified inventories, and sufficient unreserved capacity can receive new uploads.
+- Allocation ordering remains bucket priority, account priority, then lowest capacity utilization; an explicit bucket selection is still honored only when that bucket passes all eligibility checks. New uploads can fall back to the next eligible provider after a confirmed provider rejection. Ambiguous provider outcomes remain pending for reconciliation rather than risking duplicate writes or incorrect accounting.
+- Backblaze B2 remains versioned and retains its provider-version ledger; its existing overwrite restriction is preserved. R2 remains the supported overwrite destination.
+- No production D1 rows, provider credentials, bucket contents, Worker deployment, or Render settings were changed. This is a source change on `main`; runtime activation requires the normal Worker deployment and a staging allocation test.
+- Verification still required: run Worker syntax/CI checks, then test R2 success, B2 success, R2 rejection followed by B2 fallback, capacity exhaustion, paused/disabled/unverified provider exclusion, and pending-state behavior for ambiguous provider outcomes.
