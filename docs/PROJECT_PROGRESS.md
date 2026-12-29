@@ -1290,3 +1290,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 
 
 - Extended the integration branch CI workflow to execute the complete storage Worker regression suite (node --test workers/medidocs-storage-gateway/worker.test.mjs); previously CI omitted these tests, so the new 10 GB registration test would otherwise not run in pull-request validation.
+
+
+### 2026-12-29 — Staging registry schema inspection
+
+- Located the existing staging D1 database and confirmed that migrations 0003–0008 are already represented there: account, bucket, object, event, object-version, and version-inventory tables exist.
+- Staging D1 does not contain the Firestore export table or the medidocs_document_access ledger. Migration 0009 includes a backfill query against firestore_documents, so it cannot be applied unchanged to this staging database; the staging test plan must either seed the expected Firestore fixture table or use a migration variant that safely handles its absence.
+- Staging storage Worker is deployed and bound to the staging D1 database and staging R2 bucket. Its live route implementation and vault-secret readiness have not yet been confirmed, so no account-registration request or credential submission was attempted.
+- The latest PR #92 CI run (#986) has passed the resource projection regression tests, the newly added full storage Worker regression suite (including exact 10 GB Backblaze registration and encrypted-credential assertions), and the migration-runner syntax check. Lint and production build were still running at this checkpoint.
+- No staging or production database mutation, Worker deployment, bucket registration, or object operation was performed.
