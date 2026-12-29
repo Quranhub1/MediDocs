@@ -141,15 +141,17 @@ async function registerAccount(request,env) {
   const endpoint=String(body.endpoint||"").trim();
   const region=String(body.region||"").trim();
   const capacity=Math.floor(Number(body.capacityBytes));
-  if(!["backblaze-b2","cloudflare-r2"].includes(provider)||!label||!bucketName||!Number.isSafeInteger(capacity)||capacity<=0||capacity>MAX_FREE_BUCKET_CAPACITY_BYTES)
+  if(!["backblaze-b2","cloudflare-r2","idrive-e2"].includes(provider)||!label||!bucketName||!Number.isSafeInteger(capacity)||capacity<=0||capacity>MAX_FREE_BUCKET_CAPACITY_BYTES)
     return json({success:false,error:"Provider, label, bucket name and capacityBytes up to the 10 GB per-bucket safety cap are required."},400);
-  if(provider==="backblaze-b2"&&(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(accountEmail)||!body.keyId||!body.applicationKey||!/^https:\/\/s3\.[a-z0-9-]+\.backblazeb2\.com$/i.test(endpoint)))
-    return json({success:false,error:"A valid account owner email, Backblaze Key ID, Application Key and regional S3 endpoint are required."},400);
+  if(provider==="backblaze-b2"&&(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(accountEmail)||!body.keyId||!body.applicationKey||!/^https:\\/\\/s3\\.[a-z0-9-]+\\.backblazeb2\\.com$/i.test(endpoint)||!region))
+    return json({success:false,error:"A valid account owner email, Backblaze Key ID, Application Key, region and regional S3 endpoint are required."},400);
+  if(provider==="idrive-e2"&&(!body.keyId||!body.applicationKey||!region||!/^https:\\/\\/s3\\.[a-z0-9-]+\\.idrivee2\\.com$/i.test(endpoint)||!new URL(endpoint).hostname.startsWith("s3."+region+".")))
+    return json({success:false,error:"IDrive e2 requires an access key ID, secret access key, matching region and regional S3 endpoint."},400);
   if(provider==="cloudflare-r2"&&bucketName!=="medidocs-files")
     return json({success:false,error:"This gateway currently supports its bound R2 bucket medidocs-files; additional R2 buckets require separate bindings."},400);
   const id=makeId(), bucketId=makeId(), now=new Date().toISOString();
   let encrypted={ciphertext:null,iv:null}, fingerprint=null;
-  if(provider==="backblaze-b2") {
+  if(provider==="backblaze-b2"||provider==="idrive-e2") {
     fingerprint=await hash(enc.encode(String(body.keyId)));
     encrypted=await encryptCredentials(env,{keyId:String(body.keyId),applicationKey:String(body.applicationKey)});
   }
@@ -223,9 +225,13 @@ async function verifyAccount(env,accountId) {
         (row.id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
       if(!credentials) throw new Error("Storage credentials are unavailable.");
       const response=await dynamicB2Fetch("GET",row,"",credentials,null,null,"list-type=2&max-keys=1");
-      if(!response.ok) throw new Error("Bucket verification returned HTTP "+response.status+". Check the key's bucket scope and list permission.");
+      if(!response.ok) throw new Error("S3-compatible bucket verification returned HTTP "+response.status+". Check the key scope and bucket-list permission.");
     }
     const now=new Date().toISOString();
+    if(row.provider==="idrive-e2") {
+      await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_accounts SET status='paused',last_verified_at=?,updated_at=? WHERE id=?").bind(now,now,accountId).run();
+      return json({success:true,verified:true,accountId,status:"paused",allocationEnabled:false,reason:"IDrive e2 credentials are verified; document read/write and inventory adapter rollout is still gated."});
+    }
     await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_accounts SET status='active',last_verified_at=?,updated_at=? WHERE id=?").bind(now,now,accountId).run();
     return json({success:true,verified:true,accountId,lastVerifiedAt:now});
   } catch(error) {
