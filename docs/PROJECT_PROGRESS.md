@@ -1314,3 +1314,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Applied the corrected core migration 0009 to the non-production medidocs-staging D1 database only. The medidocs_document_access table and its user/view-time index were created successfully.
 - Verified the migration request succeeded with D1 reporting changed_db=true. No historical backfill was attempted because staging has no firestore_documents export table.
 - Production D1 remains unchanged. No Worker or Render deployment, account registration, credentials, bucket or document operations were performed.
+
+### 2026-12-29 — IDrive e2 connection details received
+
+- User supplied an IDrive e2 S3-compatible endpoint (s3.us-west-4.idrivee2.com), region code (us-west-4), and an access key ID. The secret access key was not supplied and must never be requested in chat; use a secure local prompt only after the supported registration path is deployed and verified.
+- This confirms the intended third independent storage provider is IDrive e2, not consumer iDrive backup. Its region is a required S3 signing/endpoint parameter, not a placement or capacity restriction.
+- Read-only inspection of the current integration branch Worker confirms account registration currently accepts only backblaze-b2 and cloudflare-r2; credential encryption and verification are currently specialized for those providers. IDrive e2 is not registered, verified, inventoried, or routable yet. Do not treat the generic S3-compatible request-signing code as complete IDrive support.
+- Next implementation work: add an explicit IDrive e2 provider adapter and registry validation; encrypt its access key ID/secret pair in the existing vault; verify bucket access and inventory; support object reads, writes, byte ranges, deletes, and error handling through the provider-neutral location resolver; add regression tests. Keep new account paused until verification and explicit activation approval.
+- No access key ID or secret was copied into the repository/progress log. No account registration, credential submission, D1 mutation, deployment, bucket operation, or document movement was performed. Production remains unchanged.
