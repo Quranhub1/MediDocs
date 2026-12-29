@@ -1396,3 +1396,5 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Added direct adapter tests proving IDrive requests are signed for the configured regional S3 host, carry byte-range headers, and reject spoofed endpoints before fetch. The regression suite now tests both endpoint policy and the actual request construction.
 
 - The next CI pass confirmed the historical-version adapter fix; two pre-existing assertions needed case-insensitive matching after the generalized error message changed capitalization. Updated those assertions. Fresh CI on the resulting head is pending.
+
+- CI run #1015 isolated one remaining case-sensitive assertion in the Backblaze name-only deletion test. Updated the assertion to match the generalized provider-neutral message without case sensitivity; no runtime behavior changed.
