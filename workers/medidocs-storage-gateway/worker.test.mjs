@@ -996,3 +996,64 @@ test("document access endpoint rejects missing service authentication", async ()
   }), { MEDIDOCS_STORAGE_SECRET:"test-secret", MEDIDOCS_STORAGE_DB:{} });
   assert.equal(response.status,401);
 });
+
+
+test("IDrive e2 account registration encrypts its S3 credentials and leaves the account paused", async () => {
+  let batchStatements = [];
+  const db = {
+    prepare(sql) { return { bind(...args) { return { sql, args }; } }; },
+    async batch(statements) { batchStatements = statements; return statements.map(() => ({ success: true })); }
+  };
+  const env = {
+    MEDIDOCS_STORAGE_SECRET: "test-secret",
+    MEDIDOCS_STORAGE_VAULT_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    MEDIDOCS_STORAGE_DB: db
+  };
+  const response = await worker.fetch(new Request("https://gateway.invalid/v1/admin/accounts", {
+    method: "POST",
+    headers: { authorization: "Bearer test-secret", "content-type": "application/json" },
+    body: JSON.stringify({
+      provider: "idrive-e2",
+      label: "MediDocs IDrive e2",
+      bucketName: "medidocs-e2-test",
+      endpoint: "https://s3.us-west-4.idrivee2.com",
+      region: "us-west-4",
+      keyId: "idrive-access-key",
+      applicationKey: "idrive-secret-access-key",
+      capacityBytes: 10000000000
+    })
+  }), env);
+  assert.equal(response.status, 201);
+  const payload = await response.json();
+  assert.equal(payload.account.provider, "idrive-e2");
+  assert.equal(payload.account.status, "paused");
+  assert.equal(batchStatements.length, 3);
+  assert.notEqual(batchStatements[0].args[4], "idrive-secret-access-key");
+  assert.notEqual(batchStatements[0].args[5], "idrive-secret-access-key");
+  assert.equal(batchStatements[1].args[3], "https://s3.us-west-4.idrivee2.com");
+  assert.equal(batchStatements[1].args[4], "us-west-4");
+});
+
+test("IDrive e2 registration rejects a mismatched endpoint region before writing credentials", async () => {
+  let writes = 0;
+  const db = {
+    prepare(sql) { return { bind(...args) { return { sql, args }; } }; },
+    async batch() { writes++; return []; }
+  };
+  const env = {
+    MEDIDOCS_STORAGE_SECRET: "test-secret",
+    MEDIDOCS_STORAGE_VAULT_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    MEDIDOCS_STORAGE_DB: db
+  };
+  const response = await worker.fetch(new Request("https://gateway.invalid/v1/admin/accounts", {
+    method: "POST",
+    headers: { authorization: "Bearer test-secret", "content-type": "application/json" },
+    body: JSON.stringify({
+      provider: "idrive-e2", label: "Invalid IDrive", bucketName: "bucket",
+      endpoint: "https://s3.us-east-1.idrivee2.com", region: "us-west-4",
+      keyId: "id", applicationKey: "secret", capacityBytes: 1000000000
+    })
+  }), env);
+  assert.equal(response.status, 400);
+  assert.equal(writes, 0);
+});
