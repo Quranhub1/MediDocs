@@ -1390,3 +1390,5 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - PR #92 remains draft and unmerged. Production remains unchanged.
 
 - Follow-up lifecycle audit extended the overwrite guard to IDrive as well as Backblaze, corrected provider-identifying response headers and inventory event metadata, and retained the legacy fixed-B2 endpoint as a separate compatibility route.
+
+- CI review exposed a missing provider field in two historical-version SQL projections after the adapter was generalized. Added the joined account provider to both projections, aligned fixtures, and added an IDrive overwrite-protection regression test. Earlier CI failures are treated as failed validation, not as passing checks; the latest branch head must pass a fresh run.
