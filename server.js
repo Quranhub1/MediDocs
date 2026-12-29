@@ -249,7 +249,8 @@ app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '
 
     const key = String(req.query.key || '').trim();
     const documentPath = String(req.query.documentPath || '').trim();
-    const allowedPath = /^RESOURCES_STUDYPEDIA\\/[^/]+\\/semesters\\/[^/]+\\/courseunits\\/[^/]+\\/documents\\/[^/]+$/.test(documentPath);
+    const pathParts = documentPath.split('/');
+    const allowedPath = pathParts.length === 8 && pathParts[0] === 'RESOURCES_STUDYPEDIA' && pathParts[2] === 'semesters' && pathParts[4] === 'courseunits' && pathParts[6] === 'documents' && pathParts.every((part) => part && part !== '.' && part !== '..');
     if (!key || key.length > 1024 || key.startsWith('/') || key.split('/').some((part) => !part || part === '.' || part === '..') || !allowedPath) {
       return res.status(400).json({ success: false, error: 'A valid storage key and MediDocs document path are required.' });
     }
