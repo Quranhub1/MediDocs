@@ -1424,3 +1424,7 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - These app-side changes are committed on `integration/cloudflare-storage-document-delivery`; fresh CI validation is pending. PR #92 remains draft and unmerged.
 - No production deployment, production D1 change, provider credential registration, provider activation, document migration, or deletion was performed.
 - Next: validate frontend lint/build and add focused tests for Cloudflare document-path resolution; inspect the Office-document viewer path; then perform authenticated staging read/download tests against a known migrated object before any production rollout.
+
+- Follow-up cleanup removed the now-unused legacy viewer branch variables and corrected the reader timeout message so it no longer suggests direct-download fallback. Latest app integration head: `594951d83c2d9105200c5a88cc6216ab2d1beb1b`.
+- Office-format delivery remains a separate unresolved item: the current private Cloudflare content endpoint streams authenticated bytes, while the existing Office web-viewer helper expects an unauthenticated/JSON link flow that is not implemented by this endpoint. Do not claim DOC/DOCX/PPT/XLS browser preview is validated; PDF and image delivery remain the immediate staging targets.
+- CI for the app-side routing changes must be confirmed on the latest head before treating the changes as validated.
