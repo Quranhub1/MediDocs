@@ -342,3 +342,11 @@
 - The Worker continues to perform its D1 ready/private lookup, exact object resolution, provider retrieval, and protected edge-cache handling. Range headers are forwarded, and the Express response preserves partial-content status and document disposition.
 - Source commit: `5a98d0e64c9273733933c27a0f86b5479ec59c2c` (`Proxy private document reads through authenticated storage gateway`).
 - Not yet verified in production: CI status and Render deployment pending; must test the target Backblaze PDF through Read Online and Download, including Range requests. Signed URLs remain used for Office viewer links and are not considered fixed by this change.
+
+
+## 2026-12-29 — Fix expired Office viewer CDN links
+- Root cause: Office viewer signed URLs were minted for 180 seconds, while the Worker rejected any delivery token expiring more than 300 seconds in the future. Microsoft Office Online fetches the source independently and may not retrieve it before the short expiry window closes.
+- Increased the Office viewer's signed CDN URL lifetime to 1,800 seconds (30 minutes), while retaining a short-lived signed URL rather than a permanent/public bucket URL.
+- Raised the Worker token-validation upper bound to 3,600 seconds so it accepts the bounded 30-minute Office token. Signature verification, expiry enforcement, D1 private-object readiness checks, and Firebase entitlement checks remain in place.
+- Commits: Worker validator `68fb821d76b10789f41adfd05088bdbf0a839157`; configurable server token TTL `6dc70ea704a5361dde2dde7a21f8783754a7fa65`; Office route TTL `6bda0f590ca3ee943a173fadc29a6dd10ad5c3fd`.
+- Deployment and real Microsoft Office viewer retrieval are still pending verification. The Worker source change must be deployed to the production gateway as well as the app server before the fix is live end-to-end.
