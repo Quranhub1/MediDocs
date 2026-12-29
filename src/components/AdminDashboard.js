@@ -843,6 +843,13 @@ const AdminDashboard = ({ user, onViewChange }) => {
         title: newDoc.title.trim(),
         fileUrl,
         filePath: fileUrl,
+        ...(managedUpload ? {
+          documentPath,
+          fileName: newDoc.documentFile.name,
+          mimeType: newDoc.documentFile.type || 'application/octet-stream',
+          contentType: newDoc.documentFile.type || 'application/octet-stream',
+          requiresAuthenticatedContent: true
+        } : {}),
         thumbnailUrl: thumbnailUrl || '',
         description: newDoc.description.trim(),
         time: newDoc.time,
