@@ -1498,3 +1498,7 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - CI run #1044 identified a test-module import omission: the credential-rotation helper was exported by the Worker but not included in the test file's named imports. Added the missing import; the route authentication test already passed. Run #1045 will validate the corrected test module.
 
 - Triggered a fresh PR CI run after correcting the Worker test import; the prior run's three failures were all the same missing named import, not endpoint execution failures.
+
+
+- CI run #1045 exposed a malformed-payload test mock that returned the account row for every SQL query, including the duplicate-fingerprint lookup. The production validation correctly returned 409 for the mock's false duplicate; corrected the mock to return the account only for the account lookup and null for the fingerprint lookup. Fix commit: `2d1673d`. Fresh CI is required.
+- Staging IDrive verification currently passes the initial bucket listing but receives HTTP 403 on the separate `?versioning` request. The account remains unverified/paused. This is consistent with missing bucket-versioning read permission or an IDrive S3 API restriction; it does not establish whether versioning is enabled. No credential or bucket changes were made during these repeated verification attempts.
