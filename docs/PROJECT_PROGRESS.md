@@ -1219,3 +1219,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - CI run `52572019937` passed resource projection regression tests, ESLint, production build, and build-output verification.
 - Render deployment `depcpujra9lscs73f083fg` is live on the app commit. Cloudflare Worker version 11 (`e811fde9-a4cb-4579-86c8-cd63c17079b0`) is deployed at 100% traffic via deployment `6c4d4afe-df39-4291-b09e-24e527431686`; existing secret bindings were preserved.
 - End-to-end verification is still pending: re-request the private CPHA12 PDF through `/api/document/content` and verify successful bytes, Range handling, and Download disposition. Do not claim the issue fixed until the request succeeds.
+
+
+## 2026-12-29 — Production CPHA12 delivery auth rejection confirmed
+- Captured the user's post-refresh CPHA12 Read Online failure in production Render logs at 2026-12-29T17:34:12Z. The authenticated request reached `streamMediDocsStorageDocument`; the Worker response body was `Unauthorized or expired document delivery link.`
+- Inspected the exact deployed Worker route and current `main` source. `/v2/document` emits that response only when service Bearer authentication evaluates false and no valid signed token is supplied. The Express proxy sends `Authorization: Bearer <MEDIDOCS_STORAGE_SECRET>`; the Worker secret binding name is present in production.
+- Therefore the remaining failure is at the effective Render-to-Worker service-secret comparison (the header is absent or its value does not match the bound Worker secret). The request is rejected before the D1 object lookup or Backblaze read. This is not a B2 object, D1 registration, reader-button, or Firestore-rules failure.
+- Cloudflare's API confirms the production Worker has the `MEDIDOCS_STORAGE_SECRET` secret binding, but does not reveal its value. No secret values were read, changed, or rotated. User previously confirmed the intended values match; runtime evidence shows the effective authentication check still fails.
+- Next: reconcile the existing secret value in the exact Render production service and Cloudflare production Worker without rotating it, then repeat authenticated CPHA12 Read Online and Download tests. Do not mark delivery fixed until PDF bytes are returned.
