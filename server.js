@@ -1263,7 +1263,6 @@ const streamMegaDocument = async (sourceUrl, res, options = {}) => {
   stream.pipe(res);
 };
 
-const SHARE_LINK_LIFETIME_MS = 10 * 60 * 1000;
 // A new key on each restart is fine: links only need to last a few minutes.
 const SHARE_LINK_KEY = crypto.randomBytes(32);
 
