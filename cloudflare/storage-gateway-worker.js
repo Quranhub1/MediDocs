@@ -617,8 +617,8 @@ async function dynamicObject(request,env,url) {
   if(request.method==="DELETE") return deleteDynamicObject(env,key,url.searchParams.get("versionId"));
   if(request.method==="GET") {
     const row=await env.MEDIDOCS_STORAGE_DB.prepare(
-      "SELECT o.*,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv,a.provider AS account_provider FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready'"
-    ).bind(key).first();
+      "SELECT o.*,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv,a.provider AS account_provider FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready' AND (? IS NULL OR o.id=?)"
+    ).bind(key,url.searchParams.get("objectId")||null,url.searchParams.get("objectId")||null).first();
     if(!row) return json({success:false,error:"Object not found in storage ledger."},404);
     if(row.provider==="cloudflare-r2") return getFromR2(request,env,key);
     const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) :
@@ -976,11 +976,55 @@ export default {
       const documentPath=String(url.searchParams.get("documentPath")||"");
       if(!documentPath||documentPath.length>1024||documentPath.split("/").some(part=>!part||part==="."||part===".."||/[\\\\?#]/.test(part))) return json({success:false,error:"A valid document path is required."},400);
       try {
-        const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT object_key FROM medidocs_storage_objects WHERE document_path=? AND state='ready' AND visibility='private' LIMIT 1").bind(documentPath).first();
-        if(!row?.object_key) return json({success:false,error:"Private document is not registered in the storage ledger."},404);
+        const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT id,object_key,updated_at FROM medidocs_storage_objects WHERE document_path=? AND state='ready' AND visibility='private' LIMIT 1").bind(documentPath).first();
+        if(!row?.id||!row?.object_key) return json({success:false,error:"Private document is not registered in the storage ledger."},404);
+
+        // Express performs Firebase authentication, subscription checks, and free-view
+        // accounting before calling this service-only route. Re-read D1 on every
+        // request before consulting cache so stale entries cannot outlive a D1 change.
+        const isRange=Boolean(request.headers.get("range"));
+        const cache=globalThis.caches?.default;
+        const cacheUrl=new URL("/__medidocs_private_document_cache",url.origin);
+        cacheUrl.searchParams.set("path",documentPath);
+        cacheUrl.searchParams.set("objectId",row.id);
+        cacheUrl.searchParams.set("version",String(row.updated_at||""));
+        const cacheKey=new Request(cacheUrl.toString(),{method:"GET"});
+        if(request.method==="GET"&&!isRange&&cache) {
+          try {
+            const cached=await cache.match(cacheKey);
+            if(cached) {
+              const headers=new Headers(cached.headers);
+              headers.set("cache-control","private, no-store");
+              headers.set("x-medidocs-cache","HIT");
+              return new Response(cached.body,{status:cached.status,statusText:cached.statusText,headers});
+            }
+          } catch {
+            // Cache failures must never block authorized document delivery.
+          }
+        }
+
         const objectUrl=new URL("/v2/object",url.origin);
         objectUrl.searchParams.set("key",row.object_key);
-        return await dynamicObject(new Request(objectUrl.toString(),{method:"GET",headers:request.headers}),env,objectUrl);
+        objectUrl.searchParams.set("objectId",row.id);
+        const response=await dynamicObject(new Request(objectUrl.toString(),{method:"GET",headers:request.headers}),env,objectUrl);
+        if(request.method!=="GET"||isRange||!cache||!response.ok) {
+          const headers=new Headers(response.headers);
+          headers.set("cache-control","private, no-store");
+          headers.set("x-medidocs-cache","BYPASS");
+          return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+        }
+        const cacheHeaders=new Headers(response.headers);
+        cacheHeaders.set("cache-control","public, max-age=0, s-maxage=300");
+        cacheHeaders.set("x-medidocs-cache","MISS");
+        try {
+          await cache.put(cacheKey,new Response(response.clone().body,{status:response.status,statusText:response.statusText,headers:cacheHeaders}));
+        } catch {
+          // A cache write failure is non-fatal; return the authorized origin stream.
+        }
+        const clientHeaders=new Headers(response.headers);
+        clientHeaders.set("cache-control","private, no-store");
+        clientHeaders.set("x-medidocs-cache","MISS");
+        return new Response(response.body,{status:response.status,statusText:response.statusText,headers:clientHeaders});
       } catch(e) { return json({success:false,error:e?.message||"Private document delivery failed."},502); }
     }
     if(url.pathname==="/v2/object") {
