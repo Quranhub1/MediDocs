@@ -47,12 +47,22 @@
 - These source changes are committed to the integration branch only. The production Worker and application server have not been deployed with the new edge route; no live traffic has been switched.
 
 
+
+## 2026-12-29 — CI validation and viewer compatibility
+
+- Added CORS headers to private-document error responses so browsers receive useful authorization and expiry errors instead of opaque cross-origin failures.
+- Added the Office web-viewer handoff: `link=1` now returns a short-lived signed absolute Worker URL, and the frontend resolves absolute or relative links correctly.
+- Fixed the Worker test assertion found by the first CI run. The latest CI run (#1076) passed resource regression tests, all 57 storage Worker tests, migration-runner syntax validation, frontend tests, ESLint, production build, and build-artifact checks.
+- Confirmed the production export has no `freeDocumentViews` collection and no `freeDocumentViewCount` field in user profiles; there is no per-document historical free-view collection to backfill from this D1 export.
+- Source inventory indicates 127 non-sample Icedrive documents (142 Icedrive records, 15 marked sample), 52 Google Drive, 12 MEGA, and 9 YouTube records. These blocked provider sources need provider-specific importers; the direct HTTPS runner should not try to fetch them as ordinary files.
+- Opened draft PR #93 for review and CI. No merge or deployment was performed.
+
+
 ## Next work
 
-1. Run the CI regression suite for the integration branch, fix any failures, and review the signed-token and cache behavior before deployment.
-2. Run the migration script in dry-run mode against production D1, review eligible source hosts and unsupported providers, then migrate bounded batches to R2 with checksum read-back verification.
-3. Add provider-specific importers or an operator-assisted path for Icedrive, Google Drive, and MEGA sources that cannot be fetched safely by the direct-HTTPS runner.
-4. Deploy the Worker and application-server edge-delivery changes only after tests pass; verify inline viewing, downloads, range requests, entitlement revocation, and cache isolation.
-5. Replace remaining server-side Firestore operations with D1, including atomic payment/subscription workflows, activity reporting, admin operations, and shared-document lookups.
-6. Replace browser-side Firestore payment/subscription operations and Firebase Storage upload/list/delete helpers with authenticated APIs backed by D1/R2.
-7. Remove Firestore SDK initialization and dependencies only after no runtime Firestore paths remain and production verification passes. Keep Firebase Auth unless separately migrated.
+1. Run the R2 migration runner in dry-run mode against production D1, review the seven eligible direct-HTTPS records and exact-host allowlist, then migrate verified batches to R2.
+2. Implement a provider-specific importer for the 127 non-sample Icedrive files; assess Google Drive and MEGA import paths separately. YouTube entries require a different content policy and are not document-file downloads.
+3. Deploy the Worker and application-server edge-delivery changes after PR review; verify inline viewing, downloads, range requests, entitlement revocation, and cache isolation against real R2 objects.
+4. Replace remaining server-side Firestore operations with D1, including atomic payment/subscription workflows, activity reporting, admin operations, and shared-document lookups.
+5. Replace browser-side Firestore payment/subscription operations and Firebase Storage upload/list/delete helpers with authenticated APIs backed by D1/R2.
+6. Remove Firestore SDK initialization and dependencies only after no runtime Firestore paths remain and production verification passes. Keep Firebase Auth unless separately migrated.
