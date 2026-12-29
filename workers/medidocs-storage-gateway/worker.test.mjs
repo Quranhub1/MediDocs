@@ -1341,7 +1341,7 @@ test("free documents require a recorded D1 access grant and a ready R2 object", 
   try {
     const missing=await worker.fetch(missingObject.request(missingObject.token),missingObject.env);
     assert.equal(missing.status,404);
-    assert.equal(missing.stats().reads,0);
+    assert.equal(missingObject.stats().reads,0);
   } finally { missingObject.restore(); }
 });
 
