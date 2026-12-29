@@ -2,15 +2,15 @@ const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 
 const validDocumentPath = (value) => {
-  const parts = String(value || '').trim().replace(/^\\/+|\\/+$/g, '').split('/');
+  const parts = String(value || '').trim().replace(/^\/+|\/+$/g, '').split('/');
   return parts.length === 8 && parts[0] === 'RESOURCES_STUDYPEDIA' && parts[2] === 'semesters' &&
     parts[4] === 'courseunits' && parts[6] === 'documents' &&
-    parts.every((part) => part && part !== '.' && part !== '..' && !/[\\\\\\x00-\\x1f]/.test(part));
+    parts.every((part) => part && part !== '.' && part !== '..' && !/[\\\x00-\x1f]/.test(part));
 };
-const safeFilename = (value) => String(value || 'document').trim().replace(/[\\\\/:*?"<>|]+/g, '_').replace(/[\\r\\n]+/g, ' ').slice(0, 180) || 'document';
+const safeFilename = (value) => String(value || 'document').trim().replace(/[\\/:*?"<>|]+/g, '_').replace(/[\r\n]+/g, ' ').slice(0, 180) || 'document';
 const disposition = (mode, filename) => {
   const safe = safeFilename(filename);
-  const ascii = safe.replace(/[^\\x20-\\x7e]/g, '_').replace(/"/g, '_');
+  const ascii = safe.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '_');
   return mode + '; filename="' + ascii + '"; filename*=UTF-8\'\'' + encodeURIComponent(safe);
 };
 
@@ -28,7 +28,7 @@ module.exports = function registerD1DocumentContentRoutes(app, { adminAuth, d1Cl
     }
     const documentPath = String(req.query.documentPath || '').trim();
     if (!validDocumentPath(documentPath)) return res.status(400).json({ success: false, error: 'A valid MediDocs document reference is required.' });
-    const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\\/$/, '');
+    const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\/$/, '');
     const gatewaySecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET || '';
     if (!gatewayUrl || !gatewaySecret) return res.status(503).json({ success: false, error: 'Cloudflare document delivery is not configured.' });
     try {
@@ -38,7 +38,7 @@ module.exports = function registerD1DocumentContentRoutes(app, { adminAuth, d1Cl
         return res.status(404).json({ success: false, error: 'This document is no longer available.' });
       }
       const storageKey = String(document.storageKey || '').trim();
-      if (!storageKey || !storageKey.startsWith('documents/') || storageKey.includes('..') || storageKey.includes('\\\\')) {
+      if (!storageKey || !storageKey.startsWith('documents/') || storageKey.includes('..') || storageKey.includes('\\')) {
         return res.status(409).json({ success: false, error: 'This document has not yet been migrated to Cloudflare storage.' });
       }
       const accessResponse = await fetch(gatewayUrl + '/v2/document-access', {
