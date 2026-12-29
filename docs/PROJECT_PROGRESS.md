@@ -1075,3 +1075,10 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The PR head CI workflow completed successfully. The merged changes include the authenticated `/v2/document` gateway lookup, server-side Node proxy integration, Range forwarding, and this progress record.
 - The application changes are now in the repository's deployment branch. This does not by itself prove the Render deployment has completed or that end-user delivery works; verify the production service deployment and configure the two gateway environment variables before claiming end-to-end availability.
 - No Render production environment variables, production Cloudflare Worker, or production D1 records were modified as part of this merge.
+
+
+## 2026-12-29 — Main application deployment verified
+- Render production service `MediDocs` automatically deployed commit `c8d43b56ec7f7a27ce74fc45f55e0db9ff839b3c` from branch `main`; build completed successfully and Render logged `Your service is live` at 2026-12-29T14:43:13Z.
+- Startup logs confirm Firebase Admin initialized and the Node server is listening on port 10000. Both `MEDIDOCS_STORAGE_GATEWAY_URL` and `MEDIDOCS_STORAGE_SECRET` are present by variable name; their values are write-only in the Render connector and were not inspected or changed.
+- End-user CPHA12 delivery is not yet verified. The document row and successful Backblaze ranged-read verification are in the staging D1/Worker environment; the updated `/v2/document` Worker route was deployed to staging only. Do not claim production delivery until the corresponding production Worker route and production D1 ledger record are deliberately deployed/verified and an authenticated viewer request succeeds.
+- A direct HTTP smoke-test attempt from the current execution environment was blocked by DNS/network resolution, not by an observed application response. No production Cloudflare Worker or D1 changes were made.
