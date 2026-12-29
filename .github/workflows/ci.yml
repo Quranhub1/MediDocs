@@ -24,7 +24,7 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Resource projection regression tests
-        run: node --test server/resource-sanitizer.test.js server/routes/d1-resource-reads.test.js server/routes/d1-user-data.test.js
+        run: node --test server/resource-sanitizer.test.js server/routes/d1-resource-reads.test.js server/routes/d1-user-data.test.js server/routes/d1-document-content.test.js
 
       - name: Storage Worker regression tests
         run: node --test workers/medidocs-storage-gateway/worker.test.mjs
