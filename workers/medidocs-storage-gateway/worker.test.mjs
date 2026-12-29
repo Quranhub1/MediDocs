@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 const source = await readFile(new URL("./worker.js", import.meta.url), "utf8");
@@ -1231,4 +1232,127 @@ test("credential rotation route rejects unauthenticated requests before database
   });
   assert.equal(response.status,401);
   assert.equal(reads,0);
+});
+
+
+function signedDocumentToken(secret,claims) {
+  const payload=Buffer.from(JSON.stringify(claims)).toString("base64url");
+  const signature=createHmac("sha256",secret).update(payload).digest("base64url");
+  return payload+"."+signature;
+}
+
+function privateDocumentSetup(overrides={}) {
+  const uid="student-private-1";
+  const documentPath="RESOURCES_STUDYPEDIA/course/semesters/sem/courseunits/unit/documents/lecture";
+  const storageKey="documents/private/lecture.pdf";
+  const document={status:"free",storageKey,storageProvider:"cloudflare-r2",storageR2Verified:true,fileName:"lecture.pdf",...(overrides.document||{})};
+  const profile={banned:false,subscriptionApproved:false,subscriptionStatus:"inactive",...(overrides.profile||{})};
+  let hasAccess=overrides.hasAccess!==false;
+  let reads=0, cacheMatches=0;
+  const objectRow={object_key:storageKey,provider:"cloudflare-r2",updated_at:"2026-12-29T10:00:00.000Z",content_type:"application/pdf",etag:'"private-etag"',size_bytes:11};
+  const db={
+    prepare(sql) {
+      return {bind(...args) {return {sql,args,async first() {
+        if(sql.includes("SELECT data_json FROM firestore_documents WHERE path=?")) {
+          if(args[0]===documentPath) return {data_json:JSON.stringify(document)};
+          if(args[0]==="users/"+uid) return {data_json:JSON.stringify(profile)};
+        }
+        if(sql.includes("FROM medidocs_document_access")) return hasAccess?{found:1}:null;
+        if(sql.includes("FROM medidocs_storage_objects o JOIN")) return overrides.objectMissing?null:objectRow;
+        return null;
+      }};}};
+    }
+  };
+  const r2={
+    async get(key) {
+      reads++;
+      assert.equal(key,storageKey);
+      const response=new Response("private-pdf",{headers:{"content-type":"application/pdf"}});
+      return {body:response.body,size:11,httpEtag:'"private-etag"',range:null,writeHttpMetadata(headers){headers.set("content-type","application/pdf");}};
+    }
+  };
+  const entries=new Map();
+  const previousCaches=globalThis.caches;
+  globalThis.caches={default:{
+    async match(request){cacheMatches++;return entries.get(request.url)?.clone()||undefined;},
+    async put(request,response){entries.set(request.url,response.clone());}
+  }};
+  const env={MEDIDOCS_STORAGE_SECRET:"private-test-secret",MEDIDOCS_STORAGE_DB:db,MEDIDOCS_R2:r2};
+  const claims={v:1,uid,documentPath,storageKey,expiresAt:Date.now()+10*60*1000,download:false,filename:"lecture.pdf",...(overrides.claims||{})};
+  const request=token=>new Request("https://medidocs-storage-gateway.example.test/v2/document-content?token="+encodeURIComponent(token));
+  return {env,uid,documentPath,storageKey,document,profile,claims,token:signedDocumentToken(env.MEDIDOCS_STORAGE_SECRET,claims),request,stats:()=>({reads,cacheMatches,cacheEntries:entries.size}),setAccess(value){hasAccess=value;},restore(){if(previousCaches===undefined)delete globalThis.caches;else globalThis.caches=previousCaches;}};
+}
+
+test("private document content is authorized before cache lookup and cached at the edge", async () => {
+  const h=privateDocumentSetup();
+  try {
+    const first=await worker.fetch(h.request(h.token),h.env);
+    assert.equal(first.status,200);
+    assert.equal(first.headers.get("cache-control"),"private, no-store");
+    assert.equal(first.headers.get("content-disposition"),'inline; filename="lecture.pdf"; filename*=UTF-8\'\'lecture.pdf');
+    assert.equal(first.headers.get("x-medidocs-cache"),"MISS");
+    assert.equal(await first.text(),"private-pdf");
+
+    const second=await worker.fetch(h.request(h.token),h.env);
+    assert.equal(second.status,200);
+    assert.equal(second.headers.get("x-medidocs-cache"),"HIT");
+    assert.equal(await second.text(),"private-pdf");
+    assert.deepEqual(h.stats(),{reads:1,cacheMatches:2,cacheEntries:1});
+
+    h.profile.banned=true;
+    const denied=await worker.fetch(h.request(h.token),h.env);
+    assert.equal(denied.status,403);
+    assert.equal((await denied.json()).error,"This account is not permitted to access documents.");
+    assert.equal(h.stats().cacheMatches,2);
+  } finally { h.restore(); }
+});
+
+test("private document links reject invalid signatures and expired claims before D1 access", async () => {
+  const h=privateDocumentSetup();
+  try {
+    const invalid=await worker.fetch(h.request(h.token+"x"),h.env);
+    assert.equal(invalid.status,401);
+    const expiredClaims={...h.claims,expiresAt:Date.now()-1000};
+    const expired=await worker.fetch(h.request(signedDocumentToken(h.env.MEDIDOCS_STORAGE_SECRET,expiredClaims)),h.env);
+    assert.equal(expired.status,401);
+    assert.deepEqual(h.stats(),{reads:0,cacheMatches:0,cacheEntries:0});
+  } finally { h.restore(); }
+});
+
+test("premium documents require an active subscription even when a free-view row exists", async () => {
+  const h=privateDocumentSetup({document:{status:"premium"},profile:{subscriptionApproved:true,subscriptionStatus:"expired",subscriptionExpiry:"2026-12-01T00:00:00.000Z"}});
+  try {
+    const response=await worker.fetch(h.request(h.token),h.env);
+    assert.equal(response.status,403);
+    assert.match((await response.json()).error,/active subscription/);
+    assert.equal(h.stats().reads,0);
+  } finally { h.restore(); }
+});
+
+test("free documents require a recorded D1 access grant and a ready R2 object", async () => {
+  const noGrant=privateDocumentSetup({hasAccess:false});
+  try {
+    const denied=await worker.fetch(noGrant.request(noGrant.token),noGrant.env);
+    assert.equal(denied.status,403);
+    assert.equal(noGrant.stats().reads,0);
+  } finally { noGrant.restore(); }
+
+  const missingObject=privateDocumentSetup({objectMissing:true});
+  try {
+    const missing=await worker.fetch(missingObject.request(missingObject.token),missingObject.env);
+    assert.equal(missing.status,404);
+    assert.equal(missing.stats().reads,0);
+  } finally { missingObject.restore(); }
+});
+
+test("range requests bypass the shared private edge cache", async () => {
+  const h=privateDocumentSetup();
+  try {
+    const request=new Request(h.request(h.token),{headers:{range:"bytes=0-2"}});
+    const response=await worker.fetch(request,h.env);
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get("x-medidocs-cache"),"BYPASS");
+    assert.equal(h.stats().cacheEntries,0);
+    assert.equal(h.stats().reads,1);
+  } finally { h.restore(); }
 });
