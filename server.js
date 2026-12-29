@@ -1422,6 +1422,19 @@ app.get('/api/document/content', async (req, res) => {
     const accessId = require('crypto').createHash('sha256').update(documentPath).digest('hex');
     const accessRef = userRef.collection('freeDocumentViews').doc(accessId);
 
+    // D1 is the active resource catalogue for migrated documents. Keep the
+    // Firestore lookup first, but fall back to the same canonical D1 path when
+    // a migrated document no longer has a Firestore document.
+    let d1DocumentData = null;
+    if (process.env.MEDIDOCS_D1_API_URL && process.env.MEDIDOCS_D1_API_SECRET) {
+      try {
+        const d1Result = await d1Client.getDocument(documentPath);
+        d1DocumentData = d1Result?.document?.data || null;
+      } catch (d1Error) {
+        console.warn('[DOCUMENT] D1 metadata fallback failed:', d1Error?.message || d1Error);
+      }
+    }
+
     const accessResult = await adminDb.runTransaction(async (transaction) => {
       const [documentSnapshot, userSnapshot, accessSnapshot] = await Promise.all([
         transaction.get(documentRef),
@@ -1429,8 +1442,8 @@ app.get('/api/document/content', async (req, res) => {
         isAdmin ? Promise.resolve(null) : transaction.get(accessRef)
       ]);
 
-      if (!documentSnapshot.exists) return { errorStatus: 404, error: 'This document is no longer available.' };
-      const documentData = documentSnapshot.data() || {};
+      const documentData = documentSnapshot.exists ? (documentSnapshot.data() || {}) : d1DocumentData;
+      if (!documentData) return { errorStatus: 404, error: 'This document is no longer available.' };
       if (String(documentData.status || '').toLowerCase() === 'deleted') {
         return { errorStatus: 404, error: 'This document is no longer available.' };
       }
