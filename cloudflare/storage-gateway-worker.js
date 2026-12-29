@@ -40,7 +40,7 @@ async function verifyDocumentDeliveryToken(env, token) {
     const claims=JSON.parse(new TextDecoder().decode(base64UrlToBytes(encoded)));
     const now=Math.floor(Date.now()/1000);
     const parts=String(claims.documentPath||"").split("/");
-    if(!Number.isSafeInteger(claims.exp)||claims.exp<=now||claims.exp>now+300||parts.length!==8||parts[0]!=="RESOURCES_STUDYPEDIA"||parts[2]!=="semesters"||parts[4]!=="courseunits"||parts[6]!=="documents"||parts.some(p=>!p||p==="."||p===".."||/[\\\\?#]/.test(p))) return null;
+    if(!Number.isSafeInteger(claims.exp)||claims.exp<=now||claims.exp>now+3600||parts.length!==8||parts[0]!=="RESOURCES_STUDYPEDIA"||parts[2]!=="semesters"||parts[4]!=="courseunits"||parts[6]!=="documents"||parts.some(p=>!p||p==="."||p===".."||/[\\\\?#]/.test(p))) return null;
     if(typeof claims.download!=="boolean"||typeof claims.filename!=="string"||!claims.filename||claims.filename.length>180) return null;
     return claims;
   } catch { return null; }
