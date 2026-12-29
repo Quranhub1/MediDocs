@@ -41,6 +41,23 @@ export const getDocumentUrl = (doc) => {
       // Try the next legacy field instead of failing the whole document.
     }
   }
+
+  // D1-backed resource projections intentionally omit raw provider share URLs.
+  // Their authenticated content route resolves the canonical Firestore/D1 path
+  // server-side, so a private-resource marker is sufficient to enable actions.
+  const hasPrivateStorageMetadata = Boolean(
+    doc.requiresAuthenticatedContent === true ||
+    doc.storageKey || doc.storage_key || doc.objectKey || doc.object_key ||
+    doc.storageObjectKey || doc.storage_object_key ||
+    doc.storageProvider || doc.storage_provider ||
+    doc.storageBucket || doc.storage_bucket
+  );
+  if (hasPrivateStorageMetadata) {
+    const fullPath = typeof doc.fullPath === 'string' ? doc.fullPath.trim() : '';
+    const path = fullPath || getDocumentFullPath(doc);
+    if (path) return 'medidocs-storage://document';
+  }
+
   return null;
 };
 
