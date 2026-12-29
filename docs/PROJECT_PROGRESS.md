@@ -1332,3 +1332,10 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - IDrive e2 verification, when invoked, tests S3-compatible bucket listing but deliberately leaves the account paused and allocation-disabled. The full IDrive object read/write/range/delete and inventory adapter is not yet implemented; this work only makes safe credential registration possible. Backblaze B2 retains its existing verification path.
 - No credentials were submitted, no account was registered, no migration was applied, and no Worker/Render deployment or object operation occurred. PR #92 remains open and draft; production is unchanged.
 - CI run #996 was queued for commit eebc597f6a858b2c2c59671602ac69222d20fd81 at the time of this progress entry; its result must be checked before treating validation as complete.
+
+### Follow-up validation — IDrive migration dependency preservation and onboarding script behavior
+
+- Corrected migration 0010 after a SQLite foreign-key simulation showed that rebuilding only the parent account table would fail while child tables referenced it. The migration now rebuilds the dependent storage table chain (accounts, buckets, objects, object versions, and version inventory), preserves existing rows/IDs, drops children before parents, restores the same table names, and recreates the existing indexes.
+- Updated the PowerShell onboarding script so a failure registering one provider is reported without preventing the second provider registration attempt. The script still suppresses credential output and clears secret-bearing variables after each request.
+- CI run #996 completed successfully for the Worker and tests: storage Worker regression suite (including the new IDrive encrypted-registration and endpoint-region validation tests), migration-runner syntax check, lint, production build, and build-output verification all passed. A follow-up CI run #998 was queued after the migration correction; its result remains pending.
+- Migration 0010 has not been applied to staging or production. No keys have been submitted, no accounts registered, and no Worker/Render deployment or production change occurred.
