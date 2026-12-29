@@ -10,7 +10,7 @@ const hmac = (k,v) => crypto.subtle.sign("HMAC", k, enc.encode(v));
 const importHmac = raw => crypto.subtle.importKey("raw", raw, {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
 const awsEncode = s => encodeURIComponent(s).replace(/[!'()*]/g,c=>"%"+c.charCodeAt(0).toString(16).toUpperCase());
 const canonicalQueryString = url => [...url.searchParams.entries()].map(([name,value])=>[awsEncode(name),awsEncode(value)]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:a[1]<b[1]?-1:a[1]>b[1]?1:0).map(([name,value])=>name+"="+value).join("&");
-const equal = (a,b) => { a=enc.encode(String(a||"")); b=enc.encode(String(b||"")); let d=a.length^b.length; for(let i=0;i<Math.max(a.length,b.length);i++) d|=(a[i]||0)^(b[i]||0); return d===0; };
+const equal = (a,b) => { a=enc.encode(String(a||"").trim()); b=enc.encode(String(b||"").trim()); let d=a.length^b.length; for(let i=0;i<Math.max(a.length,b.length);i++) d|=(a[i]||0)^(b[i]||0); return d===0; };
 const isVersionedS3Provider = provider => provider==="backblaze-b2";
 const validS3Endpoint = bucket => {
   let endpoint;
@@ -33,7 +33,7 @@ async function verifyDocumentDeliveryToken(env, token) {
   try {
     const [encoded,signature,...extra]=String(token||"").split(".");
     if(!encoded||!signature||extra.length) return null;
-    const secret=String(env.MEDIDOCS_STORAGE_SECRET||"");
+    const secret=String(env.MEDIDOCS_STORAGE_SECRET||"").trim();
     if(!secret) return null;
     const key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
     if(!await crypto.subtle.verify("HMAC",key,base64UrlToBytes(signature),enc.encode(encoded))) return null;
