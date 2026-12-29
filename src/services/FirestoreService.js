@@ -1023,6 +1023,38 @@ export const generateAndSaveDocumentThumbnail = async (doc) => {
   }
 };
 
+// Upload an administrator-managed document through the server-side storage regulator.
+export const uploadManagedDocument = async (file, objectKey, documentPath) => {
+  try {
+    const currentUser = auth?.currentUser;
+    if (!currentUser) return { success: false, error: 'Sign in is required to upload documents.' };
+    if (!file || !objectKey || !documentPath) return { success: false, error: 'A file, object key, and document path are required.' };
+    if (file.size > 25 * 1024 * 1024) return { success: false, error: 'Maximum upload size is 25 MiB.' };
+    const token = await currentUser.getIdToken();
+    const params = new URLSearchParams({ key: objectKey, documentPath });
+    const response = await fetch('/api/admin/storage/documents?' + params.toString(), {
+      method: 'PUT',
+      headers: {
+        Authorization: 'Bearer ' + token,
+        'Content-Type': file.type || 'application/octet-stream'
+      },
+      body: file
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.success !== true) {
+      return {
+        success: false,
+        error: result.error || 'Storage upload failed (HTTP ' + response.status + ').',
+        reconciliationRequired: result.reconciliationRequired === true
+      };
+    }
+    return { success: true, ...result };
+  } catch (error) {
+    console.error('[STORAGE_UPLOAD] Managed document upload failed:', error?.message || error);
+    return { success: false, error: error?.message || 'Managed document upload failed.' };
+  }
+};
+
 // Upload document to Firebase Storage
 export const uploadDocument = async (file, path = 'documents') => {
   try {
