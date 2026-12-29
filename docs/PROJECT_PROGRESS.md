@@ -966,3 +966,16 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Uploaded Worker version 13 (4ecd2f31-5a47-4da2-ae0c-358e74909098) and deployed it to staging at 100% traffic (deployment bc48fec9-322e-4a13-a04b-77cabcee08aa). Cloudflare deployment and settings APIs confirm the active version and expected bindings.
 - Production Worker and production D1 were not changed. The staging health endpoint has not yet been re-queried after version 13; Backblaze account verification and exact-object HEAD/GET remain pending. Do not activate the account or register the object until those runtime checks pass.
 - Next: recheck staging /health, then perform authenticated staging-only account verification; add/use an authenticated exact-key HEAD check for the CPHA12 object and register only measured provider metadata.
+
+
+## 2026-12-29 — Staging Backblaze verification rejected (HTTP 403)
+
+### Result
+- The authenticated staging account-verification request reached the Worker and passed MediDocs service-secret authentication. Backblaze rejected the signed S3 ListObjectsV2 request with HTTP 403.
+- The staging account row is now `invalid`; `last_verified_at` is null. The bucket remains enabled but inventory is `pending`.
+- Worker source inspection confirms the verification operation lists the bucket root. Live Worker settings contain `B2_BUCKET_NAME=medidocs-archive` and `B2_ENDPOINT=https://s3.us-east-005.backblazeb2.com`, plus both B2 secret binding names. Secret values were not accessed.
+- Staging D1 contains the expected `medidocs_storage_objects` ledger schema. No object was inserted or marked ready; no provider metadata was assumed.
+
+### Diagnosis and next action
+- Most likely causes: the key ID and application key do not belong to the same Backblaze application key, the key is scoped to a different bucket, or it lacks `listFiles` permission. For MediDocs upload/read/inventory, the key should be scoped to `medidocs-archive` and include `listFiles`, `readFiles`, and `writeFiles`. Add `deleteFiles` only if provider-side deletion is intended.
+- Correct the B2 key pair through the secure secret-binding path, rerun staging verification, then HEAD the exact CPHA12 object and register its measured size/ETag/content type. Keep production account paused and production Worker/D1 unchanged until staging delivery tests pass.
