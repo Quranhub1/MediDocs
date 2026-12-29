@@ -1,12 +1,11 @@
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 
-// eslint-disable-next-line no-control-regex
 const validDocumentPath = (value) => {
   const parts = String(value || '').trim().replace(/^\/+|\/+$/g, '').split('/');
   return parts.length === 8 && parts[0] === 'RESOURCES_STUDYPEDIA' && parts[2] === 'semesters' &&
     parts[4] === 'courseunits' && parts[6] === 'documents' &&
-    parts.every((part) => part && part !== '.' && part !== '..' && !/[\\\x00-\x1f]/.test(part));
+    parts.every((part) => part && part !== '.' && part !== '..' && !part.includes('\\') && !Array.from(part).some((character) => character.charCodeAt(0) < 32));
 };
 const safeFilename = (value) => String(value || 'document').trim().replace(/[\\/:*?"<>|]+/g, '_').replace(/[\r\n]+/g, ' ').slice(0, 180) || 'document';
 const disposition = (mode, filename) => {
