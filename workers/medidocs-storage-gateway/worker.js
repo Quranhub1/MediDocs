@@ -1122,8 +1122,9 @@ export default {
         if(!profileRow) return json({success:false,allowed:false,error:"Your MediDocs account profile could not be verified."},403);
         const profile=JSON.parse(profileRow.data_json||"{}");
         if(profile.banned===true) return json({success:false,allowed:false,error:"This account is not permitted to access documents."},403);
-        const expiry=profile.subscriptionExpiry?Date.parse(profile.subscriptionExpiry):NaN;
-        const active=profile.subscriptionApproved===true&&profile.subscriptionStatus==="active"&&(!profile.subscriptionExpiry||(Number.isFinite(expiry)&&expiry>Date.now()));
+        const expiry=timestampMillis(profile.subscriptionExpiry);
+        const hasExpiry=profile.subscriptionExpiry!==null&&profile.subscriptionExpiry!==undefined&&profile.subscriptionExpiry!=="";
+        const active=profile.subscriptionApproved===true&&profile.subscriptionStatus==="active"&&(!hasExpiry||(expiry!==null&&expiry>Date.now()));
         if(String(document.status||"free").toLowerCase()==="premium"&&!active) return json({success:false,allowed:false,error:"An active subscription is required for this premium document."},403);
         if(active) return json({success:true,allowed:true,source:"cloudflare-d1",subscription:true});
         const existing=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT 1 AS found FROM medidocs_document_access WHERE user_uid=? AND document_path=?").bind(uid,documentPath).first();
