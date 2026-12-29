@@ -182,3 +182,33 @@ test('does not issue a signed URL when the Cloudflare entitlement check denies a
     else process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET = originalSecret;
   }
 });
+
+
+test('returns a signed absolute Cloudflare URL for Office web-viewer handoff', async () => {
+  const h = harness();
+  const originalFetch = global.fetch;
+  const originalUrl = process.env.MEDIDOCS_STORAGE_GATEWAY_URL;
+  const originalSecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET;
+  process.env.MEDIDOCS_STORAGE_GATEWAY_URL = 'https://gateway.example.test';
+  process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET = 'gateway-secret';
+  global.fetch = async () => new Response(JSON.stringify({ success: true, allowed: true }), { status: 200 });
+  const res = makeResponse();
+  try {
+    await h.handler(request({ query: { link: '1', ext: 'docx' } }), res.stream);
+    assert.equal(res.result.statusCode, 200);
+    assert.equal(res.result.body.success, true);
+    const target = new URL(res.result.body.url);
+    assert.equal(target.origin, 'https://gateway.example.test');
+    assert.equal(target.pathname, '/v2/document-content');
+    const claims = JSON.parse(Buffer.from(target.searchParams.get('token').split('.')[0], 'base64url').toString('utf8'));
+    assert.equal(claims.download, false);
+    assert.equal(claims.storageKey, 'documents/course/file.pdf');
+    assert.equal(res.result.headers.location, undefined);
+  } finally {
+    global.fetch = originalFetch;
+    if (originalUrl === undefined) delete process.env.MEDIDOCS_STORAGE_GATEWAY_URL;
+    else process.env.MEDIDOCS_STORAGE_GATEWAY_URL = originalUrl;
+    if (originalSecret === undefined) delete process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET;
+    else process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET = originalSecret;
+  }
+});
