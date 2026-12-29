@@ -17,7 +17,7 @@ export const getDocumentUrl = (doc) => {
     doc.url, doc.link,
     nestedFile.url, nestedFile.downloadUrl, nestedFile.fileUrl,
     typeof doc.file === 'string' ? doc.file : null,
-    doc.filePath, doc.filepath
+    doc.filePath, doc.filepath, doc.file_path
   ];
 
   // Test each candidate independently. Older records can contain a stale or
