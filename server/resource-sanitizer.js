@@ -13,6 +13,11 @@ const isAbsoluteHttpUrl = (value) => {
   }
 };
 
+const isMediDocsStorageReference = (value) => (
+  typeof value === 'string' &&
+  /^medidocs-storage:\/\/[^?#]+$/i.test(value.trim())
+);
+
 const collectSourceValues = (data) => {
   const values = [];
   for (const [key, value] of Object.entries(data || {})) {
@@ -32,13 +37,24 @@ const collectSourceValues = (data) => {
 const sanitizeResourceDocument = (item) => {
   const data = item?.data && typeof item.data === 'object' ? item.data : {};
   const sourceValues = collectSourceValues(data);
-  const requiresAuthenticatedContent = sourceValues.some((value) => isAbsoluteHttpUrl(value));
+  const requiresAuthenticatedContent = sourceValues.some((value) => (
+    isAbsoluteHttpUrl(value) || isMediDocsStorageReference(value)
+  ));
   const safeData = Object.create(null);
 
   for (const [key, value] of Object.entries(data)) {
     const normalizedKey = key.toLowerCase().replace(/[_-]/g, '');
     if (SOURCE_LINK_FIELDS.has(normalizedKey) || normalizedKey === 'file' ||
-        ['requiresauthenticatedcontent', 'requiresfirebasestorageauth', 'legacystoragebucket', 'legacystoragepath'].includes(normalizedKey)) continue;
+        ['requiresauthenticatedcontent', 'requiresfirebasestorageauth', 'legacystoragebucket', 'legacystoragepath'].includes(normalizedKey)) {
+      // A MediDocs URI is an opaque object identifier, not a public provider URL.
+      // Preserve only the canonical file fields needed by the client to enable
+      // the authenticated content proxy; never expose external share URLs.
+      if ((normalizedKey === 'fileurl' || normalizedKey === 'filepath') &&
+          isMediDocsStorageReference(value)) {
+        safeData[key] = value.trim();
+      }
+      continue;
+    }
     if (normalizedKey === 'filepath' && isAbsoluteHttpUrl(value)) continue;
     safeData[key] = value;
   }
