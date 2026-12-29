@@ -1287,3 +1287,6 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Added a Worker regression test that registers a Backblaze account with exactly 10 GB, verifies the account remains paused, and asserts the Application Key is not stored as plaintext in the registration batch.
 - The registry migration currently models Cloudflare R2 and Backblaze B2 only; iDrive is not yet implemented in this branch and must not be represented as supported.
 - No credentials were submitted, no live account was registered, and no production D1 schema/data, Worker deployment, Render deployment, bucket, or object was changed.
+
+
+- Extended the integration branch CI workflow to execute the complete storage Worker regression suite (node --test workers/medidocs-storage-gateway/worker.test.mjs); previously CI omitted these tests, so the new 10 GB registration test would otherwise not run in pull-request validation.
