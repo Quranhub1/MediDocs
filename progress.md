@@ -117,3 +117,10 @@
 - Production Worker and production D1 remain untouched. The staging runtime's authenticated Backblaze verification and exact CPHA12 object HEAD/GET have not yet been run after this deployment because the gateway service-auth secret is not readable through the connected Cloudflare API. Do not insert or activate a production storage-object record before those checks pass.
 - GitHub Actions CI run `52522845094` has passed resource-projection regression tests and lint; the production build is still running. The PR remains open and draft.
 - Next: complete CI, then perform the authenticated staging verification and exact-object check. If verification still returns a signature error, investigate the remaining canonical request fields and the bound credential pair without exposing secret values.
+
+
+## 2026-12-29 — Qualification of SigV4 diagnosis
+- A closer lexical-order check found that the original verification query `list-type=2&max-keys=1` was already in AWS SigV4 alphabetical order (`list-type` precedes `max-keys`). Therefore the canonical-query helper deployed in Worker version 19 is valid general hardening for arbitrary multi-parameter requests, but it is not proven to fix the specific verification `SignatureDoesNotMatch` failure.
+- Staging version 19 remains deployed and the code/CI checks pass. Do not describe the Backblaze account as verified: authenticated post-deployment verification and exact-object HEAD/GET have not been completed.
+- The unresolved leading hypothesis is that the Cloudflare `B2_KEY_ID` and `B2_APPLICATION_KEY` secret values do not form the matching pair for the user-provided `medidocs` application key. Cloudflare exposes binding names but not their values; the Application Key was not provided in chat and must not be requested in plaintext.
+- Production Worker, production D1, and the CPHA12 catalogue/object records remain untouched. Next action requires securely replacing/confirming the matching key pair in staging, followed by one authenticated verification and exact-object check.
