@@ -1593,7 +1593,7 @@ const createStorageDeliveryUrl = (documentPath, options = {}) => {
   if (!gateway || !secret) throw new Error('Private MediDocs CDN delivery is not configured on this server.');
   const payload = Buffer.from(JSON.stringify({
     documentPath,
-    exp: Math.floor(Date.now() / 1000) + 180,
+    exp: Math.floor(Date.now() / 1000) + Math.max(60, Math.min(1800, Number(options.expiresInSeconds) || 180)),
     download: options.download === true,
     filename: getSafeFilename(options.filename || 'document')
   })).toString('base64url');
