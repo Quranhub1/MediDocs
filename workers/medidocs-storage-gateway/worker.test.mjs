@@ -914,3 +914,41 @@ test("B2 version deletion does not enter pending state when stored credentials c
     assert.equal(providerCalls,0);
   } finally { globalThis.fetch=originalFetch; }
 });
+
+
+test("document access is authenticated and atomically records one free view", async () => {
+  const batches = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) { return { sql, args, async first() {
+        if (sql.includes("SELECT data_json FROM firestore_documents")) {
+          return args[0] === "users/student-1"
+            ? { data_json: JSON.stringify({ banned:false, freeDocumentViewCount:0, subscriptionApproved:false, subscriptionStatus:"inactive" }) }
+            : { data_json: JSON.stringify({ status:"free", title:"Test document" }) };
+        }
+        return null;
+      } }; } };
+    },
+    async batch(statements) { batches.push(statements); return [{ meta:{changes:1} }, { meta:{changes:1} }]; }
+  };
+  const env = { MEDIDOCS_STORAGE_SECRET:"test-secret", MEDIDOCS_STORAGE_DB:db };
+  const response = await worker.fetch(new Request("https://gateway.invalid/v2/document-access", {
+    method:"POST",
+    headers:{ authorization:"Bearer test-secret", "content-type":"application/json" },
+    body:JSON.stringify({ uid:"student-1", documentPath:"RESOURCES_STUDYPEDIA/course-1/semesters/sem-1/courseunits/unit-1/documents/doc-1" })
+  }), env);
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).allowed,true);
+  assert.equal(batches.length,1);
+  assert.match(batches[0][0].sql,/INSERT OR IGNORE INTO medidocs_document_access/);
+  assert.match(batches[0][1].sql,/changes\(\)=1/);
+});
+
+test("document access endpoint rejects missing service authentication", async () => {
+  const response = await worker.fetch(new Request("https://gateway.invalid/v2/document-access", {
+    method:"POST",
+    headers:{ "content-type":"application/json" },
+    body:JSON.stringify({ uid:"student-1", documentPath:"RESOURCES_STUDYPEDIA/course-1/semesters/sem-1/courseunits/unit-1/documents/doc-1" })
+  }), { MEDIDOCS_STORAGE_SECRET:"test-secret", MEDIDOCS_STORAGE_DB:{} });
+  assert.equal(response.status,401);
+});
