@@ -1017,4 +1017,4 @@ export default {
   }
 };
 
-export { validS3Endpoint, isVersionedS3Provider, s3CompatibleFetch, verifyAccount };
+export { validS3Endpoint, isVersionedS3Provider, s3CompatibleFetch, verifyAccount, providerInventoryPage };
