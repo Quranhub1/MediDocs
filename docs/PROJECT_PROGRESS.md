@@ -1474,3 +1474,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Latest CI run #1038 exposed a test-harness dead wait: the route awaited `stream.pipeline()`, which already resolves only after the response stream finishes, while the test then attached a new `finish` listener after completion. That listener could never fire and caused the test runner to cancel the remaining case.
 - Removed the redundant post-handler finish wait; assertions now run after the route's awaited pipeline has completed. This changes test synchronization only, not production delivery behavior.
 - Fix commit: `e7a1f0707596913860ac97b04bbe35c2eb66c93d`. A fresh CI run on this commit is required. PR #92 remains draft/open/unmerged; staging and production services/data remain unchanged.
+
+
+### 2026-12-29 — Firestore export resume preflight after quota reset
+
+- Rechecked the production D1 database read-only before resuming the paused Firestore export. The `firestore_documents` table currently contains **8,153 rows** (one more than the prior progress note's 8,152 copied documents).
+- Production D1 currently has the expected document table plus migration metadata tables, but `medidocs_migration_state` and `medidocs_database_meta` contain no rows. The earlier export cursor (1,396 collection paths visited; 127 outstanding) is therefore not recorded in those D1 tables and must be recovered from the original export runner's persisted checkpoint before resuming.
+- The current integration branch contains no Firestore-to-D1 exporter; `google-apps-script/Code.gs` is an email gateway, not an export runner. No connected Firebase/Firestore source-export action is available in this session. The production D1 checks were read-only; no export, overwrite, deletion, or production mutation was performed.
+- Resume gate: recover the exact original exporter entry point and its persisted cursor/state, then compare source and destination counts and resume idempotently. Do not restart from the beginning or mark the export complete based only on the D1 row count.
