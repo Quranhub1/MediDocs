@@ -32,6 +32,9 @@ jobs:
       - name: Check R2 migration runner syntax
         run: node --check scripts/migrate-d1-documents-to-r2.js
 
+      - name: Frontend regression tests
+        run: CI=true npm test -- --watchAll=false --runInBand
+
       - name: Lint
         run: npx eslint src server server.js --ext .js --max-warnings 0
 
