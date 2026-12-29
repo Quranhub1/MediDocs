@@ -199,7 +199,7 @@ app.post('/api/admin/storage/backblaze/verify', async (req, res) => {
   try {
     const actor = await authenticateAdminRequest(req, res);
     if (!actor) return;
-    const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\\/+$/, '');
+    const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\/+$/, '');
     const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '');
     if (!gateway || !secret) {
       return res.status(503).json({ success: false, error: 'Private storage gateway authentication is not configured.' });
