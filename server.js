@@ -1502,6 +1502,10 @@ app.get('/api/document/content', async (req, res) => {
       if (!OFFICE_EXTENSIONS.includes(extension)) {
         return res.status(400).json({ success: false, error: 'Unsupported document type.' });
       }
+      const filename = getSafeFilename(accessResult.documentData.fileName || accessResult.documentData.filename || accessResult.documentData.name || accessResult.documentData.title || ('document.' + extension));
+      if (process.env.MEDIDOCS_STORAGE_GATEWAY_URL && process.env.MEDIDOCS_STORAGE_SECRET) {
+        return res.json({ success: true, url: createStorageDeliveryUrl(documentPath, { filename, download: false }) });
+      }
       return res.json({
         success: true,
         url: '/api/document/shared/' + createShareToken(documentPath) + '/document.' + extension
@@ -1583,27 +1587,24 @@ const streamFirebaseStorageDocument = async (sourceUrl, res, options) => {
   return stream.pipe(res);
 };
 
-const streamMediDocsStorageDocument = async (documentPath, res, options = {}) => {
+const createStorageDeliveryUrl = (documentPath, options = {}) => {
   const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\/+$/, '');
   const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '');
-  if (!gateway || !secret) throw new Error('Private MediDocs storage delivery is not configured on this server.');
-  const url = gateway + '/v2/document?documentPath=' + encodeURIComponent(documentPath);
-  const headers = { Authorization: 'Bearer ' + secret, Accept: '*/*' };
-  if (options.rangeHeader) headers.Range = options.rangeHeader;
-  const response = await fetch(url, { method: 'GET', headers, redirect: 'error', signal: AbortSignal.timeout(60000) });
-  if (!response.ok) {
-    const error = new Error(response.status === 404
-      ? 'This private document is not registered in the MediDocs storage ledger.'
-      : 'The private MediDocs storage gateway could not deliver this document.');
-    error.statusCode = response.status === 404 ? 404 : 502;
-    try { await response.body?.cancel(); } catch {}
-    throw error;
-  }
-  return streamWebResponseToExpress(response, res, {
-    filename: options.filename || 'document',
+  if (!gateway || !secret) throw new Error('Private MediDocs CDN delivery is not configured on this server.');
+  const payload = Buffer.from(JSON.stringify({
+    documentPath,
+    exp: Math.floor(Date.now() / 1000) + 180,
     download: options.download === true,
-    fallbackMime: mimeTypeFromFilename(options.filename || 'document')
-  });
+    filename: getSafeFilename(options.filename || 'document')
+  })).toString('base64url');
+  const signature = require('crypto').createHmac('sha256', secret).update(payload).digest('base64url');
+  return gateway + '/v2/document?token=' + encodeURIComponent(payload + '.' + signature);
+};
+
+const streamMediDocsStorageDocument = async (documentPath, res, options = {}) => {
+  const url = createStorageDeliveryUrl(documentPath, options);
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.redirect(302, url);
 };
 
 const sendDocument = async (documentData, req, res) => {
