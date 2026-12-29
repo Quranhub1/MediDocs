@@ -366,7 +366,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
                 {doc.title || fileName || 'Document'}
               </h3>
               <p className="text-[11px] sm:text-xs text-slate-400 truncate mt-0.5">
-                {provider ? `Source: ${provider}` : 'MediDocs Viewer'}
+                {'Source: Cloudflare Storage'}
                 {doc.courseName ? ` · ${doc.courseName}` : ''}
               </p>
             </div>
