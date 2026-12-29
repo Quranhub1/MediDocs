@@ -14,10 +14,21 @@
 - The checked-in D1 worker exposes document CRUD/query endpoints. The local migration exporter and migration checkpoint files seen in the user's working tree are not present on this GitHub branch.
 - No Firestore shutdown or production cutover was performed during this audit.
 
+## 2026-12-29 — Production storage schema repair
+
+- Compared production D1 with staging. Production was missing the storage account/bucket registry, object ledger, version inventory, and document-access tables required by the deployed storage Worker; staging already had these tables.
+- Applied repository migrations `0003_multi_account_storage.sql` through `0010_idrive_e2_provider.sql` to production D1 in order and recorded all eight in the standard `d1_migrations` ledger.
+- Verified production now has the storage account, bucket, object, event, object-version, version-inventory, and document-access tables.
+- Verified the production registry has the seeded Cloudflare R2 and Backblaze accounts and buckets. Both bucket inventories remain pending; Backblaze is paused until its provider credentials and inventory are verified.
+- Verified the storage object ledger is empty and all 7,027 resource-document records still lack an R2 `storageKey`. No document bytes have been migrated yet.
+- Fixed two defects in `scripts/migrate-d1-documents-to-r2.js`: the migration verifier now maps Cloudflare's upload response provider identifier (`r2`) to the D1 provider label (`cloudflare-r2`), and the post-upload read-back check now validates the expected provider instead of defaulting to Backblaze.
+- The production schema is now prepared for storage inventory and migration. No Firestore reads/writes have been shut down and no application traffic has been switched off Firebase.
+
 ## Next work
 
-1. Replace remaining server-side Firestore reads/writes with D1 operations, preserving authorization and transactional invariants for payments and subscriptions.
-2. Replace browser-side Firestore payment/subscription operations with authenticated server endpoints.
-3. Migrate document objects and thumbnails to Cloudflare R2, populate validated `storageKey` metadata, and replace Firebase Storage upload/list/delete paths.
-4. Verify all user/admin flows, document range/inline/download behavior, and production access controls.
-5. Remove Firestore SDK initialization and dependencies only after no runtime Firestore paths remain and production verification passes. Keep Firebase Auth unless separately migrated.
+1. Complete provider-side inventory for the production R2 bucket and the selected backup bucket; resolve Backblaze/IDrive verification separately.
+2. Run the migration script in dry-run mode against the production D1 export, review source-host distribution and unsupported sources, then migrate bounded batches to R2 with read-back checksum verification.
+3. Change authenticated document delivery to use verified R2 objects and confirm access controls, range requests, inline viewing, and download behavior.
+4. Replace remaining server-side Firestore operations with D1, including atomic payment/subscription workflows, activity reporting, admin operations, and shared-document lookups.
+5. Replace browser-side Firestore payment/subscription operations and Firebase Storage upload/list/delete helpers with authenticated APIs backed by D1/R2.
+6. Remove Firestore SDK initialization and dependencies only after no runtime Firestore paths remain and production verification passes. Keep Firebase Auth unless separately migrated.
