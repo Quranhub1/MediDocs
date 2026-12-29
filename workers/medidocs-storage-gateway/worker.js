@@ -16,7 +16,7 @@ const validS3Endpoint = bucket => {
   try { endpoint=new URL(bucket.endpoint); } catch { throw new Error("Storage provider endpoint is invalid."); }
   if(endpoint.protocol!=="https:" || endpoint.username || endpoint.password || endpoint.port || endpoint.pathname!=="/" || endpoint.search || endpoint.hash) throw new Error("Storage provider endpoint must be a clean HTTPS regional S3 origin.");
   const host=endpoint.hostname.toLowerCase(), region=String(bucket.region||"").toLowerCase();
-  const expected=isVersionedS3Provider(bucket.provider) ? /^s3\.([a-z0-9-]+)\.backblazeb2\.com$/ : bucket.provider==="idrive-e2" ? /^s3\.([a-z0-9-]+)\.idrivee2\.com$/ : null;
+  const expected=bucket.provider==="backblaze-b2" ? /^s3\.([a-z0-9-]+)\.backblazeb2\.com$/ : bucket.provider==="idrive-e2" ? /^s3\.([a-z0-9-]+)\.idrivee2\.com$/ : null;
   const match=expected && expected.exec(host);
   if(!match || !region || match[1]!==region) throw new Error("Storage provider endpoint host and configured region do not match the registered provider.");
   return endpoint;
