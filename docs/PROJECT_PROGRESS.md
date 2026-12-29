@@ -1402,3 +1402,5 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Follow-up verification-path audit found an IDrive-only block-scope defect: decrypted credentials were scoped to the initial bucket-list branch and unavailable to the subsequent versioning check. Hoisted the credential variable to the verification transaction scope and retained the same decrypted value for both signed requests.
 
 - Added an end-to-end unit test for IDrive account verification: it encrypts test credentials with the vault key, verifies the initial bucket-list request and the subsequent versioning request both use the decrypted key, and confirms account activation occurs only after versioning reports Enabled.
+
+- Added an IDrive-specific ListObjectVersions inventory test covering signed regional requests, ordinary object versions, delete markers, byte totals, and pagination completion.
