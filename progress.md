@@ -58,6 +58,23 @@
 - Opened draft PR #93 for review and CI. No merge or deployment was performed.
 
 
+
+## 2026-12-29 — Icedrive synced-folder importer
+
+- Added `scripts/import-icedrive-synced-files.js` as an operator-assisted bridge for the 127 non-sample Icedrive source records. It uses files synchronized by the official Icedrive desktop client; it does not scrape share pages, request Icedrive credentials, or depend on unsupported public-share download URLs.
+- Added a manifest export mode that lists eligible Icedrive document records from D1 and creates an explicit document-path-to-local-file mapping template. Ambiguous filenames are not auto-matched.
+- Added dry-run and apply modes. Apply requires a verified R2 bucket ID and the existing D1/storage gateway credentials supplied through environment variables; each file is size-bounded, extension-checked, PDF/Office-signature checked, uploaded to R2, read back and SHA-256 verified, then marked verified in D1.
+- Added path traversal and symlink-escape checks for mapped local files, duplicate document-path rejection, Icedrive-host validation, and MIME metadata based on file extension.
+- Updated CI to run `node --check` against both storage migration scripts.
+- No manifest was exported, no local synced files were accessed, and no objects were uploaded. This code is on the integration branch only; it has not been deployed or merged.
+
+### Icedrive importer operator sequence
+
+1. Run `node scripts/import-icedrive-synced-files.js --export-manifest --output=icedrive-import-manifest.json` from the repository with the existing D1 API environment variables configured.
+2. Fill each manifest entry's `filePath` with the matching relative path under the Icedrive desktop-sync folder. Keep ambiguous records blank until manually resolved.
+3. Run a dry run: `node scripts/import-icedrive-synced-files.js --manifest=icedrive-import-manifest.json --source-dir="C:\\Icedrive"`.
+4. Review skipped/unmapped entries and errors. Only then apply with `--apply --r2-bucket-id=<verified-production-R2-bucket-id>` and the existing D1 and storage gateway environment variables.
+
 ## Next work
 
 1. Run the R2 migration runner in dry-run mode against production D1, review the seven eligible direct-HTTPS records and exact-host allowlist, then migrate verified batches to R2.
