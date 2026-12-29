@@ -1216,7 +1216,7 @@ test("credential rotation rejects missing accounts and duplicate fingerprints", 
 
 test("credential rotation rejects malformed payloads without writing", async () => {
   let writes=0;
-  const db={prepare(sql){return {bind(){return {async first(){return {id:"a",provider:"idrive-e2",bucket_id:"b"};}};}};},async batch(){writes++;}};
+  const db={prepare(sql){return {bind(){return {async first(){return sql.includes("SELECT a.id,a.provider,b.id")?{id:"a",provider:"idrive-e2",bucket_id:"b"}:null;}};}};},async batch(){writes++;}};
   const response=await rotateAccountCredentials(new Request("https://gateway.test",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({keyId:"bad key",applicationKey:"secret"})}),{MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_VAULT_KEY:Buffer.alloc(32,1).toString("base64")},"a");
   assert.equal(response.status,400);
   assert.equal(writes,0);
