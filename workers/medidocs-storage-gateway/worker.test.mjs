@@ -580,6 +580,50 @@ test("new storage account and registration audit event commit atomically while a
 });
 
 
+test("Backblaze account registration accepts the confirmed 10 GB allocation and keeps credentials encrypted", async () => {
+  let batchStatements = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) { return { sql, args }; } };
+    },
+    async batch(statements) {
+      batchStatements = statements;
+      return statements.map(() => ({ success: true }));
+    }
+  };
+  const env = {
+    MEDIDOCS_STORAGE_SECRET: "test-secret",
+    MEDIDOCS_STORAGE_VAULT_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    MEDIDOCS_STORAGE_DB: db
+  };
+  const response = await worker.fetch(new Request("https://gateway.invalid/v1/admin/accounts", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer test-secret",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({
+      provider: "backblaze-b2",
+      label: "MediDocs B2 10 GB",
+      accountEmail: "storage@example.test",
+      bucketName: "medidocs2",
+      endpoint: "https://s3.us-east-005.backblazeb2.com",
+      region: "us-east-005",
+      keyId: "test-key-id",
+      applicationKey: "test-application-key",
+      capacityBytes: 10000000000
+    })
+  }), env);
+  assert.equal(response.status, 201);
+  const payload = await response.json();
+  assert.equal(payload.account.status, "paused");
+  assert.equal(payload.bucket.capacityBytes, 10000000000);
+  assert.equal(batchStatements.length, 3);
+  assert.notEqual(batchStatements[0].args[4], "test-application-key");
+  assert.notEqual(batchStatements[0].args[5], "test-application-key");
+  assert.equal(batchStatements[1].args[5], 10000000000);
+});
+
 function inventorySetup(providerObjects, ledger={count:1,bytes:7,pending:0}) {
   const bucket={id:"r2-main",account_id:"account-1",provider:"cloudflare-r2",bucket_name:"medidocs-files",enabled:1,capacity_bytes:9500000000,used_bytes:7,reserved_bytes:0,inventory_scan_id:null,inventory_scan_cursor:null,inventory_scan_object_count:0,inventory_scan_bytes:0,account_status:"active"};
   const statements=[];
