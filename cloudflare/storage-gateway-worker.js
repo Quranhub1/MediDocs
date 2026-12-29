@@ -497,6 +497,8 @@ async function reconcileB2VersionDelete(request,env) {
 async function dynamicObject(request,env,url) {
   const key=validKey(url.searchParams.get("key"));
   if(!key) return json({success:false,error:"A valid object key is required."},400);
+  const documentPath=String(url.searchParams.get("documentPath")||"").trim();
+  if(documentPath && (documentPath.length>1024 || !documentPath.startsWith("RESOURCES_STUDYPEDIA/") || documentPath.split("/").some(part=>!part || part==="." || part===".."))) return json({success:false,error:"A valid MediDocs document path is required."},400);
   if(request.method==="PUT") {
     const length=Number(request.headers.get("content-length")||0);
     if(length>MAX_BYTES) return json({success:false,error:"Maximum upload size is 25 MiB."},413);
@@ -574,8 +576,8 @@ async function dynamicObject(request,env,url) {
         const now=new Date().toISOString();
         const finalizeStatements=[
           env.MEDIDOCS_STORAGE_DB.prepare(
-            "UPDATE medidocs_storage_objects SET provider=?,account_id=?,bucket_id=?,size_bytes=?,content_type=?,etag=?,visibility=?,state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE object_key=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)"
-          ).bind(bucket.provider,bucket.account_id,bucket.id,bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",result.etag,url.searchParams.get("visibility")==="public"?"public":"private",now,key,bucket.id),
+            "UPDATE medidocs_storage_objects SET provider=?,account_id=?,bucket_id=?,size_bytes=?,content_type=?,etag=?,visibility=?,document_path=COALESCE(?,document_path),state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE object_key=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)"
+          ).bind(bucket.provider,bucket.account_id,bucket.id,bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",result.etag,url.searchParams.get("visibility")==="public"?"public":"private",documentPath||null,now,key,bucket.id),
           env.MEDIDOCS_STORAGE_DB.prepare(
             "UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=? AND changes()=1"
           ).bind(reserveBytes,usageDelta,now,bucket.id),
