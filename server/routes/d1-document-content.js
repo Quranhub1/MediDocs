@@ -65,6 +65,7 @@ module.exports = function registerD1DocumentContentRoutes(app, { adminAuth, d1Cl
       target.searchParams.set('token', payload + '.' + signature);
       res.setHeader('Cache-Control', 'private, no-store');
       res.setHeader('Referrer-Policy', 'no-referrer');
+      if (String(req.query.link || '') === '1') return res.json({ success: true, url: target.toString() });
       return res.redirect(302, target.toString());
     } catch (error) {
       console.error('[D1_DOCUMENT] Cloudflare document delivery failed:', error?.message || error);
