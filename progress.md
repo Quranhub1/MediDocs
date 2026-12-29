@@ -77,3 +77,12 @@
 - Uploaded Worker version 13 (4ecd2f31-5a47-4da2-ae0c-358e74909098) and deployed it to staging at 100% traffic (deployment bc48fec9-322e-4a13-a04b-77cabcee08aa). Cloudflare deployment and settings APIs confirm the active version and expected bindings.
 - Production Worker and production D1 were not changed. The staging health endpoint has not yet been re-queried after version 13; Backblaze account verification and exact-object HEAD/GET remain pending. Do not activate the account or register the object until those runtime checks pass.
 - Next: recheck staging /health, then perform authenticated staging-only account verification; add/use an authenticated exact-key HEAD check for the CPHA12 object and register only measured provider metadata.
+
+
+## 2026-12-29 — Staging Backblaze verification rejected (HTTP 403)
+- Re-ran the authenticated staging account verification after Worker version 13 was deployed and the public health check confirmed all required bindings are present.
+- The gateway service-secret authentication succeeded, but the Backblaze S3 ListObjectsV2 request returned HTTP 403. The staging account is therefore marked invalid; its last_verified_at remains null and bucket inventory remains pending.
+- Inspected the deployed source and confirmed the verification path signs a bucket-level ListObjectsV2 request using the configured B2 key ID/application-key pair. The registry points to bucket medidocs-archive at the matching us-east-005 endpoint. Cloudflare settings confirm both B2 secret bindings exist, but secret values are intentionally not readable.
+- Staging D1 schema confirms the storage-object ledger is available. No object row was inserted and no size, ETag, or content type was fabricated. Production account, production D1, and production Worker remain untouched.
+- Likely causes are a mismatched key ID/application-key pair, a key scoped to another bucket, or missing Backblaze listFiles capability. For this gateway's planned upload/read/inventory lifecycle, confirm the application key is restricted to medidocs-archive and includes listFiles, readFiles, and writeFiles; include deleteFiles only if MediDocs should manage provider-side deletions. Never share the application-key secret in chat.
+- Next: correct the B2 application-key configuration through the secure secret-binding path, rerun staging verification, then perform an authenticated HEAD on the exact CPHA12 object and register only measured metadata. Do not activate production or mark the object ready before those checks pass.
