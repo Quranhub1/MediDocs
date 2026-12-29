@@ -350,3 +350,13 @@
 - Raised the Worker token-validation upper bound to 3,600 seconds so it accepts the bounded 30-minute Office token. Signature verification, expiry enforcement, D1 private-object readiness checks, and Firebase entitlement checks remain in place.
 - Commits: Worker validator `68fb821d76b10789f41adfd05088bdbf0a839157`; configurable server token TTL `6dc70ea704a5361dde2dde7a21f8783754a7fa65`; Office route TTL `6bda0f590ca3ee943a173fadc29a6dd10ad5c3fd`.
 - Deployment and real Microsoft Office viewer retrieval are still pending verification. The Worker source change must be deployed to the production gateway as well as the app server before the fix is live end-to-end.
+
+
+## 2026-12-29 — Private document service-auth rejection follow-up
+- Production Render logs for the CPHA12 request at 17:09:11 UTC show `/api/document/content` reached the Express handler and the Worker returned HTTP 401 with `Unauthorized or expired document delivery link.` The Firestore client permission errors are separate and were intentionally left untouched.
+- The production Worker was confirmed on version 10 at 100% traffic with its production D1, MediDocs R2, Backblaze B2 configuration, and secret bindings present.
+- Normalized whitespace around `MEDIDOCS_STORAGE_SECRET` in the Express signer/proxy and Worker secret comparison/token verifier. This is a defensive normalization only; no secret values were read, rotated, or changed.
+- App source commit: `087675ed942c659a0e61457174effe40a8f55ac3`. Worker source commit: `967d51732f41f05766f90dd7219963a5a639bf8d`.
+- CI run `52572019937` passed resource projection regression tests, ESLint, production build, and build-output verification.
+- Render deployment `depcpujra9lscs73f083fg` is live on the app commit. Cloudflare Worker version 11 (`e811fde9-a4cb-4579-86c8-cd63c17079b0`) is deployed at 100% traffic via deployment `6c4d4afe-df39-4291-b09e-24e527431686`; existing secret bindings were preserved.
+- End-to-end verification is still pending: re-request the private CPHA12 PDF through `/api/document/content` and verify successful bytes, Range handling, and Download disposition. Do not claim the issue fixed until the request succeeds.
