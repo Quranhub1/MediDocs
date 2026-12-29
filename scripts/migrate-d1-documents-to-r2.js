@@ -41,7 +41,8 @@ function parseArgs(argv) {
     if (!host || host.includes('/') || host.includes(':') || host.startsWith('.') || host.endsWith('.')) throw new Error('Invalid --allow-host value');
   }
   if (options.apply && options.allowHosts.length === 0) throw new Error('--apply requires at least one explicit --allow-host=<exact-host> allowlist entry');
-  if (options.apply && (!options.r2BucketId || !options.b2BucketId || options.r2BucketId === options.b2BucketId)) throw new Error('--apply requires distinct --r2-bucket-id and --b2-bucket-id values from a verified hardened storage registry');
+  if (options.apply && !options.r2BucketId) throw new Error('--apply requires --r2-bucket-id from a verified hardened storage registry');
+  if (options.apply && options.b2BucketId && options.r2BucketId === options.b2BucketId) throw new Error('--r2-bucket-id and --b2-bucket-id must identify different buckets');
   return options;
 }
 
@@ -184,7 +185,7 @@ async function ensureProviderCopy(baseUrl, secret, key, bucketId, bytes, content
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
-    process.stdout.write('Dry run: node scripts/migrate-d1-documents-to-r2.js --limit=10 --offset=0\\nApply: requires --apply, explicit --allow-host values, and distinct verified --r2-bucket-id / --b2-bucket-id values. Requires the hardened /v2/object gateway and its applied D1 schema.\\n');
+    process.stdout.write('Dry run: node scripts/migrate-d1-documents-to-r2.js --limit=10 --offset=0\\nApply: requires --apply, explicit --allow-host values, and a verified --r2-bucket-id value; optional --b2-bucket-id adds a verified Backblaze backup. Requires the hardened /v2/object gateway and its applied D1 schema.\\n');
     return;
   }
   const d1Url = String(process.env.MEDIDOCS_D1_API_URL || '').replace(/\/+$/, '');
@@ -223,7 +224,9 @@ async function main() {
         continue;
       }
       const data = document.data && typeof document.data === 'object' ? document.data : {};
-      if (data.storageKey && data.storageProvider === 'cloudflare-r2' && data.storageBackupKey && data.storageBackupProvider === 'backblaze-b2' && data.storageSha256) {
+      const r2AlreadyVerified = data.storageKey && data.storageProvider === 'cloudflare-r2' && data.storageR2Verified === true && data.storageSha256;
+      const backupAlreadyVerified = data.storageBackupKey && data.storageBackupProvider === 'backblaze-b2' && data.storageB2Verified === true;
+      if (r2AlreadyVerified && (!options.b2BucketId || backupAlreadyVerified)) {
         counters.alreadyStored += 1;
         continue;
       }
@@ -262,24 +265,27 @@ async function main() {
         // Separate keys are required because its object ledger pins an existing key to one provider.
         await ensureProviderCopy(storageUrl, storageSecret, r2Key, options.r2BucketId,
           downloaded.bytes, downloaded.contentType, sha256, 'cloudflare-r2');
-        await ensureProviderCopy(storageUrl, storageSecret, b2Key, options.b2BucketId,
-          downloaded.bytes, downloaded.contentType, sha256, 'backblaze-b2');
+        const storageMetadata = {
+          storageKey: r2Key,
+          storageProvider: 'cloudflare-r2',
+          storageSha256: sha256,
+          storageContentType: downloaded.contentType,
+          storageSizeBytes: downloaded.bytes.byteLength,
+          storageMigratedAt: new Date().toISOString(),
+          storageMigrationVersion: 2,
+          storageR2Verified: true
+        };
+        if (options.b2BucketId) {
+          await ensureProviderCopy(storageUrl, storageSecret, b2Key, options.b2BucketId,
+            downloaded.bytes, downloaded.contentType, sha256, 'backblaze-b2');
+          storageMetadata.storageBackupKey = b2Key;
+          storageMetadata.storageBackupProvider = 'backblaze-b2';
+          storageMetadata.storageB2Verified = true;
+        }
         await d1('/v1/documents/write', {
           path: document.path,
           merge: true,
-          data: {
-            storageKey: r2Key,
-            storageProvider: 'cloudflare-r2',
-            storageBackupKey: b2Key,
-            storageBackupProvider: 'backblaze-b2',
-            storageSha256: sha256,
-            storageContentType: downloaded.contentType,
-            storageSizeBytes: downloaded.bytes.byteLength,
-            storageMigratedAt: new Date().toISOString(),
-            storageMigrationVersion: 2,
-            storageR2Verified: true,
-            storageB2Verified: true
-          }
+          data: storageMetadata
         });
         counters.uploadedAndVerified += 1;
       } catch (error) {
@@ -295,7 +301,7 @@ async function main() {
     sourceOffset: options.offset,
     limit: options.limit,
     allowlistedHosts: [...allowedHosts],
-    providerBucketIds: options.apply ? { r2: options.r2BucketId, backblazeB2: options.b2BucketId } : undefined,
+    providerBucketIds: options.apply ? { r2: options.r2BucketId, ...(options.b2BucketId ? { backblazeB2: options.b2BucketId } : {}) } : undefined,
     counters,
     errors
   }, null, 2) + '\n');
