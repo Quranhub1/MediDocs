@@ -236,7 +236,12 @@ async function verifyAccount(env,accountId) {
         (row.id==="b2-primary-account"&&row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
       if(!credentials) throw new Error("Storage credentials are unavailable.");
       const response=await s3CompatibleFetch("GET",row,"",credentials,null,null,"list-type=2&max-keys=1");
-      if(!response.ok) throw new Error("S3-compatible bucket verification returned HTTP "+response.status+". Check the key scope and bucket-list permission.");
+      if(!response.ok) {
+        const providerBody=(await response.text()).slice(0,4096);
+        const providerCode=xmlValue(providerBody,"Code")||"unknown";
+        const providerMessage=xmlValue(providerBody,"Message")||"No provider message returned.";
+        throw new Error("Backblaze S3 verification HTTP "+response.status+" ("+providerCode+"): "+providerMessage);
+      }
     }
     const now=new Date().toISOString();
     if(row.provider==="idrive-e2") {
