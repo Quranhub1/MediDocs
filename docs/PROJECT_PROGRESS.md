@@ -1268,3 +1268,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - A direct read-only D1 schema query using the previously recorded database identifier returned Cloudflare 404 (database not found). The Worker architecture response surfaced a different-looking D1 identifier; resolve the authoritative database identifier and inspect the live schema before attempting account registration.
 - No new account credentials were submitted, no endpoint was called successfully, and no production D1 row, Worker secret, bucket, object, deployment, or allocation was changed.
 - Next: resolve the exact live D1 database identifier; verify the deployed Worker version and registration/vault support; confirm the bucket-specific S3 endpoint from Backblaze account metadata; then register the account paused with a 10 GB allocation through the encrypted credential-vault flow. Keep the Application Key out of chat and logs.
+
+
+### Live prerequisite check — corrected database ID and schema finding (2026-12-29)
+
+- Resolved the production D1 database UUID directly from Cloudflare's D1 database list: `602c38c7-5b97-4891-9a16-d8b928cc538c`. The earlier failed query used an incorrectly transcribed UUID; no database mutation occurred.
+- Read-only query against the correct production database found only `firestore_documents` and `medidocs_storage_usage` among tables matching storage/document names. The required multi-account storage registry and account-registration schema are not present.
+- The deployed storage Worker architecture inspection confirms R2 and D1 bindings, but does not expose a deployed multi-account B2 account registry or credential-vault readiness. Treat new-account registration as blocked until the compatible Worker and ordered D1 schema are deployed through the approved rollout.
+- The requested 10 GB allocation is recorded. Region is not a placement constraint, but the exact bucket S3 endpoint remains required for a valid Backblaze connection and must be obtained from the bucket's actual Backblaze region rather than guessed.
+- No production changes were made. Keep the new account unregistered/unallocated pending the implementation and deployment gate.
