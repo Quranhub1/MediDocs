@@ -1449,3 +1449,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - CI run 52475689719 had passed resource projection tests, Storage Worker tests, migration-runner syntax and lint; its production build was still in progress at last inspection. The workflow change is now on the PR head and requires a fresh CI run.
 - Office preview remains intentionally unimplemented until the signed, expiring external-viewer delivery flow is designed and tested. The current Express content endpoint does not implement link=1, so Microsoft Office preview must not be represented as working. No private file is exposed to a third-party viewer.
 - Production remains unchanged; PR #92 remains draft/unmerged; no provider accounts, credentials, or document migrations were activated.
+
+### 2026-12-29 — Frontend CI regression correction
+
+- Inspected failed CI run 52475929833 on the integration branch. The resource projection suite, all 47 Storage Worker tests, and migration-runner syntax check passed; the newly enabled Jest suite exposed one real failing assertion.
+- Root cause: `getDocumentFullPath` stripped leading slashes from stored full paths but did not strip trailing slashes, despite the normalization contract and regression test.
+- Corrected `src/utils/documentActions.js` to trim both leading and trailing path separators before validating the canonical eight-segment resource path.
+- Fix commit: `a7afc8f52235b947e1ea82c4c50108cd6c7a7aa7`. Fresh CI must pass on this exact head; lint and production build were skipped in the failing run because Jest failed first.
+- PR #92 remains open, draft, and based on `migration/cloudflare-user-data-api`; it is not merged to `main`. Production Worker, D1, Render, credentials, and documents remain unchanged.
+- Office preview remains unsupported pending a signed, short-lived external-viewer access design. Do not expose private document URLs to Microsoft or another external viewer without explicit review.
