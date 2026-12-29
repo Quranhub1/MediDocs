@@ -239,6 +239,69 @@ app.post('/api/admin/storage/backblaze/verify', async (req, res) => {
   }
 });
 
+app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '25mb' }), async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\\/+$/, '');
+    const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '');
+    if (!gateway || !secret) return res.status(503).json({ success: false, error: 'Private storage gateway authentication is not configured.' });
+
+    const key = String(req.query.key || '').trim();
+    const documentPath = String(req.query.documentPath || '').trim();
+    const allowedPath = /^RESOURCES_STUDYPEDIA\\/[^/]+\\/semesters\\/[^/]+\\/courseunits\\/[^/]+\\/documents\\/[^/]+$/.test(documentPath);
+    if (!key || key.length > 1024 || key.startsWith('/') || key.split('/').some((part) => !part || part === '.' || part === '..') || !allowedPath) {
+      return res.status(400).json({ success: false, error: 'A valid storage key and MediDocs document path are required.' });
+    }
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).json({ success: false, error: 'The upload body is empty.' });
+    if (req.body.length > 25 * 1024 * 1024) return res.status(413).json({ success: false, error: 'Maximum upload size is 25 MiB.' });
+
+    const target = new URL(gateway + '/v2/object');
+    target.searchParams.set('key', key);
+    target.searchParams.set('documentPath', documentPath);
+    target.searchParams.set('visibility', 'private');
+    const upstream = await fetch(target, {
+      method: 'PUT',
+      headers: {
+        Authorization: 'Bearer ' + secret,
+        'Content-Type': String(req.headers['content-type'] || 'application/octet-stream').slice(0, 120),
+        'Content-Length': String(req.body.length)
+      },
+      body: req.body,
+      redirect: 'error',
+      signal: AbortSignal.timeout(120000)
+    });
+    const result = await upstream.json().catch(() => ({}));
+    if (!upstream.ok || result.success !== true || result.objectId == null || result.provider == null || result.bucketId == null) {
+      console.error('[ADMIN_STORAGE_UPLOAD] Gateway upload failed:', upstream.status, String(result.error || 'Storage gateway rejected upload').slice(0, 300));
+      return res.status(upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502).json({
+        success: false,
+        error: String(result.error || 'Storage gateway upload failed.').slice(0, 300),
+        reconciliationRequired: result.reconciliationRequired === true
+      });
+    }
+    await writeAdminAuditLog(actor, 'storage.document.uploaded', 'storage_object', result.objectId, req, {
+      provider: result.provider,
+      bucketId: result.bucketId,
+      key,
+      sizeBytes: result.size
+    });
+    return res.status(201).json({
+      success: true,
+      objectId: result.objectId,
+      provider: result.provider,
+      bucketId: result.bucketId,
+      key: result.key,
+      sizeBytes: result.size,
+      etag: result.etag || '',
+      version: result.version || ''
+    });
+  } catch (error) {
+    console.error('[ADMIN_STORAGE_UPLOAD] Upload request failed:', error?.message || error);
+    return res.status(502).json({ success: false, error: 'Unable to complete the storage upload.' });
+  }
+});
+
 app.get('/api/admin/audit-logs', async (req, res) => {
   try {
     const actor = await authenticateAdminRequest(req, res);
