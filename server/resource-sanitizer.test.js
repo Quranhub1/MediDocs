@@ -82,7 +82,11 @@ test('MediDocs-managed object references survive the public index as authenticat
       mimeType: 'application/pdf',
       storageProvider: 'backblaze-b2',
       storageObjectId: 'private-object-id',
-      storageObjectKey: 'documents/course-a/sem-1/unit-a/123_anatomy.pdf'
+      storageObjectKey: 'documents/course-a/sem-1/unit-a/123_anatomy.pdf',
+      storageKey: 'documents/course-a/sem-1/unit-a/123_anatomy.pdf',
+      bucketName: 'medidocs-archive',
+      fileId: 'private-provider-file-id',
+      sha1: 'private-provider-checksum'
     }
   });
 
@@ -95,6 +99,10 @@ test('MediDocs-managed object references survive the public index as authenticat
   assert.equal('storageObjectId' in result, false);
   assert.equal('storageObjectKey' in result, false);
   assert.equal('storageProvider' in result, false);
+  assert.equal('storageKey' in result, false);
+  assert.equal('bucketName' in result, false);
+  assert.equal('fileId' in result, false);
+  assert.equal('sha1' in result, false);
 });
 
 test('external provider URLs remain stripped even when a MediDocs reference is also present', () => {
