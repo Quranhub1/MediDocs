@@ -238,3 +238,13 @@
 - The regulator source commits are already directly on `main`; no merge request is required. GitHub CI for regulator commit `ebbd00430fa69fb6ea0e01d06e9b10065d72c5a4` passed the resource projection regression tests but failed the repository-wide ESLint step on an unclosed JSX `<section>` in `src/components/AdminDashboard.js`; production build was skipped.
 - Added the missing closing `</section>` in commit `a41fd5344b604c3ce7da40647e0ff1570a224e07` to restore JSX parsing. This is a syntax-only repair; no admin behavior was changed.
 - CI must be rerun against the updated `main` before deployment. No Worker deployment or production D1 mutation has been made.
+
+
+## 2026-12-29 — D1-routed private document delivery and protected edge cache
+- Updated `cloudflare/storage-gateway-worker.js` on `main` in commit `88474464706af0a942ad4819578fe6b14b95fd7e`.
+- Private `/v2/document` lookup now retrieves the D1 storage object ID, object key, and update version. It passes the exact object ID into the provider lookup, avoiding ambiguous object-key-only resolution when keys collide across storage buckets.
+- Added a protected Worker Cache API path for full private-document GET responses. Every request must pass the existing service-secret check and a fresh D1 lookup confirming the document path still maps to a ready, private object. Cache keys include document path, D1 object ID, and D1 updated_at version.
+- Cache hits return the object only after the D1 state check. Object replacement naturally gets a new cache key; deleted or visibility-changed records fail the D1 check before cache access. Range requests and cache-unavailable/error cases bypass cache and stream from the registered provider.
+- The application-facing response remains `Cache-Control: private, no-store`; only the Worker-internal Cache API copy receives a five-minute shared-cache TTL. Firebase authentication, subscription eligibility, and free-view accounting remain in the Express `/api/document/content` flow before it calls the service-only Worker endpoint. The signed Office-viewer share endpoint retains its existing short-lived token gate.
+- Read Online and Download continue to use the same authenticated document-content route; the existing `download=1` option changes Content-Disposition without changing provider selection.
+- Not deployed. Runtime checks still required for R2 and B2 full reads, range reads, cache MISS/HIT, replacement invalidation, deleted/visibility-changed denial, and unauthorized service requests. CI status must be checked on the latest main commit before activation.
