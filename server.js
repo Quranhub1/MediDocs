@@ -282,12 +282,18 @@ app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '
         reconciliationRequired: result.reconciliationRequired === true
       });
     }
-    await writeAdminAuditLog(actor, 'storage.document.uploaded', 'storage_object', result.objectId, req, {
-      provider: result.provider,
-      bucketId: result.bucketId,
-      key,
-      sizeBytes: result.size
-    });
+    try {
+      await writeAdminAuditLog(actor, 'storage.document.uploaded', 'storage_object', result.objectId, req, {
+        provider: result.provider,
+        bucketId: result.bucketId,
+        key,
+        sizeBytes: result.size
+      });
+    } catch (auditError) {
+      // The provider write and D1 finalization are already confirmed. An audit
+      // sink outage must not turn a completed upload into an ambiguous failure.
+      console.error('[ADMIN_STORAGE_UPLOAD] Upload succeeded but audit logging failed:', auditError?.message || auditError);
+    }
     return res.status(201).json({
       success: true,
       objectId: result.objectId,
