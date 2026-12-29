@@ -37,9 +37,9 @@
 
 ## Next work
 
-1. Complete provider-side inventory for the production R2 bucket and the selected backup bucket; resolve Backblaze/IDrive verification separately.
-2. Run the migration script in dry-run mode against the production D1 export, review source-host distribution and unsupported sources, then migrate bounded batches to R2 with read-back checksum verification.
-3. Change authenticated document delivery to use verified R2 objects and confirm access controls, range requests, inline viewing, and download behavior.
+1. Run the migration script in dry-run mode against the production D1 export, review exact eligible hosts and unsupported provider sources, then migrate bounded batches to R2 with read-back checksum verification. R2-only is supported; Backblaze backup can be added after its inventory and account are verified.
+2. Add provider-specific importers or an operator-assisted migration path for Icedrive, Google Drive, and MEGA sources that cannot be fetched safely by the direct-HTTPS runner.
+3. Change authenticated document delivery to stream directly from the Cloudflare Worker/R2 edge after access checks, then verify range requests, inline viewing, downloads, and cache isolation.
 4. Replace remaining server-side Firestore operations with D1, including atomic payment/subscription workflows, activity reporting, admin operations, and shared-document lookups.
 5. Replace browser-side Firestore payment/subscription operations and Firebase Storage upload/list/delete helpers with authenticated APIs backed by D1/R2.
 6. Remove Firestore SDK initialization and dependencies only after no runtime Firestore paths remain and production verification passes. Keep Firebase Auth unless separately migrated.
