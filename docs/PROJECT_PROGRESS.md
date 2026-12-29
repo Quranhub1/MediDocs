@@ -1376,3 +1376,15 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - GitHub Actions CI run #1003 completed successfully on PR #92 head `9cdfd2c8153b39f20848e0dd0324a57f73d4725d`.
 - Further source review confirms IDrive e2 is not yet a usable storage backend: registration encrypts its S3 credentials, but verification intentionally leaves it paused; upload selection, provider inventory/version accounting, and other lifecycle paths remain B2-specific. Do not register real IDrive credentials, activate it, or allocate documents until those paths are made provider-neutral and covered by tests.
 - Production remains unchanged. PR #92 remains draft and unmerged.
+
+
+### 2026-12-29 — Provider-neutral S3 lifecycle implementation (integration branch)
+
+- Replaced the B2-named dynamic S3 request path with a provider-neutral S3-compatible request adapter used by registered Backblaze B2 and IDrive e2 buckets. It signs requests using each account's encrypted credentials and the bucket's configured region.
+- Added strict endpoint validation: HTTPS only, no embedded credentials/ports/path/query/fragment, and exact provider-specific regional host matching. This prevents arbitrary endpoint routing and rejects provider/region mismatches before a network request.
+- Unified B2 and IDrive under the versioned-S3 lifecycle contract: upload version IDs are recorded, overwrites remain blocked pending safe historical-version retirement, inventory uses S3 ListObjectVersions, and exact historical-version deletion/reconciliation use provider version IDs.
+- IDrive account verification now checks the bucket's versioning configuration. Accounts remain paused unless versioning is enabled; the upload path rechecks versioning before sending each IDrive PUT so a later suspension cannot silently break version accounting.
+- Added regression tests for accepted B2/IDrive regional endpoints, wrong-provider hosts, HTTP endpoints, credential-bearing endpoints, host suffix spoofing, and versioned-provider classification.
+- Public IDrive e2 S3 API documentation lists ListObjectVersions, Get Bucket Versioning, and Put Bucket Versioning; it also states that versioning can be suspended but not fully disabled. MediDocs does not silently change the user's bucket configuration; enable versioning in the provider console before verification.
+- GitHub Actions CI was queued for the endpoint-validation/test commit (run #1007) at the time of this entry; the latest upload guard commit requires its own CI result. No real provider credentials were submitted, no IDrive/B2 account was registered or activated, and no production or staging Worker/D1 resource was changed.
+- PR #92 remains draft and unmerged. Production remains unchanged.
