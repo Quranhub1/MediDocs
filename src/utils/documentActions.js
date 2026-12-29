@@ -25,6 +25,11 @@ export const getDocumentUrl = (doc) => {
   for (const candidate of candidates) {
     if (typeof candidate !== 'string' || !candidate.trim()) continue;
     const url = candidate.trim();
+    // MediDocs storage references are identifiers, not public URLs. Keep
+    // them intact so the authenticated D1-backed content proxy can resolve them.
+    if (url.startsWith('medidocs-storage://') && url.length > 'medidocs-storage://'.length) {
+      return url;
+    }
     try {
       const parsed = new URL(url, window.location.origin);
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
@@ -63,6 +68,7 @@ export const getDocumentHostName = (value) => {
 };
 
 export const isCloudDocumentUrl = (value) => {
+  if (typeof value === 'string' && value.trim().startsWith('medidocs-storage://')) return true;
   const host = getDocumentHostName(value);
   return Boolean(
     host === 'icedrive.net' ||
