@@ -9,6 +9,7 @@ const hash = async v => hex(await crypto.subtle.digest("SHA-256", v));
 const hmac = (k,v) => crypto.subtle.sign("HMAC", k, enc.encode(v));
 const importHmac = raw => crypto.subtle.importKey("raw", raw, {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
 const awsEncode = s => encodeURIComponent(s).replace(/[!'()*]/g,c=>"%"+c.charCodeAt(0).toString(16).toUpperCase());
+const canonicalQueryString = url => [...url.searchParams.entries()].map(([name,value])=>[awsEncode(name),awsEncode(value)]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:a[1]<b[1]?-1:a[1]>b[1]?1:0).map(([name,value])=>name+"="+value).join("&");
 const equal = (a,b) => { a=enc.encode(String(a||"")); b=enc.encode(String(b||"")); let d=a.length^b.length; for(let i=0;i<Math.max(a.length,b.length);i++) d|=(a[i]||0)^(b[i]||0); return d===0; };
 const isVersionedS3Provider = provider => provider==="backblaze-b2" || provider==="idrive-e2";
 const validS3Endpoint = bucket => {
@@ -59,7 +60,7 @@ async function signAndFetch(request, env, key, bytes) {
   const date=amz.slice(0,8), payload=await hash(bytes||new ArrayBuffer(0));
   const canonicalHeaders="host:"+endpoint.host+"\n"+"x-amz-content-sha256:"+payload+"\n"+"x-amz-date:"+amz+"\n";
   const signed="host;x-amz-content-sha256;x-amz-date";
-  const canonical=[method,path,"",canonicalHeaders,signed,payload].join("\n");
+  const canonical=[method,path,canonicalQueryString(target),canonicalHeaders,signed,payload].join("\n");
   const scope=date+"/"+region+"/s3/aws4_request";
   const toSign=["AWS4-HMAC-SHA256",amz,scope,await hash(enc.encode(canonical))].join("\n");
   const kd=await hmac(await importHmac(enc.encode("AWS4"+env.B2_APPLICATION_KEY)),date);
@@ -210,7 +211,7 @@ async function s3CompatibleFetch(method,bucket,key,credentials,body,range,queryS
   const payload=await hash(body||new ArrayBuffer(0));
   const canonicalHeaders="host:"+endpoint.host+"\n"+"x-amz-content-sha256:"+payload+"\n"+"x-amz-date:"+amz+"\n";
   const signed="host;x-amz-content-sha256;x-amz-date";
-  const canonical=[method,path,queryString,canonicalHeaders,signed,payload].join("\n");
+  const canonical=[method,path,canonicalQueryString(target),canonicalHeaders,signed,payload].join("\n");
   const scope=date+"/"+region+"/s3/aws4_request";
   const toSign=["AWS4-HMAC-SHA256",amz,scope,await hash(enc.encode(canonical))].join("\n");
   const kd=await hmac(await importHmac(enc.encode("AWS4"+credentials.applicationKey)),date);
