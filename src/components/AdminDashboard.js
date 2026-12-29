@@ -193,6 +193,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
   });
   const [updatingDocument, setUpdatingDocument] = useState(false);
   const [storageFiles, setStorageFiles] = useState([]);
+  const [backblazeVerifying, setBackblazeVerifying] = useState(false);
+  const [backblazeResult, setBackblazeResult] = useState(null);
+  const [backblazeError, setBackblazeError] = useState('');
   const [loadingStorage, setLoadingStorage] = useState(false);
   const [storageFolder, setStorageFolder] = useState('');
   const [storageMessage, setStorageMessage] = useState('');
@@ -379,6 +382,36 @@ const AdminDashboard = ({ user, onViewChange }) => {
       setStorageMessage('Error loading storage files');
     }
     setLoadingStorage(false);
+  };
+
+  const verifyBackblazeAccount = async () => {
+    if (!currentUser || !isAdmin) {
+      setBackblazeError('An authenticated administrator session is required.');
+      return;
+    }
+    setBackblazeVerifying(true);
+    setBackblazeResult(null);
+    setBackblazeError('');
+    try {
+      const token = await currentUser.getIdToken();
+      const response = await fetch('/api/admin/storage/backblaze/verify', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || result.verified !== true) {
+        throw new Error(result.reason || result.error || ('Verification failed with HTTP ' + response.status));
+      }
+      setBackblazeResult(result);
+      await recordAdminAuditEvent('storage.backblaze.verified', 'storage_account', result.accountId || 'b2-primary-account', {
+        provider: result.provider || 'backblaze-b2',
+        status: result.status || 'active'
+      });
+    } catch (error) {
+      setBackblazeError(error?.message || 'Backblaze verification failed.');
+    } finally {
+      setBackblazeVerifying(false);
+    }
   };
 
   const handleDeleteStorageFile = async (filePath) => {
@@ -2126,8 +2159,32 @@ const AdminDashboard = ({ user, onViewChange }) => {
             )}
 
             {activeTab === 'storage' && (
-              <div className="bg-white rounded-xl shadow-md p-6">
-                <h2 className="text-2xl font-bold mb-6 text-gray-800">Firebase Storage</h2>
+              <div className="bg-white rounded-xl shadow-md p-6 space-y-6">
+                <section className="rounded-lg border border-slate-200 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-lg font-semibold text-gray-900">Backblaze B2 connection</h2>
+                      <p className="mt-1 text-sm text-gray-600">Verify the configured primary account against Backblaze using server-side credentials. No keys are displayed or sent to the browser.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={verifyBackblazeAccount}
+                      disabled={backblazeVerifying || !currentUser || !isAdmin}
+                      className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-gray-400"
+                    >
+                      {backblazeVerifying ? 'Verifying...' : 'Verify Backblaze credentials'}
+                    </button>
+                  </div>
+                  {backblazeResult && (
+                    <div className="mt-4 rounded-md bg-emerald-50 p-3 text-sm text-emerald-800" role="status">
+                      <p className="font-semibold">Backblaze credentials verified successfully.</p>
+                      <p>Account: {backblazeResult.accountId || 'b2-primary-account'} · Status: {backblazeResult.status || 'active'}</p>
+                    </div>
+                  )}
+                  {backblazeError && <p className="mt-4 rounded-md bg-red-50 p-3 text-sm text-red-700" role="alert">{backblazeError}</p>}
+                </section>
+                <section className="bg-white">
+                  <h2 className="text-2xl font-bold mb-6 text-gray-800">Firebase Storage</h2>
                 <div className="mb-4 flex gap-2">
                   <input
                     type="text"
