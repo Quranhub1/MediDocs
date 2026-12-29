@@ -1467,3 +1467,10 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Added `server/routes/d1-document-content.test.js` covering Firebase authentication, anonymous-account rejection, malformed path rejection, D1 gating, authenticated Worker access, byte-range forwarding, private/no-store headers, inline disposition, and rejection of non-assigned storage keys.
 - Added the new route test file to the CI resource regression test command. Latest commits: `281a154` (test file), `116a706` (test naming), `4d8e621` (CI invocation). Fresh CI is required on the latest PR head before considering this coverage validated.
 - PR #92 remains draft/open/unmerged. Production Worker, D1, Render, provider credentials, and customer documents remain unchanged.
+
+
+### 2026-12-29 — Streaming route test harness correction
+
+- Latest CI run #1038 exposed a test-harness dead wait: the route awaited `stream.pipeline()`, which already resolves only after the response stream finishes, while the test then attached a new `finish` listener after completion. That listener could never fire and caused the test runner to cancel the remaining case.
+- Removed the redundant post-handler finish wait; assertions now run after the route's awaited pipeline has completed. This changes test synchronization only, not production delivery behavior.
+- Fix commit: `e7a1f0707596913860ac97b04bbe35c2eb66c93d`. A fresh CI run on this commit is required. PR #92 remains draft/open/unmerged; staging and production services/data remain unchanged.
