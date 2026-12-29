@@ -1249,3 +1249,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Cloudflare R2 objects may use Cloudflare edge delivery. B2 and iDrive require their own supported secure gateway/proxy delivery paths; do not claim they are automatically backed by R2 or share R2's CDN behavior.
 - Icedrive remains a legacy source to be migrated into one of the three equal providers according to the document-placement policy. Do not assume every Icedrive document must land in R2, and do not delete originals until the chosen destination and application reads are verified and deletion is explicitly approved.
 - Current code status remains unchanged: PR #92's app delivery route is R2-key-centric and the integrated Worker has R2/B2 support; the complete provider-neutral resolver and iDrive adapter are not implemented. No production changes or object movements were made for this clarification.
+
+
+## 2026-12-29 — Additional Backblaze account onboarding request
+
+- User created another Backblaze bucket under a separate Backblaze account and wants its Key ID and Application Key connected to MediDocs.
+- Read-only code audit of `workers/medidocs-storage-gateway/worker.js` on `integration/cloudflare-storage-document-delivery` found an account-registration handler at `POST /v1/admin/accounts`. It accepts Backblaze account email, bucket name, regional S3 endpoint, Key ID and Application Key; the implementation encrypts credentials through the Worker credential vault before storing them in D1. New accounts are initially paused and require account verification before allocation.
+- The integration branch registration validator currently allows provider `backblaze-b2` and `cloudflare-r2`. It does not require a new Worker secret for each B2 account when the registry-based registration path is used. The legacy `B2_KEY_ID` / `B2_APPLICATION_KEY` environment variables are only a compatibility path for the fixed `b2-primary-bucket` record.
+- Safety gate: do not submit the new credentials until the deployed Worker route, compatible D1 schema, credential-vault secret and account verification path are confirmed. No credential was received or exposed; no endpoint was called; no D1 row, Worker secret, bucket, or object was changed.
+- Next step: verify deployed Worker route/version and live D1 migration readiness. Then onboard the new bucket through the authenticated registration endpoint using a secure local PowerShell prompt for the Application Key, verify the account and inventory, and enable it only after verification.
