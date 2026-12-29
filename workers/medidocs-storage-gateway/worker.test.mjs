@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 const source = await readFile(new URL("./worker.js", import.meta.url), "utf8");
 const workerModule = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
 const worker = workerModule.default;
+const { validS3Endpoint, isVersionedS3Provider } = workerModule;
 
 function setup(overrides = {}) {
   const row = {
@@ -1056,4 +1057,20 @@ test("IDrive e2 registration rejects a mismatched endpoint region before writing
   }), env);
   assert.equal(response.status, 400);
   assert.equal(writes, 0);
+});
+
+
+test("provider-neutral S3 adapter accepts only matching regional Backblaze and IDrive endpoints", () => {
+  assert.equal(validS3Endpoint({provider:"backblaze-b2",endpoint:"https://s3.us-west-004.backblazeb2.com",region:"us-west-004"}).hostname,"s3.us-west-004.backblazeb2.com");
+  assert.equal(validS3Endpoint({provider:"idrive-e2",endpoint:"https://s3.us-west-4.idrivee2.com",region:"us-west-4"}).hostname,"s3.us-west-4.idrivee2.com");
+  assert.throws(() => validS3Endpoint({provider:"idrive-e2",endpoint:"https://s3.us-west-4.backblazeb2.com",region:"us-west-4"}),/do not match/);
+  assert.throws(() => validS3Endpoint({provider:"idrive-e2",endpoint:"http://s3.us-west-4.idrivee2.com",region:"us-west-4"}),/HTTPS/);
+  assert.throws(() => validS3Endpoint({provider:"idrive-e2",endpoint:"https://s3.us-west-4.idrivee2.com.attacker.invalid",region:"us-west-4"}),/do not match/);
+  assert.throws(() => validS3Endpoint({provider:"idrive-e2",endpoint:"https://user:pass@s3.us-west-4.idrivee2.com",region:"us-west-4"}),/HTTPS/);
+});
+
+test("Backblaze and IDrive share the versioned S3 lifecycle contract", () => {
+  assert.equal(isVersionedS3Provider("backblaze-b2"),true);
+  assert.equal(isVersionedS3Provider("idrive-e2"),true);
+  assert.equal(isVersionedS3Provider("cloudflare-r2"),false);
 });
