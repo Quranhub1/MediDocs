@@ -1307,3 +1307,10 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Added a separate one-time backfill SQL file. It must only be executed after checking sqlite_master and verifying the expected export-table columns; no backfill is run automatically against an unknown schema.
 - Confirmed CI run #986 completed successfully: resource projection tests, storage Worker regression tests, migration-runner syntax check, ESLint, production build, and build-output verification all passed.
 - This is a migration safety correction only. No D1 migration has been applied and no live rows were changed.
+
+
+### 2026-12-29 — Staging document-access ledger applied
+
+- Applied the corrected core migration 0009 to the non-production medidocs-staging D1 database only. The medidocs_document_access table and its user/view-time index were created successfully.
+- Verified the migration request succeeded with D1 reporting changed_db=true. No historical backfill was attempted because staging has no firestore_documents export table.
+- Production D1 remains unchanged. No Worker or Render deployment, account registration, credentials, bucket or document operations were performed.
