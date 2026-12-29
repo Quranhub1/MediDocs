@@ -232,3 +232,9 @@
 - Applied the exact provider-plus-bucket predicate to both allocator candidate queries and both atomic pending-upload reservation checks, in addition to the account-active, bucket-enabled, inventory-verified, and capacity checks.
 - Registration now rejects any R2 or B2 bucket name other than those two MediDocs-owned buckets.
 - Follow-up commit: `ebbd00430fa69fb6ea0e01d06e9b10065d72c5a4` on `main`.
+
+
+## 2026-12-29 — Regulator test gate and JSX lint repair
+- The regulator source commits are already directly on `main`; no merge request is required. GitHub CI for regulator commit `ebbd00430fa69fb6ea0e01d06e9b10065d72c5a4` passed the resource projection regression tests but failed the repository-wide ESLint step on an unclosed JSX `<section>` in `src/components/AdminDashboard.js`; production build was skipped.
+- Added the missing closing `</section>` in commit `a41fd5344b604c3ce7da40647e0ff1570a224e07` to restore JSX parsing. This is a syntax-only repair; no admin behavior was changed.
+- CI must be rerun against the updated `main` before deployment. No Worker deployment or production D1 mutation has been made.
