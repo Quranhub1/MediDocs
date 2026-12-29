@@ -83,3 +83,14 @@
 4. Replace remaining server-side Firestore operations with D1, including atomic payment/subscription workflows, activity reporting, admin operations, and shared-document lookups.
 5. Replace browser-side Firestore payment/subscription operations and Firebase Storage upload/list/delete helpers with authenticated APIs backed by D1/R2.
 6. Remove Firestore SDK initialization and dependencies only after no runtime Firestore paths remain and production verification passes. Keep Firebase Auth unless separately migrated.
+
+
+## 2026-12-29 — Existing-document delivery inspection (IDrive E2, no migration)
+- User clarified the immediate goal: keep existing document binaries in the external object store and restore MediDocs Read Online and Download through Cloudflare; do not copy/move binaries into R2 in this phase.
+- Inspected PR #92, currently open as a draft against migration/cloudflare-user-data-api (not production main). Its latest head has two successful CI runs.
+- The PR src/utils/documentActions.js routes both Read Online and Download exclusively through /api/document/content; it no longer uses the legacy direct URL/Firebase Storage fallback. getDocumentFullPath() must resolve the canonical eight-segment MediDocs resource path.
+- The PR server/routes/d1-document-content.js rejects any document unless storageProvider is cloudflare-r2 and storageR2Verified is true. It does not accept idrive-e2 assignments.
+- The Worker privateDocumentContent() independently enforces the same R2-only restriction, requires the R2 binding, looks up only provider=cloudflare-r2 objects, and reads bytes with getFromR2(). This is the delivery blocker even though the Worker already has an S3-compatible IDrive E2 adapter for /v2/object and public assets.
+- The separate scripts/import-icedrive-synced-files.js is explicitly an Icedrive desktop-sync to R2 importer; it uploads local copies into R2 and changes document metadata. It is not the required direct IDrive E2 delivery path and must not be run for this task.
+- The staging registry currently contains two medidocs2 IDrive E2 account rows, both invalid, with pending inventory. Therefore live reads cannot be proven until the intended account credentials verify and provider inventory/object ledger is reconciled. No storage objects were moved, uploaded, deleted, or made public.
+- Next implementation: add provider-neutral private document reads for verified idrive-e2 objects using the existing S3-compatible adapter, preserve signed-token and entitlement checks, keep Cloudflare edge caching private and authorization-gated, then wire all document cards to the canonical document path. Before live enablement, inventory existing IDrive objects and map existing document records to exact object keys without changing binary locations.
