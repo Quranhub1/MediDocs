@@ -1178,3 +1178,13 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - CI failed only because ESLint treated four warnings as errors: three pre-existing unused declarations in `server.js` and the intentional control-character guard in `d1-document-content.js`.
 - Removed unused declarations and documented the targeted ESLint exception for the path-validation control-character regex.
 - No production Worker, D1 schema, Render service, or document data was changed. Awaiting CI rerun before any deployment.
+
+
+## 2026-12-29 — Document delivery integration validation
+- The second CI attempt still failed on two remaining lint warnings: an unused share-token lifetime constant and the intentional control-character validation regex. Both have now been corrected without changing route behavior.
+- Existing regression tests continued to pass (17/17) in both CI attempts; migration-runner syntax check also passed. The production build was skipped because lint failed first.
+- Audited the current storage Worker source: `/v2/document-access` and `/v2/object` are present in the integration branch; the access endpoint verifies profile/subscription state and uses a unique user/document access record for the free-view allowance.
+- Read-only inspection of the live production D1 database found none of the new storage registry or document-access tables. No migration was applied.
+- Inspected the deployed storage Worker architecture: it is currently bound to the production D1 database and `medidocs-files` R2 bucket. No Worker deployment was performed.
+- Next gate: obtain a clean CI run including lint and production build, then add explicit document-delivery and Worker access tests before any controlled schema migration or deployment.
+- Firestore export remains paused; production and `main` remain unchanged.
