@@ -971,6 +971,20 @@ export default {
     if(url.pathname==="/v2/public-assets") {
       try { return await publicAsset(request,env,url); } catch(e) { return json({success:false,error:e?.message||"Public asset delivery failed."},502); }
     }
+    if(url.pathname==="/v2/document") {
+      const auth=request.headers.get("authorization")||"";
+      if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
+      if(request.method!=="GET") return json({success:false,error:"Method not allowed."},405);
+      const documentPath=String(url.searchParams.get("documentPath")||"");
+      if(!documentPath||documentPath.length>1024||documentPath.split("/").some(part=>!part||part==="."||part===".."||/[\\\\?#]/.test(part))) return json({success:false,error:"A valid document path is required."},400);
+      try {
+        const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT object_key FROM medidocs_storage_objects WHERE document_path=? AND state='ready' AND visibility='private' LIMIT 1").bind(documentPath).first();
+        if(!row?.object_key) return json({success:false,error:"Private document is not registered in the storage ledger."},404);
+        const objectUrl=new URL("/v2/object",url.origin);
+        objectUrl.searchParams.set("key",row.object_key);
+        return await dynamicObject(new Request(objectUrl.toString(),{method:"GET",headers:request.headers}),env,objectUrl);
+      } catch(e) { return json({success:false,error:e?.message||"Private document delivery failed."},502); }
+    }
     if(url.pathname==="/v2/object") {
       const auth=request.headers.get("authorization")||"";
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
