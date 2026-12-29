@@ -159,3 +159,11 @@
 - The staging storage-gateway D1 database contains the private CPHA12 object record, but has no `firestore_documents` table. The Worker's `POST /v2/document-access` endpoint depends on that absent table and duplicates authorization logic already performed by the Node/Firebase application route; it is not the appropriate end-user authorization source in this configuration.
 - The correct integration boundary is the existing Node `/api/document/content` route: retain Firebase Admin authorization and free-view/subscription enforcement, then resolve the catalogue document's registered storage object by its document path and proxy bytes from the service-authenticated `/v2/object` gateway, forwarding Range and setting safe Content-Disposition/Content-Type headers. Do not expose the private B2 URL or service secret to clients.
 - No application code or production resources were changed in this audit. Before implementation, confirm the deployed Node service can be provisioned with the staging gateway base URL and service secret; then add isolated tests for authorized range reads, downloads, missing objects, and unauthorized users. Keep production rollout gated on staging validation and explicit approval.
+
+
+## 2026-12-29 — Private Backblaze document delivery integration
+- Added authenticated staging gateway endpoint `GET /v2/document?documentPath=...`; it resolves only ready, private objects by their registered document path and streams through the existing ledger-backed object reader.
+- Extended the existing Firebase-authenticated Node document proxy to try the private MediDocs gateway first, preserve byte-range requests, and retain the existing cloud-provider fallback when no private ledger object is registered.
+- Office temporary-share delivery now carries the signed document path into the same server-side proxy. The gateway secret remains server-only and is never sent to the browser.
+- Runtime configuration expected by the Node service: `MEDIDOCS_STORAGE_GATEWAY_URL` and `MEDIDOCS_STORAGE_SECRET`.
+- Not deployed or tested against a staging application service yet; the connected Render account currently exposes only the existing MediDocs service, which deploys from `main`. No production service settings were changed.
