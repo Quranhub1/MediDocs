@@ -1493,3 +1493,6 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 
 
 - CI run #1043 for the credential-rotation change stopped at a pre-existing document-content route regression: the handler returned 503 for an unmigrated document before checking its storage key, while the contract/test expects 409 for that document state. Reordered the configuration gate to occur after the D1 document and storage-key checks; no delivery behavior changes for migrated documents. Fresh CI is required.
+
+
+- CI run #1044 identified a test-module import omission: the credential-rotation helper was exported by the Worker but not included in the test file's named imports. Added the missing import; the route authentication test already passed. Run #1045 will validate the corrected test module.

@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 const source = await readFile(new URL("./worker.js", import.meta.url), "utf8");
 const workerModule = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
 const worker = workerModule.default;
-const { validS3Endpoint, isVersionedS3Provider, s3CompatibleFetch, verifyAccount, providerInventoryPage } = workerModule;
+const { validS3Endpoint, isVersionedS3Provider, s3CompatibleFetch, verifyAccount, providerInventoryPage, rotateAccountCredentials } = workerModule;
 
 function setup(overrides = {}) {
   const row = {
