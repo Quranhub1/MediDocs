@@ -1516,7 +1516,8 @@ app.get('/api/document/content', async (req, res) => {
   } catch (error) {
     console.error('[DOCUMENT] Authenticated cloud document request failed:', {
       documentPath,
-      error: error?.message || String(error)
+      error: error?.message || String(error),
+      authDiagnostic: error?.authDiagnostic || undefined
     });
     return res.status(error?.statusCode || 502).json({
       success: false,
@@ -1623,6 +1624,7 @@ const streamMediDocsStorageDocument = async (documentPath, res, options = {}) =>
     const payload = await response.json().catch(() => ({}));
     const error = new Error(String(payload.error || 'Private storage gateway returned HTTP ' + response.status).slice(0, 300));
     error.statusCode = response.status;
+    error.authDiagnostic = payload.authDiagnostic && typeof payload.authDiagnostic === "object" ? payload.authDiagnostic : null;
     throw error;
   }
   return await streamWebResponseToExpress(response, res, {
