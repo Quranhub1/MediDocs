@@ -1602,9 +1602,34 @@ const createStorageDeliveryUrl = (documentPath, options = {}) => {
 };
 
 const streamMediDocsStorageDocument = async (documentPath, res, options = {}) => {
-  const url = createStorageDeliveryUrl(documentPath, options);
-  res.setHeader('Cache-Control', 'private, no-store');
-  return res.redirect(302, url);
+  const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\\/+$/, '');
+  const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '');
+  if (!gateway || !secret) throw new Error('Private MediDocs storage delivery is not configured on this server.');
+
+  const target = new URL(gateway + '/v2/document');
+  target.searchParams.set('documentPath', documentPath);
+  const rangeHeader = String(options.rangeHeader || '');
+  const response = await fetch(target, {
+    method: 'GET',
+    headers: {
+      Authorization: 'Bearer ' + secret,
+      Accept: '*/*',
+      ...(rangeHeader ? { Range: rangeHeader } : {})
+    },
+    redirect: 'error',
+    signal: AbortSignal.timeout(120000)
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    const error = new Error(String(payload.error || 'Private storage gateway returned HTTP ' + response.status).slice(0, 300));
+    error.statusCode = response.status;
+    throw error;
+  }
+  return await streamWebResponseToExpress(response, res, {
+    filename: options.filename || 'document',
+    download: options.download === true,
+    fallbackMime: mimeTypeFromFilename(options.filename || 'document')
+  });
 };
 
 const sendDocument = async (documentData, req, res) => {
