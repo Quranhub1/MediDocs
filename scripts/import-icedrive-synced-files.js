@@ -11,6 +11,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const MAX_BYTES = 25 * 1024 * 1024;
+const MIME_TYPES = { pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', rtf: 'application/rtf', txt: 'text/plain', csv: 'text/csv', odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet', odp: 'application/vnd.oasis.opendocument.presentation' };
 const PAGE_SIZE = 500;
 const ALLOWED_EXTENSIONS = new Set([
   'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'rtf', 'txt',
@@ -173,7 +174,8 @@ async function importManifest(options, d1Url, d1Secret, gatewayUrl, gatewaySecre
       }
       stats.mapped += 1;
       const filePath = resolveInside(root, entry.filePath);
-      const fileStat = await fs.lstat(filePath);
+      const [realRoot, realFile, fileStat] = await Promise.all([fs.realpath(root), fs.realpath(filePath), fs.lstat(filePath)]);
+      if (realFile !== realRoot && !realFile.startsWith(realRoot + path.sep)) throw new Error('Mapped file resolves outside the source directory');
       if (!fileStat.isFile() || fileStat.isSymbolicLink()) throw new Error('Mapped source must be a regular file, not a symlink');
       if (fileStat.size < 1 || fileStat.size > options.maxBytes) throw new Error('File is empty or exceeds the configured byte limit');
       const extension = getExtension(filePath, entry);
@@ -188,8 +190,9 @@ async function importManifest(options, d1Url, d1Secret, gatewayUrl, gatewaySecre
       const storageKey = 'documents/' + crypto.createHash('sha256').update(documentPath).digest('hex') + '.r2.' + extension;
       if (!options.apply) continue;
 
+      const contentType = MIME_TYPES[extension] || 'application/octet-stream';
       const upload = await gatewayRequest(gatewayUrl, gatewaySecret, 'PUT', storageKey, bytes,
-        'application/octet-stream', options.r2BucketId);
+        contentType, options.r2BucketId);
       const uploadResult = await upload.json().catch(() => ({}));
       if (!upload.ok || !uploadResult.success || uploadResult.provider !== 'cloudflare-r2' || uploadResult.key !== storageKey) {
         throw new Error(uploadResult.error || 'Storage gateway did not confirm Cloudflare R2 upload');
@@ -202,7 +205,7 @@ async function importManifest(options, d1Url, d1Secret, gatewayUrl, gatewaySecre
           storageKey,
           storageProvider: 'cloudflare-r2',
           storageSha256: sha256,
-          storageContentType: 'application/octet-stream',
+          storageContentType: contentType,
           storageSizeBytes: bytes.byteLength,
           storageMigratedAt: new Date().toISOString(),
           storageMigrationVersion: 2,
