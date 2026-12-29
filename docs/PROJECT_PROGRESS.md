@@ -995,3 +995,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Updated `verifyAccount` to include only Backblaze's sanitized XML error code and message in the failure response, enabling distinction between signature, key, and bucket-authorization errors.
 - Uploaded Worker version 18 and deployed it to the staging Worker at 100% (deployment `de447ab1-4264-4999-b66d-97e2b2c95824`). Existing `secret_text` bindings, staging D1, R2, and B2 plain-text configuration were preserved. Production Worker and D1 remain untouched.
 - Next: rerun the authenticated staging account verification and inspect the returned provider error. Do not insert the CPHA12 object or activate production until verification and exact-object HEAD succeed.
+
+
+## 2026-12-29 — Fix SigV4 canonical query ordering
+- Inspected both Backblaze S3 signing implementations used by the staging gateway. The account-verification ListObjectsV2 request supplied `list-type=2&max-keys=1`, but the signer copied the raw query order into the SigV4 canonical request instead of sorting encoded parameter names and values as required by AWS Signature Version 4.
+- This is a concrete signing defect consistent with Backblaze's `SignatureDoesNotMatch` response; it is independent of bucket capabilities and does not require exposing or changing any secret values.
+- Added a canonical-query helper that reads the exact target URL, URI-encodes parameter names and values, sorts them, and uses the resulting canonical query in both S3 signing paths (including the legacy B2 upload/read path).
+- Committed the fix to branch `fix/backblaze-object-key-delivery` in commit `439cf2f1caddee8916b64aeebe712341d0346a4b`. No Cloudflare Worker was deployed and no production resource was changed in this step.
+- Next: allow PR CI to validate the change, deploy the passing commit to staging while preserving secret bindings, then rerun authenticated B2 verification and exact-object HEAD/GET. Keep production untouched until staging succeeds.
