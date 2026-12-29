@@ -296,3 +296,12 @@
 - Added regression tests for managed storage references and for continued removal of external provider URLs.
 - Commits on `main`: sanitizer `d011a5861cd8de96141e62e5477ed84ce375cd79`; tests `19997b47c2b35e5f9276f4c524823de0b36f2229`.
 - CI run `52564132258` was queued when this note was written. Production deployment and live button verification are pending; do not claim the buttons are fixed until CI passes, Render deploys the latest main commit, and the website's resource index is refreshed and checked.
+
+
+## 2026-12-29 — Read Online and Download action availability fix
+- Traced the disabled document actions from the featured carousel and Latest Documents components into `src/utils/documentActions.js`. Both surfaces used `getDocumentUrl(doc)` as the availability gate, so sanitized D1 resource projections with private storage metadata but no exposed provider URL were incorrectly disabled.
+- Updated the shared URL resolver to recognize authenticated private-storage metadata (`requiresAuthenticatedContent`, storage/object keys, provider, or bucket metadata) when a canonical document path is present. It returns an internal `medidocs-storage://document` marker; no provider URL, bucket credential, or secret is exposed to the browser.
+- Added the legacy lowercase `filepath` and `file_path` aliases to the URL candidate list so older catalogue records are recognized consistently.
+- The marker activates the existing authenticated `/api/document/content` flow, which retains Firebase ID-token verification, registered-account enforcement, premium/free-view checks, and server-side provider delivery. No entitlement checks were removed.
+- Committed the frontend fix directly to `main` in commits `1f7b0891bc6cc1febdfc124477a68680c9dfdf8a` and `1c022315053e3d8babdf8aed518a3096c1dabdf3`.
+- Not yet verified: production deployment completion, a real signed-in Read Online open, and a real Download response. The route's existing server-side document lookup and storage-gateway configuration still need runtime verification; button activation alone is not proof of successful file delivery.
