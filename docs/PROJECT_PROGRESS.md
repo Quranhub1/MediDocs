@@ -1209,3 +1209,13 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The Worker continues to perform its D1 ready/private lookup, exact object resolution, provider retrieval, and protected edge-cache handling. Range headers are forwarded, and the Express response preserves partial-content status and document disposition.
 - Source commit: `5a98d0e64c9273733933c27a0f86b5479ec59c2c` (`Proxy private document reads through authenticated storage gateway`).
 - Not yet verified in production: CI status and Render deployment pending; must test the target Backblaze PDF through Read Online and Download, including Range requests. Signed URLs remain used for Office viewer links and are not considered fixed by this change.
+
+
+## 2026-12-29 — Private document service-auth rejection follow-up
+- Production Render logs for the CPHA12 request at 17:09:11 UTC show `/api/document/content` reached the Express handler and the Worker returned HTTP 401 with `Unauthorized or expired document delivery link.` The Firestore client permission errors are separate and were intentionally left untouched.
+- The production Worker was confirmed on version 10 at 100% traffic with its production D1, MediDocs R2, Backblaze B2 configuration, and secret bindings present.
+- Normalized whitespace around `MEDIDOCS_STORAGE_SECRET` in the Express signer/proxy and Worker secret comparison/token verifier. This is a defensive normalization only; no secret values were read, rotated, or changed.
+- App source commit: `087675ed942c659a0e61457174effe40a8f55ac3`. Worker source commit: `967d51732f41f05766f90dd7219963a5a639bf8d`.
+- CI run `52572019937` passed resource projection regression tests, ESLint, production build, and build-output verification.
+- Render deployment `depcpujra9lscs73f083fg` is live on the app commit. Cloudflare Worker version 11 (`e811fde9-a4cb-4579-86c8-cd63c17079b0`) is deployed at 100% traffic via deployment `6c4d4afe-df39-4291-b09e-24e527431686`; existing secret bindings were preserved.
+- End-to-end verification is still pending: re-request the private CPHA12 PDF through `/api/document/content` and verify successful bytes, Range handling, and Download disposition. Do not claim the issue fixed until the request succeeds.
