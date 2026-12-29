@@ -230,7 +230,7 @@ async function rotateAccountCredentials(request,env,accountId) {
   const keyId=typeof body?.keyId==="string"?body.keyId.trim():"";
   const applicationKey=typeof body?.applicationKey==="string"?body.applicationKey:"";
   if(!body || Object.keys(body).some(key=>!["keyId","applicationKey"].includes(key)) ||
-    !keyId || keyId.length>256 || /\\s/.test(keyId) ||
+    !keyId || keyId.length>256 || /\s/.test(keyId) ||
     !applicationKey || applicationKey.length>1024 || applicationKey.trim()!==applicationKey) {
     return json({success:false,error:"A valid keyId and applicationKey are required; credentials must be supplied without extra fields or surrounding whitespace."},400);
   }
