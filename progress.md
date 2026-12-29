@@ -50,3 +50,12 @@
 - No D1 rows were mutated and no object was marked ready. Deployment remains blocked until the canonical source is deployed through a workflow that preserves existing secret values (or the secrets are securely re-provisioned).
 
 - Exercised the patched object-key validation logic against 10 cases: valid CPHA12 nested key and documents/ key accepted; absolute paths, traversal/dot segments, backslashes, empty segments, trailing slash, control characters, and overlength keys rejected. All 10 checks passed. This validates the predicate logic, not the deployed Worker runtime.
+
+
+## 2026-12-29 — Backblaze deployment-path audit
+- Re-inspected PR #95 and confirmed it remains open, draft, and mergeable; its head is `53b453d63b6683b3aa50167fe27907d653140179`.
+- Audited `.github/workflows`: the branch contains only `.github/workflows/ci.yml`. It runs regression tests, ESLint, and the frontend production build; there is no Cloudflare Worker deployment workflow.
+- Audited `package.json` and repository root: there is no Wrangler dependency, deploy script, or Wrangler configuration. The recovered Worker source is therefore not connected to a secret-preserving deployment mechanism in this repository.
+- GitHub Actions run `52516916313` passed dependency installation, resource projection regression tests, and lint; the production build was still running at the last status check. No completed CI result is claimed.
+- No Cloudflare deployment was attempted in this pass. The earlier direct upload remains rejected due to secret_text requirements. No credentials, Worker bindings, D1 rows, bucket state, or document records were changed.
+- Next safe step: establish an authorized Wrangler deployment path with existing Worker secrets preserved (or securely re-provision the required secrets), then deploy to staging and verify the exact B2 object with authenticated HEAD/GET before writing a ready object row. Do not activate the production account or publish the private bucket URL before verification.
