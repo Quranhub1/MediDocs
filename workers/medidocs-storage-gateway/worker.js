@@ -10,6 +10,17 @@ const hmac = (k,v) => crypto.subtle.sign("HMAC", k, enc.encode(v));
 const importHmac = raw => crypto.subtle.importKey("raw", raw, {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
 const awsEncode = s => encodeURIComponent(s).replace(/[!'()*]/g,c=>"%"+c.charCodeAt(0).toString(16).toUpperCase());
 const equal = (a,b) => { a=enc.encode(String(a||"")); b=enc.encode(String(b||"")); let d=a.length^b.length; for(let i=0;i<Math.max(a.length,b.length);i++) d|=(a[i]||0)^(b[i]||0); return d===0; };
+const isVersionedS3Provider = provider => provider==="backblaze-b2" || provider==="idrive-e2";
+const validS3Endpoint = bucket => {
+  let endpoint;
+  try { endpoint=new URL(bucket.endpoint); } catch { throw new Error("Storage provider endpoint is invalid."); }
+  if(endpoint.protocol!=="https:" || endpoint.username || endpoint.password || endpoint.port || endpoint.pathname!=="/" || endpoint.search || endpoint.hash) throw new Error("Storage provider endpoint must be a clean HTTPS regional S3 origin.");
+  const host=endpoint.hostname.toLowerCase(), region=String(bucket.region||"").toLowerCase();
+  const expected=isVersionedS3Provider(bucket.provider) ? /^s3\.([a-z0-9-]+)\.backblazeb2\.com$/ : bucket.provider==="idrive-e2" ? /^s3\.([a-z0-9-]+)\.idrivee2\.com$/ : null;
+  const match=expected && expected.exec(host);
+  if(!match || !region || match[1]!==region) throw new Error("Storage provider endpoint host and configured region do not match the registered provider.");
+  return endpoint;
+};
 const validKey = s => { const k=String(s||""); return k.startsWith("documents/") && k.length<=1024 && !k.includes("\\") && !/[\u0000-\u001f\u007f]/.test(k) && k.split("/").every(p=>p && p!=="." && p!=="..") ? k : ""; };
 
 async function reserveCapacity(env, provider, bytes) {
@@ -189,11 +200,10 @@ async function rollbackPendingUpload(env,existing,bucket,key,objectId,reservedBy
   ]);
   return Number(results?.[0]?.meta?.changes||0)===1 && Number(results?.[1]?.meta?.changes||0)===1;
 }
-async function dynamicB2Fetch(method,bucket,key,credentials,body,range,queryString="") {
+async function s3CompatibleFetch(method,bucket,key,credentials,body,range,queryString="") {
   const request=new Request("https://gateway.invalid/"+key,{method,headers:{"content-type":"application/octet-stream",...(range?{range}: {})}});
-  const endpoint=new URL(bucket.endpoint);
-  const region=bucket.region||endpoint.hostname.match(/^s3\.([a-z0-9-]+)\.backblazeb2\.com$/i)?.[1];
-  if(!region) throw new Error("Bucket region is invalid.");
+  const endpoint=validS3Endpoint(bucket);
+  const region=bucket.region;
   const path=key ? "/"+awsEncode(bucket.bucket_name)+"/"+key.split("/").map(awsEncode).join("/") : "/"+awsEncode(bucket.bucket_name);
   const target=new URL(endpoint.origin+path+(queryString?"?"+queryString:"")), now=new Date();
   const amz=now.toISOString().replace(/[:-]/g,"").replace(/\.\d{3}Z$/,"Z"), date=amz.slice(0,8);
@@ -224,13 +234,18 @@ async function verifyAccount(env,accountId) {
       const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) :
         (row.id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
       if(!credentials) throw new Error("Storage credentials are unavailable.");
-      const response=await dynamicB2Fetch("GET",row,"",credentials,null,null,"list-type=2&max-keys=1");
+      const response=await s3CompatibleFetch("GET",row,"",credentials,null,null,"list-type=2&max-keys=1");
       if(!response.ok) throw new Error("S3-compatible bucket verification returned HTTP "+response.status+". Check the key scope and bucket-list permission.");
     }
     const now=new Date().toISOString();
     if(row.provider==="idrive-e2") {
-      await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_accounts SET status='paused',last_verified_at=?,updated_at=? WHERE id=?").bind(now,now,accountId).run();
-      return json({success:true,verified:true,accountId,status:"paused",allocationEnabled:false,reason:"IDrive e2 credentials are verified; document read/write and inventory adapter rollout is still gated."});
+      const versioning=await s3CompatibleFetch("GET",row,"",credentials,null,null,"versioning");
+      if(!versioning.ok) throw new Error("IDrive e2 bucket versioning check returned HTTP "+versioning.status+".");
+      const versioningXml=await versioning.text();
+      if(xmlValue(versioningXml,"Status").toLowerCase()!=="enabled") {
+        await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_accounts SET status='paused',last_verified_at=?,updated_at=? WHERE id=?").bind(now,now,accountId).run();
+        return json({success:true,verified:true,accountId,status:"paused",allocationEnabled:false,reason:"Enable S3 bucket versioning in IDrive e2, then verify again. Version history is required for safe overwrite and deletion accounting."});
+      }
     }
     await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_accounts SET status='active',last_verified_at=?,updated_at=? WHERE id=?").bind(now,now,accountId).run();
     return json({success:true,verified:true,accountId,lastVerifiedAt:now});
@@ -295,7 +310,7 @@ async function publicAsset(request,env,url) {
     const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) :
       (row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
     if(!credentials) return json({success:false,error:"Storage account credentials are unavailable."},503);
-    const response=await dynamicB2Fetch(request.method,row,key,credentials,null,request.headers.get("range"));
+    const response=await s3CompatibleFetch(request.method,row,key,credentials,null,request.headers.get("range"));
     if(!response.ok) return json({success:false,error:"Public asset read failed."},response.status===404?404:502);
     const headers=new Headers({"cache-control":cacheControl,"content-type":response.headers.get("content-type")||row.content_type||"application/octet-stream","access-control-allow-origin":"*","x-medidocs-cache":"BYPASS"});
     for(const h of ["content-length","content-range","accept-ranges","etag","last-modified"]) {const v=response.headers.get(h);if(v)headers.set(h,v);}
@@ -367,7 +382,7 @@ async function deleteDynamicObject(env,key,providerVersionId=null) {
   if(!row) return json({success:false,error:"Ready object not found in storage ledger."},404);
   if(row.account_status!=="active") return json({success:false,error:"Storage account is not active; deletion was not started."},409);
   if(row.inventory_scan_id) return json({success:false,error:"Provider inventory is in progress; deletion is paused until the scan completes."},409);
-  if(row.provider==="backblaze-b2") return providerVersionId?deleteB2Version(env,row,key,providerVersionId):json({success:false,error:"Backblaze buckets are versioned. Supply an exact noncurrent provider versionId; name-only deletion is disabled."},409);
+  if(isVersionedS3Provider(row.provider)) return providerVersionId?deleteB2Version(env,row,key,providerVersionId):json({success:false,error:"Backblaze buckets are versioned. Supply an exact noncurrent provider versionId; name-only deletion is disabled."},409);
   const previousVersion=row.updated_at;
   const locked=await env.MEDIDOCS_STORAGE_DB.prepare(
     "UPDATE medidocs_storage_objects SET state='pending',pending_operation='delete',pending_previous_updated_at=updated_at,updated_at=? WHERE id=? AND state='ready' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=medidocs_storage_objects.bucket_id AND inventory_scan_id IS NULL)"
@@ -386,7 +401,7 @@ async function deleteDynamicObject(env,key,providerVersionId=null) {
         return json({success:false,error:"Storage credentials are unavailable; deletion was not sent.",reconciled:restored},503);
       }
       let response;
-      try { response=await dynamicB2Fetch("DELETE",row,key,credentials,null,null); }
+      try { response=await s3CompatibleFetch("DELETE",row,key,credentials,null,null); }
       catch(error) { return json({success:false,error:"The provider delete outcome is ambiguous; object remains pending for reconciliation.",objectId:row.id,reconciliationRequired:true},503); }
       if(response.status!==404&&!response.ok) {
         if(response.status>=500) return json({success:false,error:"The provider delete outcome is ambiguous; object remains pending for reconciliation.",objectId:row.id,reconciliationRequired:true},503);
@@ -437,7 +452,7 @@ async function deleteB2Version(env,logicalRow,key,providerVersionId) {
   const locked=await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_object_versions SET state='pending_delete',updated_at=? WHERE id=? AND state='ready' AND is_latest=0 AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=? AND inventory_scan_id IS NULL)").bind(new Date().toISOString(),row.id,row.bucket_id).run();
   if(Number(locked?.meta?.changes||0)!==1) return json({success:false,error:"Provider version changed before deletion could start. Refresh its state."},409);
   let response;
-  try { response=await dynamicB2Fetch("DELETE",row,key,credentials,null,null,"versionId="+encodeURIComponent(providerVersionId)); }
+  try { response=await s3CompatibleFetch("DELETE",row,key,credentials,null,null,"versionId="+encodeURIComponent(providerVersionId)); }
   catch { return json({success:false,error:"The exact-version delete outcome is ambiguous; version bytes remain charged and require reconciliation.",versionRecordId:row.id,reconciliationRequired:true},503); }
   if(response.status!==404&&!response.ok) {
     if(response.status>=500) return json({success:false,error:"The exact-version delete outcome is ambiguous; version bytes remain charged and require reconciliation.",versionRecordId:row.id,reconciliationRequired:true},503);
@@ -461,7 +476,7 @@ async function reconcileB2VersionDelete(request,env) {
   const credentials=row.credential_ciphertext?await decryptCredentials(env,row.credential_ciphertext,row.credential_iv):(row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
   if(!credentials) return json({success:false,error:"Backblaze credentials are unavailable; pending state and bytes are unchanged."},503);
   let head;
-  try { head=await dynamicB2Fetch("HEAD",row,row.object_key,credentials,null,null,"versionId="+encodeURIComponent(row.provider_version_id)); }
+  try { head=await s3CompatibleFetch("HEAD",row,row.object_key,credentials,null,null,"versionId="+encodeURIComponent(row.provider_version_id)); }
   catch { return json({success:false,error:"Provider version state is ambiguous; pending state and bytes are unchanged."},503); }
   if(head.status===404) {
     const finalized=await finalizeB2VersionDelete(env,row,"reconciliation_head_absent");
@@ -535,7 +550,7 @@ async function dynamicObject(request,env,url) {
             (bucket.id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
           if(!credentials) throw new Error("Storage account credentials are unavailable.");
           providerOutcomeAmbiguous=true;
-          const upstream=await dynamicB2Fetch("PUT",bucket,key,credentials,bytes);
+          const upstream=await s3CompatibleFetch("PUT",bucket,key,credentials,bytes);
           if(!upstream.ok) {
             providerOutcomeAmbiguous=upstream.status>=500;
             throw new Error("B2 upload returned HTTP "+upstream.status);
@@ -559,13 +574,13 @@ async function dynamicObject(request,env,url) {
             "INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1"
           ).bind(makeId(),existing?"object.overwritten":"object.uploaded",bucket.account_id,bucket.id,objectId,usageDelta,JSON.stringify({key,previousSizeBytes:oldSize,newSizeBytes:bytes.byteLength}),now)
         ];
-        if(bucket.provider==="backblaze-b2") finalizeStatements.push(
+        if(isVersionedS3Provider(bucket.provider)) finalizeStatements.push(
           env.MEDIDOCS_STORAGE_DB.prepare(
             "INSERT INTO medidocs_storage_object_versions(id,bucket_id,object_id,object_key,provider_version_id,size_bytes,etag,is_latest,is_delete_marker,last_modified,state,created_at,updated_at) SELECT ?,?,?,?,?,?,?,1,0,NULL,'ready',?,? WHERE changes()=1"
           ).bind(makeId(),bucket.id,objectId,key,result.providerVersionId,bytes.byteLength,result.etag||null,now,now)
         );
         const finalized=await env.MEDIDOCS_STORAGE_DB.batch(finalizeStatements);
-        if(Number(finalized?.[0]?.meta?.changes||0)!==1||Number(finalized?.[1]?.meta?.changes||0)!==1||(bucket.provider==="backblaze-b2"&&Number(finalized?.[3]?.meta?.changes||0)!==1)) return json({success:false,error:"The provider accepted the upload, but another operation changed its pending state or version-ledger finalization. Recheck this object before retrying.",objectId,reconciliationRequired:true},503);
+        if(Number(finalized?.[0]?.meta?.changes||0)!==1||Number(finalized?.[1]?.meta?.changes||0)!==1||(isVersionedS3Provider(bucket.provider)&&Number(finalized?.[3]?.meta?.changes||0)!==1)) return json({success:false,error:"The provider accepted the upload, but another operation changed its pending state or version-ledger finalization. Recheck this object before retrying.",objectId,reconciliationRequired:true},503);
         const isPublic=url.searchParams.get("visibility")==="public";
         const assetUrl=new URL("/v2/public-assets",url.origin);
         assetUrl.searchParams.set("key",key);
@@ -600,7 +615,7 @@ async function dynamicObject(request,env,url) {
     const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) :
       (row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
     if(!credentials) return json({success:false,error:"Storage account credentials are unavailable."},503);
-    const upstream=await dynamicB2Fetch("GET",row,key,credentials,null,request.headers.get("range"));
+    const upstream=await s3CompatibleFetch("GET",row,key,credentials,null,request.headers.get("range"));
     if(!upstream.ok) return json({success:false,error:"Backblaze read returned HTTP "+upstream.status},upstream.status===404?404:502);
     const headers=new Headers({"cache-control":"private, no-store","content-type":upstream.headers.get("content-type")||row.content_type,"x-storage-provider":"backblaze-b2"});
     for(const h of ["content-length","content-range","accept-ranges","etag","last-modified"]) {const v=upstream.headers.get(h);if(v)headers.set(h,v);}
@@ -635,7 +650,7 @@ async function providerInventoryPage(env,bucket,credentials,cursor) {
   if(marker.keyMarker) parts.push("key-marker="+encodeURIComponent(marker.keyMarker));
   if(marker.versionIdMarker) parts.push("version-id-marker="+encodeURIComponent(marker.versionIdMarker));
   parts.sort((a,b)=>a.split("=")[0].localeCompare(b.split("=")[0]));
-  const response=await dynamicB2Fetch("GET",bucket,"",credentials,null,null,parts.join("&"));
+  const response=await s3CompatibleFetch("GET",bucket,"",credentials,null,null,parts.join("&"));
   if(!response.ok) throw new Error("Backblaze version inventory returned HTTP "+response.status+".");
   const xml=await response.text();
   const entries=[];
@@ -681,7 +696,7 @@ async function inventoryBucket(request,env) {
     return json({success:false,error:"Inventory scan ID is stale or no scan is active. Refresh the bucket and start a new scan."},409);
   }
   let credentials=null;
-  if(row.provider==="backblaze-b2") {
+  if(isVersionedS3Provider(row.provider)) {
     credentials=row.credential_ciphertext?await decryptCredentials(env,row.credential_ciphertext,row.credential_iv):
       (row.id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
     if(!credentials) return json({success:false,error:"Backblaze credentials are unavailable for inventory."},503);
@@ -695,7 +710,7 @@ async function inventoryBucket(request,env) {
   const now=new Date().toISOString();
   if(page.truncated) {
     const statements=[];
-    if(row.provider==="backblaze-b2") {
+    if(isVersionedS3Provider(row.provider)) {
       for(let offset=0;offset<page.entries.length;offset+=80) {
         const chunk=page.entries.slice(offset,offset+80);
         const values=chunk.map(()=>"(?,?,?,?,?,?,?,?,?)").join(",");
@@ -715,7 +730,7 @@ async function inventoryBucket(request,env) {
     return json({success:true,complete:false,scanId:row.inventory_scan_id,pageObjects:page.count,totalObjects:totalCount,totalBytes,nextAction:"continue"});
   }
   let finalCursor=row.inventory_scan_cursor??null;
-  if(row.provider==="backblaze-b2") {
+  if(isVersionedS3Provider(row.provider)) {
     const statements=[];
     for(let offset=0;offset<page.entries.length;offset+=80) {
       const chunk=page.entries.slice(offset,offset+80);
@@ -734,7 +749,7 @@ async function inventoryBucket(request,env) {
     if(Number(staged?.[staged.length-1]?.meta?.changes||0)!==1) return json({success:false,error:"Final inventory page was superseded by another scan request. Refresh state."},409);
   }
   let ledger,matched,reason,details;
-  if(row.provider==="backblaze-b2") {
+  if(isVersionedS3Provider(row.provider)) {
     const exact=await env.MEDIDOCS_STORAGE_DB.prepare(
       "SELECT (SELECT COUNT(*) FROM medidocs_storage_version_inventory WHERE scan_id=? AND bucket_id=?) AS provider_count,(SELECT COALESCE(SUM(size_bytes),0) FROM medidocs_storage_version_inventory WHERE scan_id=? AND bucket_id=?) AS provider_bytes,(SELECT COUNT(*) FROM medidocs_storage_object_versions WHERE bucket_id=? AND state IN ('ready','pending_delete')) AS ledger_count,(SELECT COALESCE(SUM(size_bytes),0) FROM medidocs_storage_object_versions WHERE bucket_id=? AND state IN ('ready','pending_delete')) AS ledger_bytes,(SELECT COUNT(*) FROM medidocs_storage_version_inventory p LEFT JOIN medidocs_storage_object_versions l ON l.bucket_id=p.bucket_id AND l.object_key=p.object_key AND l.provider_version_id=p.provider_version_id AND l.state IN ('ready','pending_delete') WHERE p.scan_id=? AND p.bucket_id=? AND (l.provider_version_id IS NULL OR l.size_bytes<>p.size_bytes OR l.is_delete_marker<>p.is_delete_marker)) AS provider_only_or_different,(SELECT COUNT(*) FROM medidocs_storage_object_versions l LEFT JOIN medidocs_storage_version_inventory p ON p.scan_id=? AND p.bucket_id=l.bucket_id AND p.object_key=l.object_key AND p.provider_version_id=l.provider_version_id WHERE l.bucket_id=? AND l.state IN ('ready','pending_delete') AND p.provider_version_id IS NULL) AS ledger_only"
     ).bind(row.inventory_scan_id,bucketId,row.inventory_scan_id,bucketId,bucketId,bucketId,row.inventory_scan_id,bucketId,row.inventory_scan_id,bucketId).first();
@@ -763,7 +778,7 @@ async function inventoryBucket(request,env) {
     ).bind(makeId(),matched?"bucket.inventory.verified":"bucket.inventory.mismatch",row.account_id,bucketId,0,JSON.stringify(details),now)
   ]);
   if(Number(results?.[0]?.meta?.changes||0)!==1) return json({success:false,error:"Inventory scan was superseded before finalization. Refresh bucket state."},409);
-  return json({success:true,complete:true,verified:matched,scanId:row.inventory_scan_id,provider:{objectCount:totalCount,bytes:totalBytes},ledger:row.provider==="backblaze-b2"?ledger:{objectCount:Number(ledger?.object_count||0),bytes:Number(ledger?.bytes||0),pendingCount:Number(ledger?.pending_count||0)},reason});
+  return json({success:true,complete:true,verified:matched,scanId:row.inventory_scan_id,provider:{objectCount:totalCount,bytes:totalBytes},ledger:isVersionedS3Provider(row.provider)?ledger:{objectCount:Number(ledger?.object_count||0),bytes:Number(ledger?.bytes||0),pendingCount:Number(ledger?.pending_count||0)},reason});
 }
 
 async function reconcilePending(request,env) {
@@ -791,7 +806,7 @@ async function reconcilePending(request,env) {
     const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) :
       (row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
     if(!credentials) return json({success:false,error:"Storage account credentials are unavailable for reconciliation."},503);
-    const head=await dynamicB2Fetch("HEAD",row, row.object_key,credentials,null);
+    const head=await s3CompatibleFetch("HEAD",row, row.object_key,credentials,null);
     if(head.status===404) providerExists=false;
     else if(!head.ok) return json({success:false,error:"Provider HEAD check returned HTTP "+head.status+"; pending state was retained."},502);
     else { providerExists=true; providerSize=Number(head.headers.get("content-length")||0); providerEtag=head.headers.get("etag")||""; }
