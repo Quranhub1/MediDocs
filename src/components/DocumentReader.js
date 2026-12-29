@@ -273,7 +273,7 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
     if (!currentDoc) return undefined;
 
     loadTimeoutRef.current = window.setTimeout(() => {
-      setContentError('Loading took too long. Check your connection and try again, or download the file directly.');
+      setContentError('Loading took too long. Check your connection and try again.');
     }, LOAD_TIMEOUT_MS);
 
     const open = async () => {
@@ -284,8 +284,6 @@ const DocumentReader = ({ document: doc, onClose, onProgress, onDownload }) => {
         declared ||
         getExtension(fileName) ||
         getMimeExtension(currentDoc.mimeType || currentDoc.contentType);
-
-      const kind = getViewerKind(hint || 'pdf') || 'pdf';
 
       if (cloudSource && contentUrl) {
         return openCloudDocument(contentUrl, hint, abortController.signal);
