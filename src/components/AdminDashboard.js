@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   approveUserSubscription,
   uploadThumbnail,
-  uploadDocument,
   uploadManagedDocument,
   listStorageFiles,
   deleteStorageFile,
@@ -1698,7 +1697,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
 
                 <div className="bg-white rounded-xl shadow-md p-6 border border-emerald-100">
                   <h3 className="text-lg font-semibold text-gray-900 mb-2">Add Document Entry</h3>
-                  <p className="text-sm text-gray-500 mb-6">Create a Firestore document entry. You can paste a hosted URL or upload the file to Firebase Storage.</p>
+                  <p className="text-sm text-gray-500 mb-6">Create a document entry. Uploaded files are sent through the MediDocs storage regulator and registered in D1 before the entry is saved.</p>
                   <form onSubmit={addDocument} className="space-y-5">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                       <div>
@@ -1710,12 +1709,12 @@ const AdminDashboard = ({ user, onViewChange }) => {
                         <input type="url" value={newDoc.fileUrl || newDoc.filePath} onChange={(e) => setNewDoc({ ...newDoc, fileUrl: e.target.value, filePath: e.target.value })} className="w-full px-4 py-2 border border-gray-200 rounded-lg" placeholder="https://..." />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Or upload document</label>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Upload document to MediDocs storage (max 25 MiB)</label>
                         <input ref={fileInputRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" onChange={(e) => setNewDoc({ ...newDoc, documentFile: e.target.files?.[0] || null })} className="w-full text-sm" />
                         <label className="block mt-3 text-sm font-medium text-gray-700">Optional thumbnail image</label>
                         <input type="file" accept="image/*" onChange={handleThumbnailChange} className="w-full text-sm mt-1" />
                         {thumbnailPreview && <img src={thumbnailPreview} alt="Thumbnail preview" className="mt-2 h-24 w-36 rounded-lg object-cover border" />}
-                        <p className="text-xs text-gray-500 mt-1">If a file is selected, it will be uploaded and its Storage URL will be saved automatically.</p>
+                        <p className="text-xs text-gray-500 mt-1">Uploaded files are allocated automatically to medidocs-files (Cloudflare R2) or medidocs-archive (Backblaze B2). Provider and bucket details are saved with the document.</p>
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Thumbnail URL</label>
@@ -1742,7 +1741,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                     </div>
                     <div className="flex items-center gap-3">
                       <button type="submit" disabled={addingDoc} className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-medium hover:bg-emerald-700 disabled:bg-gray-400">
-                        {addingDoc ? 'Saving Document...' : 'Add Document to Firestore'}
+                        {addingDoc ? 'Saving Document...' : 'Upload & Add Document'}
                       </button>
                       {newDoc.documentFile && <span className="text-sm text-gray-600 truncate">{newDoc.documentFile.name}</span>}
                     </div>
@@ -2203,7 +2202,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
                   {backblazeError && <p className="mt-4 rounded-md bg-red-50 p-3 text-sm text-red-700" role="alert">{backblazeError}</p>}
                 </section>
                 <section className="bg-white">
-                  <h2 className="text-2xl font-bold mb-6 text-gray-800">Firebase Storage</h2>
+                  <h2 className="text-2xl font-bold mb-2 text-gray-800">Legacy Firebase Storage</h2>
+                  <p className="mb-6 text-sm text-gray-500">This browser is retained for existing Firebase files. New document uploads use the MediDocs storage regulator above and are stored only in our approved R2 or Backblaze buckets.</p>
                 <div className="mb-4 flex gap-2">
                   <input
                     type="text"
