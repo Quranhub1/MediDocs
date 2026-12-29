@@ -1428,3 +1428,6 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Follow-up cleanup removed the now-unused legacy viewer branch variables and corrected the reader timeout message so it no longer suggests direct-download fallback. Latest app integration head: `594951d83c2d9105200c5a88cc6216ab2d1beb1b`.
 - Office-format delivery remains a separate unresolved item: the current private Cloudflare content endpoint streams authenticated bytes, while the existing Office web-viewer helper expects an unauthenticated/JSON link flow that is not implemented by this endpoint. Do not claim DOC/DOCX/PPT/XLS browser preview is validated; PDF and image delivery remain the immediate staging targets.
 - CI for the app-side routing changes must be confirmed on the latest head before treating the changes as validated.
+
+- CI for the first frontend pass exposed two lint issues in `DocumentReader.js`: an obsolete viewer-kind variable and a source-label reference to the removed legacy provider variable. Both were corrected; latest code head is `318419e350296c01aa5976f11d46d031b0a0f2bd`.
+- Fresh CI run `52475250328` is queued for that code head. Earlier runs on intermediate commits failed at lint and are not treated as validation. Storage Worker regression tests passed in those runs (47/47), but full CI must pass on the latest head.
