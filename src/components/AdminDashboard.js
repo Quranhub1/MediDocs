@@ -2268,6 +2268,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                     <div className="text-center py-12 text-gray-500">No files found in this folder</div>
                   )}
                 </div>
+                </section>
               </div>
             )}
           </div>
