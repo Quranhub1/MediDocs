@@ -826,7 +826,7 @@ test("Backblaze overwrite is blocked until prior object versions can be accounte
   const response=await worker.fetch(new Request("https://gateway.test/v2/object?key=documents%2Fprivate%2Fexisting.pdf",{method:"PUT",headers:{authorization:"Bearer test-secret","content-type":"application/pdf","content-length":"3"},body:"new"}),env);
   const data=await response.json();
   assert.equal(response.status,409);
-  assert.match(data.error,/versioned/);
+  assert.match(data.error,/versioned/i);
   assert.equal(providerCalls,0);
 });
 
