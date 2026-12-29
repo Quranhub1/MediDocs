@@ -227,11 +227,12 @@ async function verifyAccount(env,accountId) {
   const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT a.id,a.provider,a.credential_ciphertext,a.credential_iv,b.id AS bucket_id,b.bucket_name,b.endpoint,b.region FROM medidocs_storage_accounts a JOIN medidocs_storage_buckets b ON b.account_id=a.id WHERE a.id=? LIMIT 1").bind(accountId).first();
   if(!row) return json({success:false,error:"Storage account not found."},404);
   try {
+    let credentials=null;
     if(row.provider==="cloudflare-r2") {
       if(!env.MEDIDOCS_R2) throw new Error("R2 binding is unavailable.");
       await env.MEDIDOCS_R2.head("__medidocs_storage_health_check__");
     } else {
-      const credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) :
+      credentials=row.credential_ciphertext ? await decryptCredentials(env,row.credential_ciphertext,row.credential_iv) :
         (row.id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
       if(!credentials) throw new Error("Storage credentials are unavailable.");
       const response=await s3CompatibleFetch("GET",row,"",credentials,null,null,"list-type=2&max-keys=1");
