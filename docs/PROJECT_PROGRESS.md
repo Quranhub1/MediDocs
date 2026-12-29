@@ -957,3 +957,12 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - GitHub Actions CI for PR #95 completed successfully: regression tests, lint, production build, and build-output verification all passed.
 - Runtime `/health`, authenticated Backblaze account verification, and an authenticated HEAD/GET for the uploaded CPHA12 PDF are not yet confirmed. The connected browser/web reader could not access the staging Worker URL, and the Cloudflare API does not reveal secret values. No production D1 rows were changed and the CPHA12 object has not been marked ready.
 - Next step: obtain an authenticated runtime request path to the staging Worker (without exposing secrets), verify the exact private B2 object and measured size/ETag, then insert the storage-object row and test delivery. Keep production paused until this succeeds.
+
+
+## 2026-12-29 — Staging Backblaze environment configuration
+- Received the staging runtime health response: service ready; D1, service authentication, and credential vault bindings configured; Backblaze reported unconfigured.
+- Inspected the live Worker settings and found the two non-secret environment bindings required by the health check and legacy B2 signer were absent: B2_BUCKET_NAME and B2_ENDPOINT. The B2 key ID and application-key secret bindings were present; their values were not read.
+- Added B2_BUCKET_NAME=medidocs-archive and B2_ENDPOINT=https://s3.us-east-005.backblazeb2.com to a new staging Worker version using Cloudflare's Worker Versions API with keep_bindings: ["secret_text"]. Preserved all four secret bindings and the existing staging D1/R2 bindings.
+- Uploaded Worker version 13 (4ecd2f31-5a47-4da2-ae0c-358e74909098) and deployed it to staging at 100% traffic (deployment bc48fec9-322e-4a13-a04b-77cabcee08aa). Cloudflare deployment and settings APIs confirm the active version and expected bindings.
+- Production Worker and production D1 were not changed. The staging health endpoint has not yet been re-queried after version 13; Backblaze account verification and exact-object HEAD/GET remain pending. Do not activate the account or register the object until those runtime checks pass.
+- Next: recheck staging /health, then perform authenticated staging-only account verification; add/use an authenticated exact-key HEAD check for the CPHA12 object and register only measured provider metadata.
