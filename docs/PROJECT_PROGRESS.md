@@ -1170,3 +1170,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Opened draft PR #92 against `migration/cloudflare-user-data-api` (not `main`): https://github.com/Quranhub1/MediDocs/pull/92. The PR head is `b00137f2a21850825fd3a60e4edc7d2cc0cc7b49` at the last PR snapshot. GitHub currently reports no status checks for that SHA, so CI is not yet verified.
 - Production D1 is still missing the storage registry schema; the Worker source and app route have not been deployed. Render production and PRs #90/#91 remain unchanged. Firestore export remains paused; no customer data or R2/B2 objects were modified.
 - Before any deployment: run the Worker test suite and application build; review the complete migration order 0003–0009 and migration 0009 backfill query; verify D1 gateway and storage Worker use the same production DB and secret contract; test authenticated document access and concurrent free-view requests in staging; then validate Read Online/Download against a migrated canary document.
+
+
+## 2026-12-29 — PR #92 CI lint remediation
+- Inspected failing GitHub Actions run 974 on integration commit `7675f25`.
+- All 17 resource and D1 user-data regression tests passed; storage migration runner syntax check passed.
+- CI failed only because ESLint treated four warnings as errors: three pre-existing unused declarations in `server.js` and the intentional control-character guard in `d1-document-content.js`.
+- Removed unused declarations and documented the targeted ESLint exception for the path-validation control-character regex.
+- No production Worker, D1 schema, Render service, or document data was changed. Awaiting CI rerun before any deployment.
