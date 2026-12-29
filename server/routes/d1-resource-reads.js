@@ -81,38 +81,38 @@ module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
     }).finally(() => { indexPromise = null; });
     return indexPromise;
   };
-  app.get('/api/resources/collection', async (req, res, next) => {
-    if (!process.env.MEDIDOCS_D1_API_URL || !process.env.MEDIDOCS_D1_API_SECRET) return next();
+  app.get('/api/resources/collection', async (req, res) => {
+    if (!process.env.MEDIDOCS_D1_API_URL || !process.env.MEDIDOCS_D1_API_SECRET) return res.status(503).json({ success: false, source: 'cloudflare-d1', error: 'Cloudflare D1 gateway is not configured', data: [] });
     try {
       const resourcePath = String(req.query.path || '').replace(/^\/+|\/+$/g, '');
       const parts = resourcePath.split('/');
       if (parts[0] !== 'RESOURCES_STUDYPEDIA' || parts.length % 2 !== 1 ||
-          parts.some((part) => !part || part.length > 180 || part === '.' || part === '..')) return next();
+          parts.some((part) => !part || part.length > 180 || part === '.' || part === '..')) return res.status(400).json({ success: false, error: 'Invalid resource collection path', data: [] });
       const collectionName = parts[parts.length - 1], parentPath = parts.slice(0, -1).join('/');
       const limit = Math.max(1, Math.min(1000, Number(req.query.limit) || 1000));
       const offset = Math.max(0, Math.min(10000000, Number(req.query.offset) || 0));
       const result = await d1Client.listDocuments(collectionName, parentPath, limit, offset);
       const rows = Array.isArray(result.documents) ? result.documents : [];
-      if (!rows.length) return next();
+      if (!rows.length) { res.setHeader('Cache-Control', 'no-store'); return res.json({ success: true, source: 'cloudflare-d1', partial: true, data: [], count: 0, capped: false }); }
       const data = collectionName === 'documents' ? rows.map(sanitizeResourceDocument) : rows.map(asData);
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ success: true, source: 'cloudflare-d1', partial: true, data, count: data.length, capped: data.length === limit });
     } catch (error) {
-      console.warn('[D1_RESOURCES] Collection read fell back to Firestore:', error?.message || error);
-      return next();
+      console.error('[D1_RESOURCES] Collection read failed; Firestore fallback is disabled:', error?.message || error);
+      return res.status(502).json({ success: false, source: 'cloudflare-d1', error: 'Cloudflare D1 resource collection is temporarily unavailable', data: [] });
     }
   });
-  app.get('/api/resources/index', async (req, res, next) => {
-    if (!process.env.MEDIDOCS_D1_API_URL || !process.env.MEDIDOCS_D1_API_SECRET) return next();
+  app.get('/api/resources/index', async (req, res) => {
+    if (!process.env.MEDIDOCS_D1_API_URL || !process.env.MEDIDOCS_D1_API_SECRET) return res.status(503).json({ success: false, source: 'cloudflare-d1', error: 'Cloudflare D1 gateway is not configured', data: [], courseCounts: [], totalDocuments: 0 });
     try {
       const result = await getIndex(req.query.refresh === '1');
-      if (!result.data.length) return next();
+      if (!result.data.length) { res.setHeader('Cache-Control', 'no-store'); return res.json({ ...result, partial: true, data: [] }); }
       const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ ...result, partial: true, data: result.data.slice(0, limit) });
     } catch (error) {
-      console.warn('[D1_RESOURCES] Index read fell back to Firestore:', error?.message || error);
-      return next();
+      console.error('[D1_RESOURCES] Index read failed; Firestore fallback is disabled:', error?.message || error);
+      return res.status(502).json({ success: false, source: 'cloudflare-d1', error: 'Cloudflare D1 resource index is temporarily unavailable', data: [], courseCounts: [], totalDocuments: 0 });
     }
   });
 };

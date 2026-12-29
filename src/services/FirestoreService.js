@@ -1,12 +1,9 @@
 import {
   collection,
-  collectionGroup,
   getDocs,
   query,
   limit,
   where,
-  getDocsFromCache,
-  onSnapshot,
   updateDoc,
   doc as docRef,
   serverTimestamp,
@@ -14,6 +11,28 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { escapeHtml } from '../utils/documentActions';
+
+const fetchAdminD1Collection = async (collection) => {
+  const user = auth?.currentUser;
+  if (!user) throw new Error('Administrator sign-in is required');
+  const token = await user.getIdToken();
+  const items = [];
+  const pageSize = 100;
+  for (let offset = 0; offset < 10000; offset += pageSize) {
+    const response = await fetch('/api/admin/' + collection + '?limit=' + pageSize + '&offset=' + offset, {
+      headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+      cache: 'no-store'
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success || result.source !== 'cloudflare-d1') {
+      throw new Error(result.error || 'Cloudflare administrator data request failed');
+    }
+    const page = Array.isArray(result.data) ? result.data : [];
+    items.push(...page);
+    if (page.length < pageSize) return items;
+  }
+  throw new Error('Cloudflare administrator data exceeded the safe pagination limit');
+};
 
 export const recordAdminAuditEvent = async (action, targetType, targetId, metadata = {}) => {
   try {
@@ -71,15 +90,16 @@ const fetchResourceCollection = async (resourcePath) => {
   return result;
 };
 const subscribeToResourceCollection = (resourcePath, onData, onError, normalize = (items) => items) => {
-  let disposed = false, timer = null, unsubscribe = null;
+  let disposed = false, timer = null;
   const loadD1 = async () => {
     try {
       const result = await fetchResourceCollection(resourcePath);
-      if (disposed || !result.data.length) return false;
+      if (disposed) return false;
       onData(normalize(result.data));
       return true;
     } catch (error) {
-      console.info('[D1_RESOURCES] Falling back to Firebase collection:', error?.message || error);
+      console.error('[D1_RESOURCES] Cloudflare D1 collection unavailable; Firestore fallback is disabled:', error?.message || error);
+      if (!disposed && onError) onError(error);
       return false;
     }
   };
@@ -89,23 +109,11 @@ const subscribeToResourceCollection = (resourcePath, onData, onError, normalize 
       timer = window.setInterval(() => {
         if (!disposed && document.visibilityState === 'visible') void loadD1();
       }, 5 * 60 * 1000);
-      return;
     }
-    if (!db) {
-      if (onError) onError(new Error('Neither Cloudflare D1 nor Firebase resource reads are available'));
-      return;
-    }
-    unsubscribe = onSnapshot(collection(db, resourcePath), (snapshot) => {
-      if (!disposed) onData(normalize(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))));
-    }, (error) => {
-      console.error('[REALTIME] Resource collection listener failed:', error);
-      if (!disposed && onError) onError(error);
-    });
   });
   return () => {
     disposed = true;
     if (timer) window.clearInterval(timer);
-    if (unsubscribe) unsubscribe();
   };
 };
 
@@ -240,49 +248,6 @@ export const subscribeToDocuments = (courseId, semesterId, unitId, onData, onErr
 
 
 
-const fetchLatestDocumentsFromFirestore = async (maxItems = 10) => {
-  if (!db) throw new Error('Firestore is not configured');
-
-  const documentsQuery = collectionGroup(db, 'documents');
-  let snapshot = null;
-
-  // During backend/API outages, use local cache only. A network collection-group
-  // query here would repeat the expensive read that may have caused Firestore
-  // RESOURCE_EXHAUSTED and amplify the outage on every homepage load.
-  try {
-    const cached = await getDocsFromCache(documentsQuery);
-    if (!cached.empty) snapshot = cached;
-  } catch {
-    // No local cache is available; return an empty result without network reads.
-  }
-
-  if (!snapshot) return [];
-
-  const data = snapshot.docs.map((item) => {
-    const parts = item.ref.path.split('/');
-    const raw = item.data() || {};
-    const createdAtDate = convertTimestamp(raw.createdAt);
-    return {
-      id: item.id,
-      ...raw,
-      courseId: raw.courseId || parts[1] || '',
-      semesterId: raw.semesterId || parts[3] || '',
-      unitId: raw.unitId || (parts[5] === 'courseunits' ? parts[6] : ''),
-      fullPath: item.ref.path,
-      status: raw.status || 'free',
-      createdAtDate
-    };
-  }).filter((item) => item.status !== 'deleted');
-
-  data.sort((a, b) => {
-    if (String(a.time || '').toLowerCase() === 'latest' && String(b.time || '').toLowerCase() !== 'latest') return -1;
-    if (String(a.time || '').toLowerCase() !== 'latest' && String(b.time || '').toLowerCase() === 'latest') return 1;
-    return (b.createdAtDate?.getTime?.() || 0) - (a.createdAtDate?.getTime?.() || 0);
-  });
-
-  return data.slice(0, Math.max(1, Math.min(50, Number(maxItems) || 10)));
-};
-
 const LATEST_DOCUMENTS_CACHE_KEY = 'medidocs_latest_documents_v1';
 
 const normalizeLatestDocuments = (items, maxItems) => (Array.isArray(items) ? items : [])
@@ -347,11 +312,6 @@ export const fetchLatestDocuments = async (maxItems = 10, forceRefresh = false) 
     const cachedData = readCachedLatestDocuments(maxItems);
     if (cachedData.length > 0) return { success: true, data: cachedData, stale: true, fallback: 'local-cache' };
 
-    // Firestore's local SDK cache is the final fallback; never issue an extra
-    // network collection-group scan just because the backend index failed.
-    const fallbackData = await fetchLatestDocumentsFromFirestore(maxItems);
-    if (fallbackData.length > 0) return { success: true, data: fallbackData, fallback: true };
-
     if (result?.success) return { success: true, data: [] };
     return {
       success: false,
@@ -362,12 +322,6 @@ export const fetchLatestDocuments = async (maxItems = 10, forceRefresh = false) 
     console.error('[REALTIME] Latest-document index failed; using cached documents:', error);
     const cachedData = readCachedLatestDocuments(maxItems);
     if (cachedData.length > 0) return { success: true, data: cachedData, stale: true, fallback: 'local-cache' };
-    try {
-      const fallbackData = await fetchLatestDocumentsFromFirestore(maxItems);
-      if (fallbackData.length > 0) return { success: true, data: fallbackData, fallback: true };
-    } catch (fallbackError) {
-      console.error('[REALTIME] Latest-document Firestore cache fallback failed:', fallbackError);
-    }
     return { success: false, error: error?.message || 'Resource index unavailable', data: [] };
   }
 };
@@ -383,42 +337,13 @@ let resourceIndexFailureError = null;
 const collectionCache = new Map();
 const COLLECTION_CACHE_MS = 5 * 60 * 1000;
 const getCachedCollection = async (path, forceRefresh = false) => {
-  if (!db) return { success: false, error: 'Firestore is not configured', data: [] };
-  const ref = collection(db, path);
   const memory = collectionCache.get(path);
-
-  // Reuse a fresh in-memory result first, but do not let an old tab-local
-  // snapshot mask server changes indefinitely.
   if (!forceRefresh && memory && Date.now() - memory.cachedAt < COLLECTION_CACHE_MS) {
     return { success: true, data: memory.data, fromCache: true };
   }
-
-  try {
-    // getDocs prefers the server and falls back according to the Firestore SDK's
-    // network/cache behavior, unlike getDocsFromCache which always returns stale
-    // local data whenever any cached snapshot exists.
-    const snapshot = await getDocs(ref);
-    const data = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-    collectionCache.set(path, { data, cachedAt: Date.now() });
-    return { success: true, data };
-  } catch (error) {
-    // Preserve offline access: use Firestore's local snapshot, then the last
-    // in-memory result if the SDK has no cached documents for this collection.
-    try {
-      const cached = await getDocsFromCache(ref);
-      if (!cached.empty) {
-        const data = cached.docs.map((item) => ({ id: item.id, ...item.data() }));
-        collectionCache.set(path, { data, cachedAt: Date.now() });
-        return { success: true, data, fromCache: true, stale: true };
-      }
-    } catch (cacheError) {
-      console.info('[CACHE] No local cache for', path);
-    }
-    if (memory?.data?.length) {
-      return { success: true, data: memory.data, fromCache: true, stale: true };
-    }
-    throw error;
-  }
+  const result = await fetchResourceCollection(path);
+  collectionCache.set(path, { data: result.data, cachedAt: Date.now() });
+  return result;
 };
 
 const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) => {
@@ -627,134 +552,8 @@ export const fetchTotalUsersCount = async (forceRefresh = false) => {
   }
 };
 
-export const fetchAllDocuments = async (maxItems = 50, forceRefresh = false) => {
-  const apiResult = await fetchResourceIndexFromApi(maxItems, forceRefresh);
-  if (apiResult) {
-    // Never fall back to a full client-side hierarchy scan after the server
-    // reports quota exhaustion. That simply moves the same read storm to every
-    // browser and makes the incident worse.
-    if (apiResult.success === false && apiResult.quotaExceeded) return apiResult;
-    return apiResult;
-  }
-  try {
-    const allDocuments = [];
-    const coursesRef = collection(db, 'RESOURCES_STUDYPEDIA');
-    const coursesSnapshot = await getDocs(coursesRef);
-
-    if (coursesSnapshot.docs.length === 0) {
-      return { success: true, data: [] };
-    }
-
-    const semesterPromises = coursesSnapshot.docs.map(async (courseDoc) => {
-      const courseId = courseDoc.id;
-      const courseName = courseDoc.data().name || courseId;
-      const semestersRef = collection(db, `RESOURCES_STUDYPEDIA/${courseId}/semesters`);
-      const semestersSnapshot = await getDocs(semestersRef);
-      return semestersSnapshot.docs.map(semesterDoc => ({
-        courseId,
-        courseName,
-        semesterId: semesterDoc.id,
-        semesterName: semesterDoc.data().name || semesterDoc.id
-      }));
-    });
-
-    const semestersList = await Promise.all(semesterPromises);
-    const flatSemesters = semestersList.flat();
-
-    const unitsPromises = flatSemesters.map(async (sem) => {
-      const unitsRef = collection(db, `RESOURCES_STUDYPEDIA/${sem.courseId}/semesters/${sem.semesterId}/courseunits`);
-      const unitsSnapshot = await getDocs(unitsRef);
-      return unitsSnapshot.docs.map(unitDoc => ({
-        courseId: sem.courseId,
-        courseName: sem.courseName,
-        semesterId: sem.semesterId,
-        semesterName: sem.semesterName,
-        unitId: unitDoc.id,
-        unitName: unitDoc.data().name || unitDoc.id
-      }));
-    });
-
-    const unitsList = await Promise.all(unitsPromises);
-    const flatUnits = unitsList.flat();
-
-    const docsPromises = flatUnits.map(async (unit) => {
-      const docsRef = collection(db, `RESOURCES_STUDYPEDIA/${unit.courseId}/semesters/${unit.semesterId}/courseunits/${unit.unitId}/documents`);
-      const docsSnapshot = await getDocs(docsRef);
-      return docsSnapshot.docs.map(doc => {
-        const docData = doc.data();
-        return {
-          id: doc.id,
-          ...docData,
-          createdAtDate: convertTimestamp(docData.createdAt),
-          status: docData.status || 'free',
-          courseId: unit.courseId,
-          semesterId: unit.semesterId,
-          unitId: unit.unitId,
-          courseName: unit.courseName,
-          semesterName: unit.semesterName,
-          unitName: unit.unitName
-        };
-      });
-    });
-
-    const docsResults = await Promise.all(docsPromises);
-    const unitDocs = docsResults.flat();
-
-    const semDocsPromises = flatSemesters.map(async (sem) => {
-      const semDocsRef = collection(db, `RESOURCES_STUDYPEDIA/${sem.courseId}/semesters/${sem.semesterId}/documents`);
-      const semDocsSnapshot = await getDocs(semDocsRef);
-      return semDocsSnapshot.docs.map(doc => {
-        const docData = doc.data();
-        return {
-          id: doc.id,
-          ...docData,
-          createdAtDate: convertTimestamp(docData.createdAt),
-          status: docData.status || 'free',
-          courseId: sem.courseId,
-          semesterId: sem.semesterId,
-          unitId: null,
-          courseName: sem.courseName,
-          semesterName: sem.semesterName,
-          unitName: null
-        };
-      });
-    });
-
-    const semDocsResults = await Promise.all(semDocsPromises);
-    const semDocs = semDocsResults.flat();
-
-    allDocuments.push(...unitDocs, ...semDocs);
-
-    allDocuments.sort((a, b) => {
-      if (a.time === 'latest' && b.time !== 'latest') return -1;
-      if (a.time !== 'latest' && b.time === 'latest') return 1;
-      const dateA = a.createdAtDate || new Date(0);
-      const dateB = b.createdAtDate || new Date(0);
-      return dateB - dateA;
-    });
-
-    // Count every document discovered in Firestore before applying maxItems.
-    // This prevents the dashboard from reporting counts based on only the latest 50 files.
-    const courseCounts = allDocuments.reduce((counts, item) => {
-      const key = item.courseId || item.courseName || 'Other';
-      const label = item.courseName || item.courseId || 'Other';
-      if (!counts[key]) counts[key] = { courseId: key, courseName: label, count: 0 };
-      counts[key].count += 1;
-      return counts;
-    }, {});
-
-    const result = {
-      success: true,
-      data: allDocuments.slice(0, maxItems),
-      courseCounts: Object.values(courseCounts).sort((a, b) => b.count - a.count),
-      totalDocuments: allDocuments.length
-    };
-    return result;
-  } catch (error) {
-    console.error('Error fetching all documents:', error);
-    return { success: false, error: error.message, data: [] };
-  }
-};
+export const fetchAllDocuments = async (maxItems = 50, forceRefresh = false) =>
+  fetchResourceIndexFromApi(maxItems, forceRefresh);
 
 // Get courses only. No hierarchy-wide document scan.
 export const fetchCourses = async (forceRefresh = false) => {
@@ -804,27 +603,23 @@ export const fetchCourseUnits = async (courseId, semesterId, forceRefresh = fals
 // Get documents only for the selected course unit.
 export const fetchDocuments = async (courseId, semesterId, unitId) => {
   try {
-    if (!db || !courseId || !semesterId || !unitId) {
+    if (!courseId || !semesterId || !unitId) {
       return { success: false, error: 'Course ID, Semester ID, and Unit ID required', data: [] };
     }
 
     const path = `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits/${unitId}/documents`;
-    const snapshot = await getDocs(collection(db, path));
-    const data = snapshot.docs.map((item) => {
-      const itemData = item.data();
-      return {
-        id: item.id,
-        ...itemData,
-        status: itemData.status || 'free',
-        courseId,
-        semesterId,
-        unitId,
-        courseName: itemData.courseName || itemData.course || courseId,
-        semesterName: itemData.semesterName || semesterId,
-        unitName: itemData.unitName || itemData.unit || unitId,
-        createdAtDate: convertTimestamp(itemData.createdAt)
-      };
-    }).filter((item) => item.status !== 'deleted');
+    const result = await getCachedCollection(path, true);
+    const data = result.data.map((item) => ({
+      ...item,
+      status: item.status || 'free',
+      courseId,
+      semesterId,
+      unitId,
+      courseName: item.courseName || item.course || courseId,
+      semesterName: item.semesterName || semesterId,
+      unitName: item.unitName || item.unit || unitId,
+      createdAtDate: convertTimestamp(item.createdAt)
+    })).filter((item) => item.status !== 'deleted');
 
     return { success: true, data };
   } catch (error) {
@@ -836,13 +631,8 @@ export const fetchDocuments = async (courseId, semesterId, unitId) => {
 // Get all users
 export const getAllUsers = async (forceRefresh = false) => {
   try {
-    const usersRef = collection(db, 'users');
-    const snapshot = await getDocs(usersRef);
-    const users = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }));
-    return { success: true, data: users };
+    const users = await fetchAdminD1Collection('users');
+    return { success: true, source: 'cloudflare-d1', data: users };
   } catch (error) {
     console.error('Error fetching users:', error);
     return { success: false, error: error.message, data: [] };
@@ -852,14 +642,12 @@ export const getAllUsers = async (forceRefresh = false) => {
 // Get all payments
 export const getAllPayments = async (forceRefresh = false) => {
   try {
-    const paymentsRef = collection(db, 'payments');
-    const snapshot = await getDocs(paymentsRef);
-    const payments = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data(),
-      createdAtDate: convertTimestamp(doc.data().createdAt)
+    const records = await fetchAdminD1Collection('payments');
+    const payments = records.map((payment) => ({
+      ...payment,
+      createdAtDate: convertTimestamp(payment.createdAt)
     }));
-    return { success: true, data: payments };
+    return { success: true, source: 'cloudflare-d1', data: payments };
   } catch (error) {
     console.error('Error fetching payments:', error);
     return { success: false, error: error.message, data: [] };
@@ -1177,17 +965,14 @@ export const getExpiringSubscriptions = async () => {
   try {
     const now = new Date();
     const fiveDaysFromNow = new Date(now.getTime() + (5 * 24 * 60 * 60 * 1000));
-    const snapshot = await getDocs(query(
-      collection(db, 'users'),
-      where('subscriptionApproved', '==', true),
-      where('subscriptionExpiry', '>', now),
-      where('subscriptionExpiry', '<=', fiveDaysFromNow),
-      limit(200)
-    ));
-    const expiringUsers = snapshot.docs
-      .map((item) => ({ id: item.id, ...item.data() }))
-      .filter((user) => !(user.role === 'admin' && user.accessLevel === 'permanent'));
-    return { success: true, data: expiringUsers };
+    const users = await fetchAdminD1Collection('users');
+    const expiringUsers = users.filter((user) => {
+      const expiry = convertTimestamp(user.subscriptionExpiry);
+      return user.subscriptionApproved === true &&
+        expiry && expiry > now && expiry <= fiveDaysFromNow &&
+        !(user.role === 'admin' && user.accessLevel === 'permanent');
+    }).sort((a, b) => convertTimestamp(a.subscriptionExpiry) - convertTimestamp(b.subscriptionExpiry));
+    return { success: true, source: 'cloudflare-d1', data: expiringUsers };
   } catch (error) {
     console.error('Error fetching expiring subscriptions:', error);
     return { success: false, error: error.message, data: [] };

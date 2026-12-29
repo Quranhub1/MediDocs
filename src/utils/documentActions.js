@@ -1,6 +1,5 @@
 // Shared helpers for "Read Online" and "Download" actions on documents.
-import { getBlob, getStorage, ref } from 'firebase/storage';
-import { auth, storage } from '../firebase';
+import { auth } from '../firebase';
 
 export const getDocumentUrl = (doc) => {
   if (!doc || typeof doc !== 'object') return null;
@@ -109,7 +108,7 @@ export const getDocumentFullPath = (doc) => {
   const directPath = [doc.fullPath, doc.path, doc.documentPath]
     .find((value) => typeof value === 'string' && value.trim());
   if (directPath) {
-    const trimmed = directPath.trim().replace(/^\/+/, '');
+    const trimmed = directPath.trim().replace(/^\/+|\/+$/g, '');
     const parts = trimmed.split('/');
     if (
       parts.length === 8 &&
@@ -130,10 +129,8 @@ export const getDocumentFullPath = (doc) => {
 };
 
 export const getDocumentContentUrl = (doc, options = {}) => {
-  const url = getDocumentUrl(doc);
   const documentPath = getDocumentFullPath(doc);
-  const requiresProxy = doc?.requiresAuthenticatedContent === true || isCloudDocumentUrl(url);
-  if (!requiresProxy || !documentPath) return null;
+  if (!documentPath) return null;
 
   const params = new URLSearchParams();
   params.set('documentPath', documentPath);
@@ -145,166 +142,63 @@ export const getDocumentContentUrl = (doc, options = {}) => {
 // Request that the running MediDocs app open the document in its own reader.
 // Never navigate the browser to the source URL or create another window.
 export const readOnline = (doc) => {
-  const url = getDocumentUrl(doc);
-  const requiresProxy = doc?.requiresAuthenticatedContent === true || isCloudDocumentUrl(url);
-  const requiresFirebaseStorage = doc?.requiresFirebaseStorageAuth === true;
+  const contentUrl = getDocumentContentUrl(doc);
   console.info('[DocumentActions] readOnline', {
     id: doc?.id || null,
     title: doc?.title || null,
-    authenticatedProxy: requiresProxy
+    cloudflareDocumentPath: getDocumentFullPath(doc) || null
   });
-  if (!url && !requiresProxy && !requiresFirebaseStorage) {
+  if (!contentUrl) {
     window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
-      detail: { action: 'read', message: 'No read online link available for this document.' }
+      detail: { action: 'read', message: 'This document is not registered in Cloudflare storage yet.' }
     }));
     return;
   }
   window.dispatchEvent(new CustomEvent('medidocs:read-document', {
-    detail: { ...doc, ...(url ? { fileUrl: url } : {}) }
+    detail: { ...doc, requiresAuthenticatedContent: true }
   }));
 };
 
-// Download through the MediDocs server for public cloud-drive shares.
-// Direct file URLs use fetch with a same-window iframe fallback for CORS-restricted hosts.
+// All document downloads are authenticated and streamed through the Cloudflare D1 registry and storage gateway.
 export const downloadDocument = async (doc) => {
-  const url = getDocumentUrl(doc);
-  const requiresProxy = doc?.requiresAuthenticatedContent === true || isCloudDocumentUrl(url);
-  const requiresFirebaseStorage = doc?.requiresFirebaseStorageAuth === true;
-  console.info('[DocumentActions] download', {
-    id: doc?.id || null,
-    title: doc?.title || null,
-    authenticatedProxy: requiresProxy
-  });
-
-  if (!url && !requiresProxy && !requiresFirebaseStorage) {
+  const cloudDownloadUrl = getDocumentContentUrl(doc, { download: true });
+  const fileName = getDocumentFileName(doc);
+  if (!cloudDownloadUrl) {
     window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
-      detail: { action: 'download', message: 'No download link available for this document.' }
+      detail: { action: 'download', message: 'This document is not registered in Cloudflare storage yet.' }
+    }));
+    return;
+  }
+  if (!auth?.currentUser || auth.currentUser.isAnonymous) {
+    window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
+      detail: { action: 'download', message: 'Sign in with a registered MediDocs account to download this document.' }
     }));
     return;
   }
 
-  const normalizedDoc = { ...doc, fileUrl: url };
-  const fileName = getDocumentFileName(normalizedDoc);
-  const cloudDownloadUrl = getDocumentContentUrl(normalizedDoc, { download: true });
-
-  if (requiresFirebaseStorage) {
-    if (!storage || !auth?.currentUser || auth.currentUser.isAnonymous || !doc?.legacyStoragePath) {
-      window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
-        detail: { action: 'download', message: 'Sign in with a registered MediDocs account to download this document.' }
-      }));
-      return;
-    }
-    try {
-      const firebaseStorage = doc.legacyStorageBucket
-        ? getStorage(storage.app, `gs://${doc.legacyStorageBucket}`)
-        : storage;
-      const blob = await getBlob(ref(firebaseStorage, doc.legacyStoragePath));
-      const blobUrl = window.URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = blobUrl;
-      anchor.download = fileName;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
-    } catch (error) {
-      window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
-        detail: { action: 'download', message: error?.message || 'Unable to download this document.' }
-      }));
-    }
-    return;
-  }
-
-  if (requiresProxy) {
-    if (!cloudDownloadUrl || !auth?.currentUser || auth.currentUser.isAnonymous) {
-      window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
-        detail: { action: 'download', message: 'Sign in with a registered MediDocs account to download this document.' }
-      }));
-      return;
-    }
-    // Pre-open a tab during the click gesture. If Icedrive refuses to mint a
-    // direct file URL, reuse this tab for its own share page instead of leaving
-    // the user with a broken MediDocs 502 response.
-    const icedriveFallbackTab = url && getDocumentHostName(url) === 'icedrive.net'
-      ? window.open('about:blank', '_blank')
-      : null;
-    try {
-      const token = await auth.currentUser.getIdToken();
-      const response = await fetch(cloudDownloadUrl, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (!response.ok) {
-        const payload = await response.json().catch(() => ({}));
-        throw new Error(payload.error || `Download request failed: ${response.status}`);
-      }
-      const blob = await response.blob();
-      const blobUrl = window.URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = blobUrl;
-      anchor.download = fileName;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
-      if (icedriveFallbackTab && !icedriveFallbackTab.closed) icedriveFallbackTab.close();
-      return;
-    } catch (error) {
-      console.error('[DocumentActions] authenticated cloud download failed:', error);
-      if (icedriveFallbackTab && !icedriveFallbackTab.closed) {
-        icedriveFallbackTab.location.replace(url);
-        window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
-          detail: {
-            action: 'download',
-            message: 'Icedrive did not provide a direct download URL. Its share page has been opened; use the Download button there.'
-          }
-        }));
-      } else {
-        window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
-          detail: {
-            action: 'download',
-            message: getDocumentHostName(url) === 'icedrive.net'
-              ? 'Allow pop-ups to open Icedrive and download this file.'
-              : (error?.message || 'Unable to download this document.')
-          }
-        }));
-      }
-      return;
-    }
-  }
-
   try {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Download request failed: ${response.status}`);
-
+    const token = await auth.currentUser.getIdToken();
+    const response = await fetch(cloudDownloadUrl, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store'
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error || `Download request failed: ${response.status}`);
+    }
     const blob = await response.blob();
     const blobUrl = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = blobUrl;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    const anchor = document.createElement('a');
+    anchor.href = blobUrl;
+    anchor.download = fileName;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
     window.setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
   } catch (error) {
-    console.error('[DocumentActions] direct download fetch failed; using same-window fallback', {
-      id: doc?.id || null,
-      url,
-      error: error?.message || String(error)
-    });
-
-    const downloadFrame = document.createElement('iframe');
-    downloadFrame.setAttribute('aria-hidden', 'true');
-    downloadFrame.tabIndex = -1;
-    Object.assign(downloadFrame.style, {
-      position: 'fixed',
-      width: '1px',
-      height: '1px',
-      border: '0',
-      opacity: '0',
-      pointerEvents: 'none'
-    });
-    downloadFrame.src = url;
-    document.body.appendChild(downloadFrame);
-    window.setTimeout(() => downloadFrame.remove(), 60000);
+    console.error('[DocumentActions] Cloudflare document download failed:', error);
+    window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
+      detail: { action: 'download', message: error?.message || 'Unable to download this document from Cloudflare storage.' }
+    }));
   }
 };

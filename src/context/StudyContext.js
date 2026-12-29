@@ -7,12 +7,7 @@ import {
   updateDoc,
   increment,
   serverTimestamp,
-  query,
-  orderBy,
-  getDocs,
-  onSnapshot,
   runTransaction,
-  limit
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from './AuthContext';
@@ -57,6 +52,14 @@ const normalizeDate = (value) => {
 // documentStats document IDs while keeping the original ID in the stored data.
 const getSafeStatId = (documentId) => encodeURIComponent(String(documentId)).slice(0, 1500);
 
+const fetchD1UserData = async (user, path) => {
+  const token = await user.getIdToken();
+  const response = await fetch('/api/user-data/' + path, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' }, cache: 'no-store' });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.success) throw new Error(result.error || 'Cloudflare user data request failed');
+  return result.data;
+};
+
 export const StudyProvider = ({ children }) => {
   // AuthContext exposes currentUser, not user. The previous mismatch silently
   // disabled every user-scoped study write and made buttons appear dead.
@@ -74,19 +77,18 @@ export const StudyProvider = ({ children }) => {
   const [recentDocuments, setRecentDocuments] = useState([]);
 
   const loadStreak = useCallback(async () => {
-    if (!currentUser || currentUser.isAnonymous || !db) {
+    if (!currentUser || currentUser.isAnonymous) {
       setStreak(emptyStreak);
       setLearningStatsByCourse({});
       return;
     }
     try {
-      const snap = await getDoc(doc(db, 'userStudyData', currentUser.uid));
-      if (!snap.exists()) {
+      const data = await fetchD1UserData(currentUser, 'study-summary');
+      if (!data) {
         setStreak(emptyStreak);
         setLearningStatsByCourse({});
         return;
       }
-      const data = snap.data();
       const totalStudySeconds =
         Number(data.totalStudySeconds) ||
         Math.round((Number(data.totalStudyTime) || 0) * 60);
@@ -112,12 +114,8 @@ export const StudyProvider = ({ children }) => {
       return;
     }
     try {
-      const snapshot = await getDocs(query(
-        collection(db, 'users', currentUser.uid, 'documentStats'),
-        orderBy('lastViewedAt', 'desc'),
-        limit(6)
-      ));
-      setRecentDocuments(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+      const items = (await fetchD1UserData(currentUser, 'documentStats')) || [];
+      setRecentDocuments(items.sort((a, b) => Date.parse(b.lastViewedAt || 0) - Date.parse(a.lastViewedAt || 0)).slice(0, 6));
     } catch (error) {
       console.error('[STUDY] Failed to load recently viewed documents:', error);
       setRecentDocuments([]);
@@ -130,8 +128,7 @@ export const StudyProvider = ({ children }) => {
       return;
     }
     try {
-      const snapshot = await getDocs(query(collection(db, 'users', currentUser.uid, 'learningReviews'), limit(100)));
-      const items = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+      const items = (await fetchD1UserData(currentUser, 'learningReviews')) || [];
       setLearningReviews(items);
       console.info('[LEARNING] Loaded review schedule:', items.length);
     } catch (error) {
@@ -146,13 +143,8 @@ export const StudyProvider = ({ children }) => {
       return;
     }
     try {
-      const q = query(
-        collection(db, 'users', currentUser.uid, 'badges'),
-        orderBy('earnedAt', 'desc'),
-        limit(100)
-      );
-      const snapshot = await getDocs(q);
-      setBadges(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+      const items = (await fetchD1UserData(currentUser, 'badges')) || [];
+      setBadges(items.sort((a, b) => Date.parse(b.earnedAt || 0) - Date.parse(a.earnedAt || 0)).slice(0, 100));
     } catch (error) {
       console.error('[BADGES] Failed to load badges:', error);
     }
@@ -164,9 +156,7 @@ export const StudyProvider = ({ children }) => {
       return;
     }
     try {
-      const snapshot = await getDocs(query(collection(db, 'users', currentUser.uid, 'studyNotes'), limit(100)));
-      const notes = snapshot.docs
-        .map((item) => ({ id: item.id, ...item.data() }))
+      const notes = ((await fetchD1UserData(currentUser, 'studyNotes')) || [])
         .sort((a, b) => {
           const aTime = normalizeDate(a.createdAt)?.getTime() || 0;
           const bTime = normalizeDate(b.createdAt)?.getTime() || 0;
@@ -187,9 +177,7 @@ export const StudyProvider = ({ children }) => {
       return;
     }
     try {
-      const snapshot = await getDocs(query(collection(db, 'users', currentUser.uid, 'flashcards'), limit(100)));
-      const cards = snapshot.docs
-        .map((item) => ({ id: item.id, ...item.data() }))
+      const cards = ((await fetchD1UserData(currentUser, 'flashcards')) || [])
         .sort((a, b) => {
           const aTime = normalizeDate(a.createdAt)?.getTime() || 0;
           const bTime = normalizeDate(b.createdAt)?.getTime() || 0;
@@ -210,9 +198,7 @@ export const StudyProvider = ({ children }) => {
       return;
     }
     try {
-      const snapshot = await getDocs(query(collection(db, 'users', currentUser.uid, 'quizzes'), limit(100)));
-      const items = snapshot.docs
-        .map((item) => ({ id: item.id, ...item.data() }))
+      const items = ((await fetchD1UserData(currentUser, 'quizzes')) || [])
         .sort((a, b) => {
           const aTime = normalizeDate(a.createdAt)?.getTime() || 0;
           const bTime = normalizeDate(b.createdAt)?.getTime() || 0;
@@ -239,40 +225,15 @@ export const StudyProvider = ({ children }) => {
       return undefined;
     }
 
-    const unsubscribeStudy = onSnapshot(
-      doc(db, 'userStudyData', currentUser.uid),
-      (snap) => {
-        const data = snap.exists() ? snap.data() : {};
-        const totalStudySeconds =
-          Number(data.totalStudySeconds) ||
-          Math.round((Number(data.totalStudyTime) || 0) * 60);
-        setLearningStatsByCourse(data.learningStatsByCourse || {});
-        setStreak((prev) => ({
-          ...prev,
-          current: Number(data.currentStreak) || 0,
-          longest: Number(data.longestStreak) || 0,
-          lastStudyDate: normalizeDate(data.lastStudyDate),
-          totalStudyTime: Math.floor(totalStudySeconds / 60),
-          totalStudySeconds,
-          documentsViewed: Number(data.documentsViewed) || 0,
-          documentsDownloaded: Number(data.documentsDownloaded) || 0,
-          activityByCourse: data.activityByCourse || {}
-        }));
-      },
-      (error) => console.error('[REALTIME] Study data listener failed:', error)
-    );
+    let active = true;
+    const refresh = async () => { if (active) await loadStreak(); };
+    refresh();
+    const interval = window.setInterval(refresh, 60000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [currentUser, loadStreak]);
 
-    // Child collections are loaded only when their corresponding feature opens.
-    // Keep the aggregate study document as the sole realtime listener.
-
-    return () => {
-      unsubscribeStudy();
-    };
-  }, [currentUser]);
-
-  // The realtime userStudyData listener above already keeps streak totals current.
-  // Avoid issuing an extra getDoc after every study-time flush; doing so can
-  // amplify Firestore quota exhaustion without adding useful UI state.
+  // Aggregate study state is refreshed from Cloudflare D1; writes are moving
+  // to purpose-built server operations separately.
   const recordStudySession = async (durationMinutes = 0) => {
     if (!currentUser || currentUser.isAnonymous || !db) return false;
     if (durationMinutes === 5) {

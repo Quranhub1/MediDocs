@@ -6,6 +6,8 @@ const rateLimit = require('express-rate-limit');
 const app = express();
 const d1Client = require('./server/d1-client');
 const registerD1ResourceReadRoutes = require('./server/routes/d1-resource-reads');
+const registerD1UserDataRoutes = require('./server/routes/d1-user-data');
+const registerD1DocumentContentRoutes = require('./server/routes/d1-document-content');
 const { sanitizeResourceDocument } = require('./server/resource-sanitizer');
 
 app.set('trust proxy', 1);
@@ -59,8 +61,8 @@ app.use((req, res, next) => {
   return express.static(path.join(__dirname, 'build'))(req, res, next);
 });
 
-// Serve already-imported production D1 resources first; fall back to Firestore
-// for records that are not in the resumable export yet.
+// Serve the course and document catalogue exclusively from the existing Cloudflare D1 gateway.
+// Firebase remains enabled for authentication, legacy file storage, and non-catalogue features.
 registerD1ResourceReadRoutes(app, d1Client);
 
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
@@ -122,6 +124,10 @@ try {
   console.error('Firebase Admin initialization error:', error);
 }
 
+// Verify Firebase identity on the server, then scope all user-data paths to the verified UID.
+registerD1UserDataRoutes(app, { adminAuth, d1Client });
+registerD1DocumentContentRoutes(app, { adminAuth, d1Client });
+
 const CONFIGURED_ADMIN_EMAILS = new Set([
   ADMIN_EMAIL,
   'kaigwaakram123@gmail.com',
@@ -155,6 +161,33 @@ const authenticateAdminRequest = async (req, res) => {
   }
   return decodedToken;
 };
+
+const listAdminD1Collection = async (req, res, collectionName) => {
+  const actor = await authenticateAdminRequest(req, res);
+  if (!actor) return;
+  const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 100));
+  const offset = Math.max(0, Math.min(100000, Number(req.query.offset) || 0));
+  try {
+    const result = await d1Client.listDocuments(collectionName, '', limit, offset);
+    const data = (result.documents || []).map((item) => ({
+      id: item.id,
+      ...(item.data || {})
+    }));
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.json({
+      success: true,
+      source: 'cloudflare-d1',
+      data,
+      pagination: { limit, offset, nextOffset: data.length === limit ? offset + data.length : null }
+    });
+  } catch (error) {
+    console.error('[ADMIN_D1] Collection read failed:', collectionName, error?.message || error);
+    return res.status(502).json({ success: false, source: 'cloudflare-d1', error: 'Administrator data is temporarily unavailable' });
+  }
+};
+
+app.get('/api/admin/users', (req, res) => listAdminD1Collection(req, res, 'users'));
+app.get('/api/admin/payments', (req, res) => listAdminD1Collection(req, res, 'payments'));
 
 const writeAdminAuditLog = async (actor, action, targetType, targetId, req, metadata = {}) => {
   if (!adminDb || !global.FirestoreFieldValue) throw new Error('Admin audit logging is not configured');
@@ -247,7 +280,7 @@ app.post('/api/admin/audit-log', async (req, res) => {
 
 app.get('/api/admin/status', async (req, res) => {
   try {
-    if (!adminAuth || !adminDb) {
+    if (!adminAuth) {
       return res.status(503).json({ success: false, isAdmin: false, error: 'Admin authentication is not configured' });
     }
     const authHeader = req.headers.authorization || '';
@@ -263,21 +296,15 @@ app.get('/api/admin/status', async (req, res) => {
       return res.json({ success: true, isAdmin: true, profile: cached.profile });
     }
 
-    const userRef = adminDb.collection('users').doc(decodedToken.uid);
     let existing = {};
     try {
-      const userSnap = await userRef.get();
-      existing = userSnap.exists ? userSnap.data() : {};
+      const userResult = await d1Client.getDocument('users/' + decodedToken.uid);
+      existing = userResult.document?.data || {};
     } catch (error) {
-      console.error('[AdminStatus] Firestore profile read failed:', {
-        code: error?.code,
-        message: error?.message
-      });
-      // The configured admin email has already been verified by Firebase Auth.
-      // Do not turn a temporary Firestore quota failure into an admin lockout.
-      const profile = getAdminProfile(decodedToken.uid, email, {});
-      adminProfileCache.set(decodedToken.uid, { profile, cachedAt: Date.now() });
-      return res.json({ success: true, isAdmin: true, profile });
+      console.error('[AdminStatus] Cloudflare D1 profile read failed:', error?.message || error);
+      // The configured administrator email has already been verified by
+      // Firebase Authentication. Keep admin identity available without a
+      // Firestore profile read; optional profile fields can load after D1 recovers.
     }
 
     const profile = getAdminProfile(decodedToken.uid, email, existing);
@@ -1236,21 +1263,11 @@ const streamMegaDocument = async (sourceUrl, res, options = {}) => {
   stream.pipe(res);
 };
 
-const OFFICE_EXTENSIONS = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'];
-const SHARE_LINK_LIFETIME_MS = 10 * 60 * 1000;
 // A new key on each restart is fine: links only need to last a few minutes.
 const SHARE_LINK_KEY = crypto.randomBytes(32);
 
 const signShareValue = (value) =>
   crypto.createHmac('sha256', SHARE_LINK_KEY).update(value).digest('base64url');
-
-const createShareToken = (documentPath) => {
-  const payload = Buffer.from(JSON.stringify({
-    path: documentPath,
-    expires: Date.now() + SHARE_LINK_LIFETIME_MS
-  })).toString('base64url');
-  return payload + '.' + signShareValue(payload);
-};
 
 const readShareToken = (token) => {
   const [payload, signature] = String(token || '').split('.');
@@ -1266,132 +1283,7 @@ const readShareToken = (token) => {
   }
 };
 
-app.get('/api/document/content', async (req, res) => {
-  if (!adminAuth || !adminDb) {
-    return res.status(503).json({ success: false, error: 'Document access service is not configured' });
-  }
-
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!token) return res.status(401).json({ success: false, error: 'Sign in to open this document.' });
-
-  let decodedToken;
-  try {
-    decodedToken = await adminAuth.verifyIdToken(token);
-  } catch {
-    return res.status(401).json({ success: false, error: 'Your session has expired. Sign in again.' });
-  }
-
-  if (decodedToken.firebase?.sign_in_provider === 'anonymous') {
-    return res.status(403).json({ success: false, error: 'A registered account is required to open documents.' });
-  }
-
-  const documentPath = String(req.query.documentPath || '').trim();
-  const pathParts = documentPath.split('/');
-  const validDocumentPath =
-    pathParts.length === 8 &&
-    pathParts[0] === 'RESOURCES_STUDYPEDIA' &&
-    pathParts[2] === 'semesters' &&
-    pathParts[4] === 'courseunits' &&
-    pathParts[6] === 'documents' &&
-    pathParts.every((part) => part && part !== '.' && part !== '..');
-
-  if (!validDocumentPath) {
-    return res.status(400).json({ success: false, error: 'A valid MediDocs document reference is required.' });
-  }
-
-  const isAdmin = isConfiguredAdmin(decodedToken.email || '');
-  try {
-    const documentRef = adminDb.doc(documentPath);
-    const userRef = adminDb.collection('users').doc(decodedToken.uid);
-    const accessId = require('crypto').createHash('sha256').update(documentPath).digest('hex');
-    const accessRef = userRef.collection('freeDocumentViews').doc(accessId);
-
-    const accessResult = await adminDb.runTransaction(async (transaction) => {
-      const [documentSnapshot, userSnapshot, accessSnapshot] = await Promise.all([
-        transaction.get(documentRef),
-        isAdmin ? Promise.resolve(null) : transaction.get(userRef),
-        isAdmin ? Promise.resolve(null) : transaction.get(accessRef)
-      ]);
-
-      if (!documentSnapshot.exists) return { errorStatus: 404, error: 'This document is no longer available.' };
-      const documentData = documentSnapshot.data() || {};
-      if (String(documentData.status || '').toLowerCase() === 'deleted') {
-        return { errorStatus: 404, error: 'This document is no longer available.' };
-      }
-      if (isAdmin) return { documentData };
-
-      if (!userSnapshot?.exists) {
-        return { errorStatus: 403, error: 'Your MediDocs account profile could not be verified.' };
-      }
-      const profile = userSnapshot.data() || {};
-      if (profile.banned === true) {
-        return { errorStatus: 403, error: 'This account is not permitted to access documents.' };
-      }
-
-      const expiry = toDate(profile.subscriptionExpiry);
-      const hasActiveSubscription =
-        profile.subscriptionApproved === true &&
-        profile.subscriptionStatus === 'active' &&
-        (!profile.subscriptionExpiry || (expiry && expiry.getTime() > Date.now()));
-      const isPremiumDocument = String(documentData.status || 'free').toLowerCase() === 'premium';
-
-      if (isPremiumDocument && !hasActiveSubscription) {
-        return { errorStatus: 403, error: 'An active subscription is required for this premium document.' };
-      }
-
-      // Enforce the same three-distinct-document free allowance on the server.
-      // The transaction makes concurrent requests for different documents safe.
-      if (!hasActiveSubscription && !accessSnapshot.exists) {
-        const freeDocumentViewCount = Math.max(0, Number(profile.freeDocumentViewCount) || 0);
-        if (freeDocumentViewCount >= 3) {
-          return { errorStatus: 429, error: 'Your three free document views have been used. An active subscription is required to continue.' };
-        }
-        const timestamp = global.FirestoreFieldValue.serverTimestamp();
-        transaction.create(accessRef, {
-          documentPath,
-          viewedAt: timestamp
-        });
-        transaction.update(userRef, {
-          freeDocumentViewCount: freeDocumentViewCount + 1,
-          freeDocumentLastViewedAt: timestamp
-        });
-      }
-
-      return { documentData };
-    });
-
-    if (accessResult.errorStatus) {
-      return res.status(accessResult.errorStatus).json({
-        success: false,
-        error: accessResult.error,
-        limitReached: accessResult.errorStatus === 429
-      });
-    }
-
-    if (req.query.link === '1') {
-      const extension = String(req.query.ext || '').toLowerCase();
-      if (!OFFICE_EXTENSIONS.includes(extension)) {
-        return res.status(400).json({ success: false, error: 'Unsupported document type.' });
-      }
-      return res.json({
-        success: true,
-        url: '/api/document/shared/' + createShareToken(documentPath) + '/document.' + extension
-      });
-    }
-
-    return await sendDocument(accessResult.documentData, req, res);
-  } catch (error) {
-    console.error('[DOCUMENT] Authenticated cloud document request failed:', {
-      documentPath,
-      error: error?.message || String(error)
-    });
-    return res.status(502).json({
-      success: false,
-      error: error?.message || 'Unable to retrieve the document from its cloud provider.'
-    });
-  }
-});
+// Authenticated document delivery is registered by d1-document-content.js above.
 
 const parseFirebaseStorageSource = (value) => {
   try {
@@ -1663,13 +1555,6 @@ app.post('/api/debug/cloudinary', debugLimiter, (req, res) => {
 
   res.status(204).end();
 });
-
-const toDate = (value) => {
-  if (!value) return null;
-  if (typeof value.toDate === 'function') return value.toDate();
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-};
 
 const resourceIndexCache = { data: null, cachedAt: 0 };
 const RESOURCE_INDEX_CACHE_MS = 6 * 60 * 60 * 1000; // Reuse the catalogue index for six hours to reduce repeated full collection-group scans.
@@ -2239,38 +2124,26 @@ app.post('/api/resources/thumbnail', async (req, res) => {
 
 app.get('/api/resources/count', async (req, res) => {
   if (resourceCountCache.value !== null && Date.now() - resourceCountCache.cachedAt < RESOURCE_COUNT_CACHE_MS) {
-    return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true });
+    return res.json({ success: true, source: 'cloudflare-d1', partial: true, totalDocuments: resourceCountCache.value, cached: true });
   }
   try {
-    if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available', totalDocuments: 0 });
-
-    // Firestore aggregation counts index entries without downloading all
-    // 8,000+ document payloads. Keep this endpoint independent from the
-    // full resource-index build so the homepage count stays inexpensive.
-    const snapshot = await adminDb.collectionGroup('documents').count().get();
-    const totalDocuments = Number(snapshot.data().count) || 0;
+    if (!process.env.MEDIDOCS_D1_API_URL || !process.env.MEDIDOCS_D1_API_SECRET) {
+      return res.status(503).json({ success: false, source: 'cloudflare-d1', totalDocuments: 0, error: 'Cloudflare D1 gateway is not configured' });
+    }
+    let totalDocuments = 0;
+    const pageSize = 1000;
+    const scanLimit = 20000;
+    for (let offset = 0; offset < scanLimit; offset += pageSize) {
+      const result = await d1Client.queryCollectionGroup('documents', [], pageSize, offset);
+      const rows = Array.isArray(result.documents) ? result.documents : [];
+      totalDocuments += rows.length;
+      if (rows.length < pageSize) break;
+    }
     resourceCountCache = { value: totalDocuments, cachedAt: Date.now() };
-    console.info('[RESOURCES] Aggregate resource count refreshed:', totalDocuments);
-    return res.json({ success: true, totalDocuments });
+    return res.json({ success: true, source: 'cloudflare-d1', partial: true, totalDocuments });
   } catch (error) {
-    const quotaExceeded = error?.code === 8 ||
-      String(error?.message || '').includes('RESOURCE_EXHAUSTED') ||
-      String(error?.message || '').includes('Quota exceeded');
-    console.error('[RESOURCES] Aggregate resource count failed:', { code: error?.code, message: error?.message });
-    if (resourceCountCache.value !== null) {
-      return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true, stale: true });
-    }
-    if (resourceIndexCache.data && Number.isFinite(Number(resourceIndexCache.data.totalDocuments))) {
-      const totalDocuments = Number(resourceIndexCache.data.totalDocuments) || 0;
-      resourceCountCache = { value: totalDocuments, cachedAt: resourceIndexCache.cachedAt };
-      return res.json({ success: true, totalDocuments, cached: true, stale: true });
-    }
-    return res.status(quotaExceeded ? 503 : 500).json({
-      success: false,
-      quotaExceeded,
-      totalDocuments: 0,
-      error: quotaExceeded ? 'Firestore quota temporarily exceeded' : 'Resource count unavailable'
-    });
+    console.error('[RESOURCES] D1 aggregate resource count failed:', error?.message || error);
+    return res.status(502).json({ success: false, source: 'cloudflare-d1', totalDocuments: 0, error: 'Cloudflare D1 resource count is temporarily unavailable' });
   }
 });
 
