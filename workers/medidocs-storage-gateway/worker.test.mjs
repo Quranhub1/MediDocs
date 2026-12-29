@@ -1221,3 +1221,14 @@ test("credential rotation rejects malformed payloads without writing", async () 
   assert.equal(response.status,400);
   assert.equal(writes,0);
 });
+
+
+test("credential rotation route rejects unauthenticated requests before database access", async () => {
+  let reads=0;
+  const response=await worker.fetch(new Request("https://gateway.test/v1/admin/accounts/idrive-account/credentials",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({keyId:"key",applicationKey:"secret"})}),{
+    MEDIDOCS_STORAGE_SECRET:"expected-secret",
+    MEDIDOCS_STORAGE_DB:{prepare(){reads++;throw Error("database must not be accessed");}}
+  });
+  assert.equal(response.status,401);
+  assert.equal(reads,0);
+});
