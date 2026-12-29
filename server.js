@@ -243,7 +243,8 @@ app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '
   try {
     const actor = await authenticateAdminRequest(req, res);
     if (!actor) return;
-    const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\\/+$/, '');
+    let gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim();
+    while (gateway.endsWith('/')) gateway = gateway.slice(0, -1);
     const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '');
     if (!gateway || !secret) return res.status(503).json({ success: false, error: 'Private storage gateway authentication is not configured.' });
 
