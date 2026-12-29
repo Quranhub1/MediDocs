@@ -1263,21 +1263,12 @@ const streamMegaDocument = async (sourceUrl, res, options = {}) => {
   stream.pipe(res);
 };
 
-const OFFICE_EXTENSIONS = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'];
 const SHARE_LINK_LIFETIME_MS = 10 * 60 * 1000;
 // A new key on each restart is fine: links only need to last a few minutes.
 const SHARE_LINK_KEY = crypto.randomBytes(32);
 
 const signShareValue = (value) =>
   crypto.createHmac('sha256', SHARE_LINK_KEY).update(value).digest('base64url');
-
-const createShareToken = (documentPath) => {
-  const payload = Buffer.from(JSON.stringify({
-    path: documentPath,
-    expires: Date.now() + SHARE_LINK_LIFETIME_MS
-  })).toString('base64url');
-  return payload + '.' + signShareValue(payload);
-};
 
 const readShareToken = (token) => {
   const [payload, signature] = String(token || '').split('.');
@@ -1565,13 +1556,6 @@ app.post('/api/debug/cloudinary', debugLimiter, (req, res) => {
 
   res.status(204).end();
 });
-
-const toDate = (value) => {
-  if (!value) return null;
-  if (typeof value.toDate === 'function') return value.toDate();
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-};
 
 const resourceIndexCache = { data: null, cachedAt: 0 };
 const RESOURCE_INDEX_CACHE_MS = 6 * 60 * 60 * 1000; // Reuse the catalogue index for six hours to reduce repeated full collection-group scans.
