@@ -1201,3 +1201,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The connected production document listing showed the target textbook with Read online and Download controls rendered without a disabled attribute. A real authenticated click-through and successful full-byte response have not yet been observed in this session; those remain the final runtime check. Firestore security rules were not changed, per user instruction.
 
 - Final production configuration applied: set Render `MEDIDOCS_STORAGE_GATEWAY_URL` to `https://medidocs-storage-gateway.kaigwaakram123.workers.dev` (existing secrets left unchanged). Render deployment `dep-dcpu6e3rjlhs738oopq0` completed live at 2026-12-29 16:45:03 UTC; GitHub CI run `52566535399` passed all checks.
+
+
+### Private document delivery authentication fallback (2026-12-29)
+- User confirmed the Render and production Worker `MEDIDOCS_STORAGE_SECRET` values match. The browser was still receiving the Worker’s `401 Unauthorized or expired document delivery link` response from signed-token validation.
+- Updated `server.js` so the already-authenticated `/api/document/content` request proxies the document through the Worker `/v2/document` endpoint using the server-only Bearer secret, rather than redirecting the browser to a signed URL for the normal Read Online/Download byte stream. Firebase identity, subscription/free-view checks remain in Express before this call; the secret is never sent to the browser.
+- The Worker continues to perform its D1 ready/private lookup, exact object resolution, provider retrieval, and protected edge-cache handling. Range headers are forwarded, and the Express response preserves partial-content status and document disposition.
+- Source commit: `5a98d0e64c9273733933c27a0f86b5479ec59c2c` (`Proxy private document reads through authenticated storage gateway`).
+- Not yet verified in production: CI status and Render deployment pending; must test the target Backblaze PDF through Read Online and Download, including Range requests. Signed URLs remain used for Office viewer links and are not considered fixed by this change.
