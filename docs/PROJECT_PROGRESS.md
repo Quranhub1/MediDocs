@@ -909,3 +909,13 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Cloudflare confirms that the credential-vault key and admin/service secret bindings exist, but existing secret values are not readable. The local iDrive access-key file is not attached to this conversation and its secret access key is not available to the connected tools.
 - No credentials, account rows, storage objects, inventory state, or deployed Worker code were changed. The new account must be verified before allocation; do not re-enable the older `us-west-4` entry.
 - Next: submit the iDrive access-key file securely through the authenticated admin registration flow, verify the newer account, then run a provider inventory scan.
+
+
+## 2026-12-29 — Production document-link audit (read-only)
+- Queried the production D1 database `medidocs-production` directly using read-only SQL; no records were changed.
+- The `documents` collection contains 7,030 records. Of these, 4,745 have a non-empty `fileUrl`, 6,985 have a non-empty `filePath`, and none has a `storageKey`.
+- Host breakdown for `fileUrl`: 4,727 records point to the W3C dummy PDF test fixture, 16 point to Icedrive share links, one points to maritime.solent.ac.uk, one to actualfirstaid.com, and 2,285 have no `fileUrl`.
+- The 4,727 W3C links are sample records (`isSample=true`) and all point to the same dummy PDF. Opened the W3C PDF successfully; it is reachable but is not a real study document.
+- Of the 16 Icedrive links, one is marked non-sample and 15 are marked sample. Direct Icedrive URL inspection through the available web viewer returned inaccessible; this is not proof that the shares are broken. Actual authenticated MediDocs Read Online/Download click-flow has not yet been executed.
+- Inspected `main` branch `src/utils/documentActions.js`: it recognizes Icedrive as a cloud source, routes it through `/api/document/content`, and uses authenticated requests for download; Read Online dispatches to the document reader. Need verify the deployed backend route and exercise the UI with a signed-in test account before declaring the buttons functional.
+- Next: test the production app UI using a signed-in session, first with one sample and the one non-sample Icedrive record; capture the actual HTTP response and browser outcome for both Read Online and Download. Keep all database records and source files unchanged.
