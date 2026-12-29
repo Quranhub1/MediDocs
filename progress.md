@@ -196,3 +196,8 @@
 - Registered the CPHA12 private Backblaze object in production D1 using the verified staging inventory metadata: object ID `05cf0038-6c26-4683-8ee2-3a2961247b94`, size 3,213,398 bytes, PDF content type, expected ETag, and the canonical CPHA12 document path. Copied the five matching provider-version ledger rows and reconciled production bucket/provider usage to 3,213,398 bytes; bucket inventory is marked verified with five versions.
 - Production Backblaze account status remains `paused` and was deliberately not changed. The `/v2/document` read path does not gate on account status; however, no authenticated production viewer request could be executed from this environment because the service secret is write-only and the external HTTP smoke test was inaccessible. Therefore the production Worker deployment and D1 catalogue are verified, but end-user PDF delivery remains pending an authenticated application-level test.
 - No Backblaze credentials were rotated, revoked, or replaced.
+
+
+## 2026-12-29 — Backblaze B2 account activated in production catalogue
+- Changed production D1 account `b2-primary-account` from `paused` to `active` at the user's explicit request. The associated `medidocs-archive` bucket remains enabled; its verified inventory and 3,213,398-byte usage ledger were not changed.
+- `last_verified_at` remains NULL: this was a deliberate administrative activation, not a successful live credential verification. Run the Worker's authenticated account-verification endpoint before treating the Backblaze credentials/provider connection as independently verified. Existing Backblaze secrets were not read, rotated, or replaced.
