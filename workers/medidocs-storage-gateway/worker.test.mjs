@@ -1356,3 +1356,23 @@ test("range requests bypass the shared private edge cache", async () => {
     assert.equal(h.stats().reads,1);
   } finally { h.restore(); }
 });
+
+
+test("Firestore Timestamp subscription expiries are recognized by D1 entitlement checks", async () => {
+  const h=privateDocumentSetup({
+    document:{status:"premium"},
+    profile:{subscriptionApproved:true,subscriptionStatus:"active",subscriptionExpiry:{seconds:Math.floor(Date.now()/1000)+3600}},
+    hasAccess:false
+  });
+  try {
+    const response=await worker.fetch(new Request("https://gateway.example.test/v2/document-access",{
+      method:"POST",
+      headers:{authorization:"Bearer private-test-secret","content-type":"application/json"},
+      body:JSON.stringify({uid:h.uid,documentPath:h.documentPath})
+    }),h.env);
+    assert.equal(response.status,200);
+    const result=await response.json();
+    assert.equal(result.allowed,true);
+    assert.equal(result.subscription,true);
+  } finally { h.restore(); }
+});
