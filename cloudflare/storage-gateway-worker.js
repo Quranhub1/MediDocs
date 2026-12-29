@@ -11,7 +11,7 @@ const importHmac = raw => crypto.subtle.importKey("raw", raw, {name:"HMAC",hash:
 const awsEncode = s => encodeURIComponent(s).replace(/[!'()*]/g,c=>"%"+c.charCodeAt(0).toString(16).toUpperCase());
 const canonicalQueryString = url => [...url.searchParams.entries()].map(([name,value])=>[awsEncode(name),awsEncode(value)]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:a[1]<b[1]?-1:a[1]>b[1]?1:0).map(([name,value])=>name+"="+value).join("&");
 const equal = (a,b) => { a=enc.encode(String(a||"")); b=enc.encode(String(b||"")); let d=a.length^b.length; for(let i=0;i<Math.max(a.length,b.length);i++) d|=(a[i]||0)^(b[i]||0); return d===0; };
-const isVersionedS3Provider = provider => provider==="backblaze-b2" || provider==="idrive-e2";
+const isVersionedS3Provider = provider => provider==="backblaze-b2";
 const validS3Endpoint = bucket => {
   let endpoint;
   try { endpoint=new URL(bucket.endpoint); } catch { throw new Error("Storage provider endpoint is invalid."); }
@@ -153,17 +153,15 @@ async function registerAccount(request,env) {
   const endpoint=String(body.endpoint||"").trim();
   const region=String(body.region||"").trim();
   const capacity=Math.floor(Number(body.capacityBytes));
-  if(!["backblaze-b2","cloudflare-r2","idrive-e2"].includes(provider)||!label||!bucketName||!Number.isSafeInteger(capacity)||capacity<=0||capacity>MAX_FREE_BUCKET_CAPACITY_BYTES)
+  if(!["backblaze-b2","cloudflare-r2"].includes(provider)||!label||!bucketName||!Number.isSafeInteger(capacity)||capacity<=0||capacity>MAX_FREE_BUCKET_CAPACITY_BYTES)
     return json({success:false,error:"Provider, label, bucket name and capacityBytes up to the 10 GB per-bucket safety cap are required."},400);
   if(provider==="backblaze-b2"&&(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(accountEmail)||!body.keyId||!body.applicationKey||!/^https:\/\/s3\.[a-z0-9-]+\.backblazeb2\.com$/i.test(endpoint)||!region))
     return json({success:false,error:"A valid account owner email, Backblaze Key ID, Application Key, region and regional S3 endpoint are required."},400);
-  if(provider==="idrive-e2"&&(!body.keyId||!body.applicationKey||!region||!/^https:\/\/s3\.[a-z0-9-]+\.idrivee2\.com$/i.test(endpoint)||!new URL(endpoint).hostname.startsWith("s3."+region+".")))
-    return json({success:false,error:"IDrive e2 requires an access key ID, secret access key, matching region and regional S3 endpoint."},400);
   if(provider==="cloudflare-r2"&&bucketName!=="medidocs-files")
     return json({success:false,error:"This gateway currently supports its bound R2 bucket medidocs-files; additional R2 buckets require separate bindings."},400);
   const id=makeId(), bucketId=makeId(), now=new Date().toISOString();
   let encrypted={ciphertext:null,iv:null}, fingerprint=null;
-  if(provider==="backblaze-b2"||provider==="idrive-e2") {
+  if(provider==="backblaze-b2") {
     fingerprint=await hash(enc.encode(String(body.keyId)));
     encrypted=await encryptCredentials(env,{keyId:String(body.keyId),applicationKey:String(body.applicationKey)});
   }
@@ -179,8 +177,8 @@ async function registerAccount(request,env) {
 }
 async function selectBuckets(env, bytes, requestedBucketId) {
   const query=requestedBucketId
-    ? "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes"
-    : "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes ORDER BY b.priority,a.priority,b.used_bytes*1.0/MAX(b.capacity_bytes,1),b.created_at";
+    ? "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND a.provider IN ('cloudflare-r2','backblaze-b2') AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes"
+    : "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE a.provider IN ('cloudflare-r2','backblaze-b2') AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes ORDER BY b.priority,a.priority,b.used_bytes*1.0/MAX(b.capacity_bytes,1),b.created_at";
   const stmt=env.MEDIDOCS_STORAGE_DB.prepare(query);
   const result=requestedBucketId ? await stmt.bind(requestedBucketId,bytes).all() : await stmt.bind(bytes).all();
   return result.results || [];
@@ -345,10 +343,10 @@ async function beginPendingUpload(env,existing,bucket,key,bytes,request,visibili
   const reservedBytes=Math.max(0,bytes.byteLength-oldSize);
   const pendingStatement=existing
     ? env.MEDIDOCS_STORAGE_DB.prepare(
-        "UPDATE medidocs_storage_objects SET state='pending',pending_previous_updated_at=updated_at,pending_size_bytes=?,pending_content_type=?,pending_visibility=?,pending_reserved_bytes=?,updated_at=? WHERE id=? AND object_key=? AND state='ready' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes)"
+        "UPDATE medidocs_storage_objects SET state='pending',pending_previous_updated_at=updated_at,pending_size_bytes=?,pending_content_type=?,pending_visibility=?,pending_reserved_bytes=?,updated_at=? WHERE id=? AND object_key=? AND state='ready' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND a.provider IN ('cloudflare-r2','backblaze-b2') AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes)"
       ).bind(bytes.byteLength,contentType,visibility,reservedBytes,now,existing.id,key,bucket.id,reservedBytes)
     : env.MEDIDOCS_STORAGE_DB.prepare(
-        "INSERT INTO medidocs_storage_objects(id,provider,account_id,bucket_id,object_key,size_bytes,content_type,visibility,state,created_at,updated_at,pending_size_bytes,pending_content_type,pending_visibility,pending_reserved_bytes,pending_previous_updated_at) SELECT ?,?,?,?,?,0,?,'private','pending',?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes)"
+        "INSERT INTO medidocs_storage_objects(id,provider,account_id,bucket_id,object_key,size_bytes,content_type,visibility,state,created_at,updated_at,pending_size_bytes,pending_content_type,pending_visibility,pending_reserved_bytes,pending_previous_updated_at) SELECT ?,?,?,?,?,0,?,'private','pending',?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND a.provider IN ('cloudflare-r2','backblaze-b2') AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes)"
       ).bind(objectId,bucket.provider,bucket.account_id,bucket.id,key,contentType,now,now,bytes.byteLength,contentType,visibility,reservedBytes,bucket.id,reservedBytes);
   const results=await env.MEDIDOCS_STORAGE_DB.batch([
     pendingStatement,
