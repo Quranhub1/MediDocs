@@ -382,7 +382,7 @@ async function deleteDynamicObject(env,key,providerVersionId=null) {
   if(!row) return json({success:false,error:"Ready object not found in storage ledger."},404);
   if(row.account_status!=="active") return json({success:false,error:"Storage account is not active; deletion was not started."},409);
   if(row.inventory_scan_id) return json({success:false,error:"Provider inventory is in progress; deletion is paused until the scan completes."},409);
-  if(isVersionedS3Provider(row.provider)) return providerVersionId?deleteB2Version(env,row,key,providerVersionId):json({success:false,error:"Backblaze buckets are versioned. Supply an exact noncurrent provider versionId; name-only deletion is disabled."},409);
+  if(isVersionedS3Provider(row.provider)) return providerVersionId?deleteB2Version(env,row,key,providerVersionId):json({success:false,error:"Versioned S3 buckets require an exact noncurrent provider versionId; name-only deletion is disabled."},409);
   const previousVersion=row.updated_at;
   const locked=await env.MEDIDOCS_STORAGE_DB.prepare(
     "UPDATE medidocs_storage_objects SET state='pending',pending_operation='delete',pending_previous_updated_at=updated_at,updated_at=? WHERE id=? AND state='ready' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=medidocs_storage_objects.bucket_id AND inventory_scan_id IS NULL)"
@@ -502,7 +502,7 @@ async function dynamicObject(request,env,url) {
       "SELECT id,provider,account_id,bucket_id,size_bytes,state,updated_at FROM medidocs_storage_objects WHERE object_key=? LIMIT 1"
     ).bind(key).first();
     if(existing?.state==="pending") return json({success:false,error:"This object is already being updated. Retry shortly."},409);
-    if(existing?.provider==="backblaze-b2") return json({success:false,error:"Backblaze objects are versioned. Overwrite is disabled until prior versions can be safely retired and accounted for."},409);
+    if(isVersionedS3Provider(existing?.provider)) return json({success:false,error:"Versioned S3 objects cannot be overwritten until prior versions can be safely retired and accounted for."},409);
     const oldSize=Number(existing?.size_bytes||0);
     const usageDelta=bytes.byteLength-oldSize;
     const reserveBytes=Math.max(0,usageDelta);
@@ -620,8 +620,8 @@ async function dynamicObject(request,env,url) {
       (row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
     if(!credentials) return json({success:false,error:"Storage account credentials are unavailable."},503);
     const upstream=await s3CompatibleFetch("GET",row,key,credentials,null,request.headers.get("range"));
-    if(!upstream.ok) return json({success:false,error:"Backblaze read returned HTTP "+upstream.status},upstream.status===404?404:502);
-    const headers=new Headers({"cache-control":"private, no-store","content-type":upstream.headers.get("content-type")||row.content_type,"x-storage-provider":"backblaze-b2"});
+    if(!upstream.ok) return json({success:false,error:"S3-compatible provider read returned HTTP "+upstream.status},upstream.status===404?404:502);
+    const headers=new Headers({"cache-control":"private, no-store","content-type":upstream.headers.get("content-type")||row.content_type,"x-storage-provider":row.provider});
     for(const h of ["content-length","content-range","accept-ranges","etag","last-modified"]) {const v=upstream.headers.get(h);if(v)headers.set(h,v);}
     return new Response(upstream.body,{status:upstream.status,headers});
   }
@@ -763,7 +763,7 @@ async function inventoryBucket(request,env) {
     const pendingCount=Number(pending?.count||0);
     matched=pendingCount===0&&providerCount===ledger.object_count&&providerBytes===ledger.bytes&&Number(exact?.provider_only_or_different||0)===0&&Number(exact?.ledger_only||0)===0&&providerCount===totalCount&&providerBytes===totalBytes;
     reason=matched?"Provider version inventory exactly matches the durable B2 version ledger.":`B2 version inventory mismatch: provider versions=${providerCount}, bytes=${providerBytes}; ledger versions=${ledger.object_count}, bytes=${ledger.bytes}; provider-only/different=${Number(exact?.provider_only_or_different||0)}, ledger-only=${Number(exact?.ledger_only||0)}, pending=${pendingCount}.`;
-    details={provider:"backblaze-b2",objectCount:providerCount,bytes:providerBytes,ledgerObjectCount:ledger.object_count,ledgerBytes:ledger.bytes,providerOnlyOrDifferent:Number(exact?.provider_only_or_different||0),ledgerOnly:Number(exact?.ledger_only||0),pendingCount};
+    details={provider:row.provider,objectCount:providerCount,bytes:providerBytes,ledgerObjectCount:ledger.object_count,ledgerBytes:ledger.bytes,providerOnlyOrDifferent:Number(exact?.provider_only_or_different||0),ledgerOnly:Number(exact?.ledger_only||0),pendingCount};
   } else {
     ledger=await env.MEDIDOCS_STORAGE_DB.prepare(
       "SELECT COUNT(*) AS object_count,COALESCE(SUM(size_bytes),0) AS bytes,SUM(CASE WHEN state='pending' THEN 1 ELSE 0 END) AS pending_count FROM medidocs_storage_objects WHERE bucket_id=? AND state IN ('ready','pending')"
