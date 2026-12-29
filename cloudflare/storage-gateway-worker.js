@@ -24,6 +24,33 @@ const validS3Endpoint = bucket => {
 };
 const validKey = s => { const k=String(s||""); return k.length>0 && k.length<=1024 && !k.startsWith("/") && !k.endsWith("/") && !k.includes("\\") && !/[\u0000-\u001f\u007f]/.test(k) && k.split("/").every(p=>p && p!=="." && p!=="..") ? k : ""; };
 
+const base64UrlToBytes = value => {
+  const normalized=String(value||"").replace(/-/g,"+").replace(/_/g,"/");
+  const padded=normalized+"=".repeat((4-normalized.length%4)%4);
+  return Uint8Array.from(atob(padded),c=>c.charCodeAt(0));
+};
+async function verifyDocumentDeliveryToken(env, token) {
+  try {
+    const [encoded,signature,...extra]=String(token||"").split(".");
+    if(!encoded||!signature||extra.length) return null;
+    const secret=String(env.MEDIDOCS_STORAGE_SECRET||"");
+    if(!secret) return null;
+    const key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+    if(!await crypto.subtle.verify("HMAC",key,base64UrlToBytes(signature),enc.encode(encoded))) return null;
+    const claims=JSON.parse(new TextDecoder().decode(base64UrlToBytes(encoded)));
+    const now=Math.floor(Date.now()/1000);
+    const parts=String(claims.documentPath||"").split("/");
+    if(!Number.isSafeInteger(claims.exp)||claims.exp<=now||claims.exp>now+300||parts.length!==8||parts[0]!=="RESOURCES_STUDYPEDIA"||parts[2]!=="semesters"||parts[4]!=="courseunits"||parts[6]!=="documents"||parts.some(p=>!p||p==="."||p===".."||/[\\\\?#]/.test(p))) return null;
+    if(typeof claims.download!=="boolean"||typeof claims.filename!=="string"||!claims.filename||claims.filename.length>180) return null;
+    return claims;
+  } catch { return null; }
+}
+const contentDisposition = (filename, download) => {
+  const safe=String(filename||"document").replace(/[\\\\/\\r\\n\\0]/g,"_").slice(0,180)||"document";
+  const encoded=encodeURIComponent(safe).replace(/[!'()*]/g,c=>"%"+c.charCodeAt(0).toString(16).toUpperCase());
+  return (download?"attachment":"inline")+"; filename*=UTF-8''"+encoded;
+};
+
 async function reserveCapacity(env, provider, bytes) {
   const row = await env.MEDIDOCS_STORAGE_DB.prepare(
     "UPDATE medidocs_storage_usage SET used_bytes = used_bytes + ?, updated_at = ? WHERE provider = ? AND used_bytes + ? <= capacity_bytes RETURNING provider, used_bytes, capacity_bytes"
@@ -973,9 +1000,11 @@ export default {
     }
     if(url.pathname==="/v2/document") {
       const auth=request.headers.get("authorization")||"";
-      if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
+      const serviceAuthorized=Boolean(env.MEDIDOCS_STORAGE_SECRET&&equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET));
+      const deliveryClaims=serviceAuthorized?null:await verifyDocumentDeliveryToken(env,url.searchParams.get("token"));
+      if(!serviceAuthorized&&!deliveryClaims) return json({success:false,error:"Unauthorized or expired document delivery link."},401);
       if(request.method!=="GET") return json({success:false,error:"Method not allowed."},405);
-      const documentPath=String(url.searchParams.get("documentPath")||"");
+      const documentPath=String(deliveryClaims?.documentPath||url.searchParams.get("documentPath")||"");
       if(!documentPath||documentPath.length>1024||documentPath.split("/").some(part=>!part||part==="."||part===".."||/[\\\\?#]/.test(part))) return json({success:false,error:"A valid document path is required."},400);
       try {
         const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT id,object_key,updated_at FROM medidocs_storage_objects WHERE document_path=? AND state='ready' AND visibility='private' LIMIT 1").bind(documentPath).first();
@@ -990,6 +1019,8 @@ export default {
         cacheUrl.searchParams.set("path",documentPath);
         cacheUrl.searchParams.set("objectId",row.id);
         cacheUrl.searchParams.set("version",String(row.updated_at||""));
+        const disposition=deliveryClaims?contentDisposition(deliveryClaims.filename,deliveryClaims.download):"";
+        if(disposition) cacheUrl.searchParams.set("disposition",disposition);
         const cacheKey=new Request(cacheUrl.toString(),{method:"GET"});
         if(request.method==="GET"&&!isRange&&cache) {
           try {
@@ -998,6 +1029,7 @@ export default {
               const headers=new Headers(cached.headers);
               headers.set("cache-control","private, no-store");
               headers.set("x-medidocs-cache","HIT");
+              if(disposition) headers.set("content-disposition",disposition);
               return new Response(cached.body,{status:cached.status,statusText:cached.statusText,headers});
             }
           } catch {
