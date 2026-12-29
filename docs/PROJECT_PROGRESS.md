@@ -1339,3 +1339,13 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Updated the PowerShell onboarding script so a failure registering one provider is reported without preventing the second provider registration attempt. The script still suppresses credential output and clears secret-bearing variables after each request.
 - CI run #996 completed successfully for the Worker and tests: storage Worker regression suite (including the new IDrive encrypted-registration and endpoint-region validation tests), migration-runner syntax check, lint, production build, and build-output verification all passed. A follow-up CI run #998 was queued after the migration correction; its result remains pending.
 - Migration 0010 has not been applied to staging or production. No keys have been submitted, no accounts registered, and no Worker/Render deployment or production change occurred.
+
+
+### 2026-12-29 — Staging onboarding gate inspection and local PowerShell recovery
+
+- User's local checkout is now on `integration/cloudflare-storage-document-delivery`; the branch fast-forward pull completed and the unrelated local `package-lock.json` modification was stashed (not discarded). The PowerShell onboarding script exists and its parser check returned no syntax errors.
+- PR #92 remains open/draft and unmerged at head `e8cb243963314d5be1b976aaf9236b4e3f4542c1`. GitHub Actions CI run #1000 completed successfully for this exact head.
+- Live staging Worker inspection confirms `medidocs-storage-gateway-staging` is deployed and bound to staging D1/R2. Cloudflare lists secret bindings named `MEDIDOCS_STORAGE_SECRET` and `MEDIDOCS_STORAGE_VAULT_KEY`; secret values were not accessed. Binding-name presence does not independently prove the vault key is valid at runtime.
+- Read-only staging D1 inspection confirms the storage registry tables exist and `PRAGMA foreign_key_check` returns no violations. However, the current `medidocs_storage_accounts` schema still has its earlier provider constraint/schema; migration 0010 is not applied. Therefore the current staging database is not ready for IDrive registration.
+- The staging Worker deployment predates the latest PR #92 head; it has not been deployed from the integration branch. No registration endpoint was called, no credentials were submitted, and no staging or production data/configuration was changed.
+- Next: safely test migration 0010 against an isolated copy of the staging schema, then apply it to staging only after table/index/row-count/FK validation; deploy the matching Worker to staging; exercise a non-production registration/verification test with disposable credentials before asking the user to run the local script. Keep production untouched.
