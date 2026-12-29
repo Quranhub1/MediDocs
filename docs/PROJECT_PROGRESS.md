@@ -1388,3 +1388,5 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Public IDrive e2 S3 API documentation lists ListObjectVersions, Get Bucket Versioning, and Put Bucket Versioning; it also states that versioning can be suspended but not fully disabled. MediDocs does not silently change the user's bucket configuration; enable versioning in the provider console before verification.
 - GitHub Actions CI was queued for the endpoint-validation/test commit (run #1007) at the time of this entry; the latest upload guard commit requires its own CI result. No real provider credentials were submitted, no IDrive/B2 account was registered or activated, and no production or staging Worker/D1 resource was changed.
 - PR #92 remains draft and unmerged. Production remains unchanged.
+
+- Follow-up lifecycle audit extended the overwrite guard to IDrive as well as Backblaze, corrected provider-identifying response headers and inventory event metadata, and retained the legacy fixed-B2 endpoint as a separate compatibility route.
