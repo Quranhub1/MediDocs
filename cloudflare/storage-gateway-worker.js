@@ -1011,9 +1011,10 @@ export default {
         const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT id,object_key,updated_at FROM medidocs_storage_objects WHERE document_path=? AND state='ready' AND visibility='private' LIMIT 1").bind(documentPath).first();
         if(!row?.id||!row?.object_key) return json({success:false,error:"Private document is not registered in the storage ledger."},404);
 
-        // Express performs Firebase authentication, subscription checks, and free-view
-        // accounting before calling this service-only route. Re-read D1 on every
-        // request before consulting cache so stale entries cannot outlive a D1 change.
+        // Express verifies Firebase identity, subscription eligibility, and free-view
+        // accounting before issuing a short-lived signed CDN URL. Service-authenticated
+        // internal reads remain supported. Re-read D1 on every request before cache lookup
+        // so stale entries cannot outlive a D1 change.
         const isRange=Boolean(request.headers.get("range"));
         const cache=globalThis.caches?.default;
         const cacheUrl=new URL("/__medidocs_private_document_cache",url.origin);
