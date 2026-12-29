@@ -59,3 +59,12 @@
 - GitHub Actions run `52516916313` passed dependency installation, resource projection regression tests, and lint; the production build was still running at the last status check. No completed CI result is claimed.
 - No Cloudflare deployment was attempted in this pass. The earlier direct upload remains rejected due to secret_text requirements. No credentials, Worker bindings, D1 rows, bucket state, or document records were changed.
 - Next safe step: establish an authorized Wrangler deployment path with existing Worker secrets preserved (or securely re-provision the required secrets), then deploy to staging and verify the exact B2 object with authenticated HEAD/GET before writing a ready object row. Do not activate the production account or publish the private bucket URL before verification.
+
+
+## 2026-12-29 — Staging Worker version deployed with secret bindings preserved
+- Found and used Cloudflare's Worker Versions upload path with `keep_bindings: ["secret_text"]`, avoiding the previous direct-script upload failure. Uploaded Worker version 12 (`1239ca08-0f29-438c-85f5-5a91f3fc50f1`) from the recovered PR #95 source.
+- Cloudflare confirmed the new version retains all four existing secret binding names (`B2_APPLICATION_KEY`, `B2_KEY_ID`, `MEDIDOCS_STORAGE_SECRET`, `MEDIDOCS_STORAGE_VAULT_KEY`) and the existing staging D1 and R2 bindings.
+- Deployed version 12 to the staging Worker at 100% traffic. Cloudflare's deployment list confirms deployment `9d9b2c50-7589-42e9-9f39-9d5812c5098b` points 100% to version 12. Production Worker was not changed.
+- GitHub Actions CI for PR #95 completed successfully: regression tests, lint, production build, and build-output verification all passed.
+- Runtime `/health`, authenticated Backblaze account verification, and an authenticated HEAD/GET for the uploaded CPHA12 PDF are not yet confirmed. The connected browser/web reader could not access the staging Worker URL, and the Cloudflare API does not reveal secret values. No production D1 rows were changed and the CPHA12 object has not been marked ready.
+- Next step: obtain an authenticated runtime request path to the staging Worker (without exposing secrets), verify the exact private B2 object and measured size/ETag, then insert the storage-object row and test delivery. Keep production paused until this succeeds.
