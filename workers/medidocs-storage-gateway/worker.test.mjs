@@ -875,7 +875,7 @@ test("Backblaze deletion is blocked because name-only DELETE retains old version
   const response=await worker.fetch(new Request("https://gateway.test/v2/object?key=documents%2Fprivate%2Fexisting.pdf",{method:"DELETE",headers:{authorization:"Bearer test-secret"}}),env);
   const data=await response.json();
   assert.equal(response.status,409);
-  assert.match(data.error,/versioned/);
+  assert.match(data.error,/versioned/i);
   assert.equal(updates,0);
 });
 
