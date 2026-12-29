@@ -902,6 +902,40 @@ export default {
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
       try { return await registerAccount(request,env); } catch(e) { return json({success:false,error:e?.message||"Account registration failed."},400); }
     }
+    if(url.pathname==="/v2/document-access"&&request.method==="POST") {
+      const auth=request.headers.get("authorization")||"";
+      if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,allowed:false,error:"Unauthorized."},401);
+      try {
+        const body=await request.json();
+        const uid=String(body.uid||"");
+        const documentPath=String(body.documentPath||"");
+        const parts=documentPath.split("/");
+        if(!/^[A-Za-z0-9_-]{1,180}$/.test(uid)||parts.length!==8||parts[0]!=="RESOURCES_STUDYPEDIA"||parts[2]!=="semesters"||parts[4]!=="courseunits"||parts[6]!=="documents"||parts.some(p=>!p||p==="."||p===".."||p.includes("\\\\"))) return json({success:false,allowed:false,error:"Invalid document access selector."},400);
+        const docRow=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT data_json FROM firestore_documents WHERE path=?").bind(documentPath).first();
+        if(!docRow) return json({success:false,allowed:false,error:"This document is no longer available."},404);
+        const document=JSON.parse(docRow.data_json||"{}");
+        if(String(document.status||"").toLowerCase()==="deleted") return json({success:false,allowed:false,error:"This document is no longer available."},404);
+        const profileRow=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT data_json FROM firestore_documents WHERE path=?").bind("users/"+uid).first();
+        if(!profileRow) return json({success:false,allowed:false,error:"Your MediDocs account profile could not be verified."},403);
+        const profile=JSON.parse(profileRow.data_json||"{}");
+        if(profile.banned===true) return json({success:false,allowed:false,error:"This account is not permitted to access documents."},403);
+        const expiry=profile.subscriptionExpiry?Date.parse(profile.subscriptionExpiry):NaN;
+        const active=profile.subscriptionApproved===true&&profile.subscriptionStatus==="active"&&(!profile.subscriptionExpiry||(Number.isFinite(expiry)&&expiry>Date.now()));
+        if(String(document.status||"free").toLowerCase()==="premium"&&!active) return json({success:false,allowed:false,error:"An active subscription is required for this premium document."},403);
+        if(active) return json({success:true,allowed:true,source:"cloudflare-d1",subscription:true});
+        const existing=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT 1 AS found FROM medidocs_document_access WHERE user_uid=? AND document_path=?").bind(uid,documentPath).first();
+        if(existing) return json({success:true,allowed:true,source:"cloudflare-d1",alreadyViewed:true});
+        const now=new Date().toISOString(), nowMs=Date.now();
+        const results=await env.MEDIDOCS_STORAGE_DB.batch([
+          env.MEDIDOCS_STORAGE_DB.prepare("INSERT OR IGNORE INTO medidocs_document_access(user_uid,document_path,viewed_at) SELECT ?,?,? WHERE COALESCE((SELECT CAST(json_extract(data_json,'$.freeDocumentViewCount') AS INTEGER) FROM firestore_documents WHERE path=?),0)<3 AND EXISTS(SELECT 1 FROM firestore_documents WHERE path=?)").bind(uid,documentPath,now,"users/"+uid,"users/"+uid),
+          env.MEDIDOCS_STORAGE_DB.prepare("UPDATE firestore_documents SET data_json=json_set(data_json,'$.freeDocumentViewCount',COALESCE(CAST(json_extract(data_json,'$.freeDocumentViewCount') AS INTEGER),0)+1,'$.freeDocumentLastViewedAt',?),updated_at_ms=? WHERE path=? AND changes()=1").bind(now,nowMs,"users/"+uid)
+        ]);
+        if(Number(results?.[0]?.meta?.changes||0)===1) return json({success:true,allowed:true,source:"cloudflare-d1",alreadyViewed:false});
+        const raced=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT 1 AS found FROM medidocs_document_access WHERE user_uid=? AND document_path=?").bind(uid,documentPath).first();
+        if(raced) return json({success:true,allowed:true,source:"cloudflare-d1",alreadyViewed:true});
+        return json({success:false,allowed:false,error:"Your three free document views have been used. An active subscription is required to continue."},429);
+      } catch(error) { return json({success:false,allowed:false,error:error?.message||"Document access could not be verified."},502); }
+    }
     if(url.pathname==="/v2/public-assets") {
       try { return await publicAsset(request,env,url); } catch(e) { return json({success:false,error:e?.message||"Public asset delivery failed."},502); }
     }
