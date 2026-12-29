@@ -56,7 +56,10 @@ try {
     capacityBytes = 10000000000
   } | ConvertTo-Json -Compress
   $b2Result = Invoke-RestMethod -Method Post -Uri "$GatewayUrl/v1/admin/accounts" -Headers $headers -Body $b2Body
-  $results += [pscustomobject]@{ Provider='backblaze-b2'; AccountId=$b2Result.account.id; BucketId=$b2Result.bucket.id; Status=$b2Result.account.status }
+  $results += [pscustomobject]@{ Provider='backblaze-b2'; AccountId=$b2Result.account.id; BucketId=$b2Result.bucket.id; Status=$b2Result.account.status; Error=$null }
+}
+catch {
+  $results += [pscustomobject]@{ Provider='backblaze-b2'; AccountId=$null; BucketId=$null; Status='failed'; Error=$_.Exception.Message }
 }
 finally {
   $b2Secret = $null
@@ -85,13 +88,17 @@ try {
     capacityBytes = [long][math]::Round($e2CapacityGb * 1000000000)
   } | ConvertTo-Json -Compress
   $e2Result = Invoke-RestMethod -Method Post -Uri "$GatewayUrl/v1/admin/accounts" -Headers $headers -Body $e2Body
-  $results += [pscustomobject]@{ Provider='idrive-e2'; AccountId=$e2Result.account.id; BucketId=$e2Result.bucket.id; Status=$e2Result.account.status }
+  $results += [pscustomobject]@{ Provider='idrive-e2'; AccountId=$e2Result.account.id; BucketId=$e2Result.bucket.id; Status=$e2Result.account.status; Error=$null }
+}
+catch {
+  $results += [pscustomobject]@{ Provider='idrive-e2'; AccountId=$null; BucketId=$null; Status='failed'; Error=$_.Exception.Message }
 }
 finally {
   $e2Secret = $null
   $e2Body = $null
   $e2SecureKey = $null
   $serviceToken = $null
+  $headers = $null
 }
 
 Write-Host ''
