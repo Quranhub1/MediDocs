@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 const source = await readFile(new URL("./worker.js", import.meta.url), "utf8");
 const workerModule = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
 const worker = workerModule.default;
-const { validS3Endpoint, isVersionedS3Provider, s3CompatibleFetch } = workerModule;
+const { validS3Endpoint, isVersionedS3Provider, s3CompatibleFetch, verifyAccount } = workerModule;
 
 function setup(overrides = {}) {
   const row = {
@@ -1110,5 +1110,41 @@ test("IDrive S3 adapter rejects endpoint spoofing before making a provider reque
       /do not match/
     );
     assert.equal(calls,0);
+  } finally { globalThis.fetch=originalFetch; }
+});
+
+
+test("IDrive account verification reuses decrypted credentials for bucket versioning check", async () => {
+  const vaultBytes=crypto.getRandomValues(new Uint8Array(32));
+  const vaultKey=await crypto.subtle.importKey("raw",vaultBytes,"AES-GCM",false,["encrypt"]);
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const credentialBytes=new TextEncoder().encode(JSON.stringify({keyId:"idrive-access-key",applicationKey:"idrive-secret-key"}));
+  const ciphertext=await crypto.subtle.encrypt({name:"AES-GCM",iv},vaultKey,credentialBytes);
+  const encode=value=>Buffer.from(value).toString("base64");
+  const row={id:"idrive-account",provider:"idrive-e2",credential_ciphertext:encode(ciphertext),credential_iv:encode(iv),bucket_id:"idrive-bucket",bucket_name:"medidocs-archive",endpoint:"https://s3.us-west-4.idrivee2.com",region:"us-west-4"};
+  const updates=[];
+  const db={prepare(sql){return {bind(...args){return {
+    async first(){return row;},
+    async run(){updates.push({sql,args});return {meta:{changes:1}};}
+  };}};}};
+  const originalFetch=globalThis.fetch;
+  const calls=[];
+  globalThis.fetch=async(url,init)=>{
+    calls.push({url:String(url),authorization:init.headers.get("authorization")});
+    return calls.length===1
+      ? new Response("<ListBucketResult/>",{status:200})
+      : new Response("<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>",{status:200});
+  };
+  try {
+    const response=await verifyAccount({MEDIDOCS_STORAGE_DB:db,MEDIDOCS_STORAGE_VAULT_KEY:encode(vaultBytes)},"idrive-account");
+    const result=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(result.verified,true);
+    assert.equal(result.status,undefined);
+    assert.equal(calls.length,2);
+    assert.ok(calls.every(call=>call.url.startsWith("https://s3.us-west-4.idrivee2.com/medidocs-archive")));
+    assert.ok(calls.every(call=>call.authorization.includes("Credential=idrive-access-key/")));
+    assert.equal(updates.length,1);
+    assert.match(updates[0].sql,/status='active'/);
   } finally { globalThis.fetch=originalFetch; }
 });
