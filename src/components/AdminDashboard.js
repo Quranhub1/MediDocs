@@ -3,6 +3,7 @@ import {
   approveUserSubscription,
   uploadThumbnail,
   uploadDocument,
+  uploadManagedDocument,
   listStorageFiles,
   deleteStorageFile,
   createStorageFolder,
@@ -23,6 +24,7 @@ import {
   getDocs,
   writeBatch,
   addDoc,
+  setDoc,
   serverTimestamp
 } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -781,42 +783,49 @@ const AdminDashboard = ({ user, onViewChange }) => {
       alert('Please provide a title and select Course, Semester, and Unit');
       return;
     }
+    if (!newDoc.documentFile && !(newDoc.fileUrl || newDoc.filePath || '').trim()) {
+      alert('Choose a document file to upload to MediDocs storage or provide an existing document URL.');
+      return;
+    }
 
     setAddingDoc(true);
     try {
+      const documentsRef = collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${newDoc.unitId}/documents`);
+      const createdDocumentRef = docRef(documentsRef);
+      const documentPath = createdDocumentRef.path;
       let fileUrl = (newDoc.fileUrl || newDoc.filePath || '').trim();
+      let managedUpload = null;
 
       if (newDoc.documentFile) {
-        const uploadResult = await uploadDocument(
-          newDoc.documentFile,
-          `documents/${newDoc.courseId}/${newDoc.semesterId}/${newDoc.unitId}`
-        );
-        if (!uploadResult.success || !uploadResult.url) {
-          throw new Error(uploadResult.error || 'Document upload failed');
+        if (newDoc.documentFile.size > 25 * 1024 * 1024) {
+          throw new Error('Maximum document upload size is 25 MiB.');
         }
-        fileUrl = uploadResult.url;
+        const safeFileName = newDoc.documentFile.name.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-160) || 'document';
+        const objectKey = `documents/${newDoc.courseId}/${newDoc.semesterId}/${newDoc.unitId}/${Date.now()}_${safeFileName}`;
+        managedUpload = await uploadManagedDocument(newDoc.documentFile, objectKey, documentPath);
+        if (!managedUpload.success) {
+          const message = managedUpload.reconciliationRequired
+            ? (managedUpload.error + ' The provider outcome is uncertain; do not retry with a different filename until storage reconciliation is checked.')
+            : managedUpload.error;
+          throw new Error(message || 'Managed storage upload failed.');
+        }
+        fileUrl = `medidocs-storage://${managedUpload.key}`;
       }
 
-      if (!fileUrl) {
-        throw new Error('Provide a document URL or choose a document file to upload');
-      }
-
-      try {
-        const parsed = new URL(fileUrl);
-        if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error();
-      } catch {
-        throw new Error('Document URL must be a valid http(s) URL');
+      if (!managedUpload) {
+        try {
+          const parsed = new URL(fileUrl);
+          if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error();
+        } catch {
+          throw new Error('Document URL must be a valid http(s) URL');
+        }
       }
 
       let thumbnailUrl = newDoc.thumbnailUrl;
-
       if (newDoc.thumbnailFile) {
         const uploadResult = await uploadThumbnail(newDoc.thumbnailFile);
-        if (uploadResult.success) {
-          thumbnailUrl = uploadResult.url;
-        }
-      } else if (!thumbnailUrl) {
-        // Auto-generate a thumbnail for documents without one
+        if (uploadResult.success) thumbnailUrl = uploadResult.url;
+      } else if (!thumbnailUrl && newDoc.documentFile) {
         try {
           const thumbResult = await generateThumbnail(newDoc.documentFile, {
             title: newDoc.title.trim(),
@@ -824,16 +833,12 @@ const AdminDashboard = ({ user, onViewChange }) => {
           });
           if (thumbResult.success && thumbResult.file) {
             const uploadResult = await uploadThumbnail(thumbResult.file);
-            if (uploadResult.success) {
-              thumbnailUrl = uploadResult.url;
-            }
+            if (uploadResult.success) thumbnailUrl = uploadResult.url;
           }
         } catch (thumbError) {
           console.warn('[AdminDashboard] Auto-thumbnail generation failed:', thumbError);
         }
       }
-
-      const documentsRef = collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${newDoc.unitId}/documents`);
 
       const documentData = {
         title: newDoc.title.trim(),
@@ -843,22 +848,35 @@ const AdminDashboard = ({ user, onViewChange }) => {
         description: newDoc.description.trim(),
         time: newDoc.time,
         status: newDoc.status,
+        ...(managedUpload ? {
+          storageProvider: managedUpload.provider,
+          storageBucketId: managedUpload.bucketId,
+          storageObjectId: managedUpload.objectId,
+          storageObjectKey: managedUpload.key,
+          storageUploadState: 'ready'
+        } : {}),
         createdAt: serverTimestamp()
       };
 
-      console.info('[AdminDashboard] adding document', {
+      if (managedUpload) {
+        await setDoc(createdDocumentRef, documentData);
+      } else {
+        await addDoc(documentsRef, documentData);
+      }
+      await recordAdminAuditEvent('document.created', 'document', createdDocumentRef.id, {
         courseId: newDoc.courseId,
         semesterId: newDoc.semesterId,
         unitId: newDoc.unitId,
         title: documentData.title,
-        fileUrl,
-        uploadedFile: Boolean(newDoc.documentFile)
+        status: documentData.status,
+        storageProvider: managedUpload?.provider || 'external-url',
+        storageBucketId: managedUpload?.bucketId || ''
       });
 
-      const createdDocument = await addDoc(documentsRef, documentData);
-      await recordAdminAuditEvent('document.created', 'document', createdDocument.id, { courseId: newDoc.courseId, semesterId: newDoc.semesterId, unitId: newDoc.unitId, title: documentData.title, status: documentData.status });
-
-      alert('Document added successfully!');
+      const destination = managedUpload
+        ? `Uploaded and registered in ${managedUpload.provider === 'cloudflare-r2' ? 'Cloudflare R2 (medidocs-files)' : 'Backblaze B2 (medidocs-archive)'}.`
+        : 'External document link saved.';
+      alert(`Document added successfully. ${destination}`);
       setNewDoc({
         title: '',
         filePath: '',
@@ -874,6 +892,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         unitId: ''
       });
       setThumbnailPreview('');
+      if (fileInputRef.current) fileInputRef.current.value = '';
       handleTabChange('documents');
       loadData();
     } catch (error) {
