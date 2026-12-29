@@ -170,9 +170,8 @@ async function ensureProviderCopy(baseUrl, secret, key, bucketId, bytes, content
   if (alreadyVerified) return { reused: true };
   const upload = await gatewayRequest(baseUrl, secret, 'PUT', key, bytes, contentType, bucketId);
   const uploadResult = await upload.json().catch(() => ({}));
-  // The gateway reports its native R2 provider identifier as `r2` while D1 metadata uses `cloudflare-r2`.
-  const expectedUploadProvider = expectedProvider === 'cloudflare-r2' ? 'r2' : expectedProvider;
-  if (!upload.ok || !uploadResult.success || uploadResult.provider !== expectedUploadProvider || uploadResult.key !== key) {
+  // The hardened /v2/object endpoint reports the registry provider label (for R2: cloudflare-r2).
+  if (!upload.ok || !uploadResult.success || uploadResult.provider !== expectedProvider || uploadResult.key !== key) {
     throw new Error(uploadResult.error || ('Storage gateway did not confirm ' + expectedProvider + ' upload'));
   }
   if (!await verifyProviderObject(baseUrl, secret, key, expectedHash, bytes.byteLength, expectedProvider)) {
