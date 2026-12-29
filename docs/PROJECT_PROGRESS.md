@@ -1102,3 +1102,10 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The Worker remains responsible for validating the configured Backblaze key against S3 ListObjectsV2 and updating `last_verified_at`; no credential values or account status were manually altered by this route implementation.
 - Committed directly to `main` as part of the user's instruction that project changes remain on main. Live provider verification is still pending a successful authenticated admin invocation after the Render deployment is live.
 - Follow-up review corrected the gateway base-URL trailing-slash normalization before deployment; no runtime secret is embedded in the code.
+
+
+## 2026-12-29 — Admin Backblaze verification control
+- Added a dedicated Backblaze B2 connection panel to the Admin Dashboard Storage tab, separate from Firebase Storage management.
+- The Verify Backblaze credentials action obtains the signed-in Firebase administrator's ID token and calls the existing `/api/admin/storage/backblaze/verify` endpoint. Provider credentials remain server-side; no key values are exposed to the browser.
+- The panel reports success only when the server confirms both `success=true` and `verified=true`; failures are shown as errors. Live provider verification is pending the production frontend deployment and an authenticated click in the admin session.
+- Committed directly to `main` as `d61837bec5c59d816f031e15c328d9c37b52bda4`.
