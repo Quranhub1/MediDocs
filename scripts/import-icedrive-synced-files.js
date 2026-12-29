@@ -155,11 +155,29 @@ async function verifyObject(baseUrl, secret, key, bytes, expectedHash) {
   }
 }
 
+async function loadIcedriveDocumentIndex(d1Url, d1Secret) {
+  const index = new Map();
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const result = await d1Request(d1Url, d1Secret, '/v1/documents/group', {
+      collectionName: 'documents', filters: [], limit: PAGE_SIZE, offset
+    });
+    const documents = Array.isArray(result.documents) ? result.documents : [];
+    for (const document of documents) {
+      const data = document.data && typeof document.data === 'object' ? document.data : {};
+      const sourceUrl = getSourceUrl(data);
+      if (isIcedriveUrl(sourceUrl)) index.set(document.path, { data, sourceUrl });
+    }
+    if (documents.length < PAGE_SIZE) break;
+  }
+  return index;
+}
+
 async function importManifest(options, d1Url, d1Secret, gatewayUrl, gatewaySecret) {
   const root = path.resolve(options.sourceDir);
   const manifest = JSON.parse(await fs.readFile(options.manifest, 'utf8'));
   if (manifest.version !== 1 || !Array.isArray(manifest.entries)) throw new Error('Unsupported or malformed manifest');
   const seenPaths = new Set();
+  const liveDocuments = await loadIcedriveDocumentIndex(d1Url, d1Secret);
   const stats = { listed: manifest.entries.length, mapped: 0, uploadedAndVerified: 0, alreadyStored: 0, skippedUnmapped: 0, failed: 0 };
   const errors = [];
   for (const entry of manifest.entries) {
@@ -168,6 +186,12 @@ async function importManifest(options, d1Url, d1Secret, gatewayUrl, gatewaySecre
       if (seenPaths.has(documentPath)) throw new Error('Duplicate documentPath in manifest');
       seenPaths.add(documentPath);
       if (!isIcedriveUrl(entry.sourceUrl)) throw new Error('Only Icedrive HTTPS source records are accepted by this importer');
+      const liveDocument = liveDocuments.get(documentPath);
+      if (!liveDocument || liveDocument.sourceUrl !== entry.sourceUrl) throw new Error('Manifest entry no longer matches the live Icedrive source record in D1');
+      if (liveDocument.data.storageKey && liveDocument.data.storageProvider === 'cloudflare-r2' && liveDocument.data.storageR2Verified === true) {
+        stats.alreadyStored += 1;
+        continue;
+      }
       if (!entry.filePath || !String(entry.filePath).trim()) {
         stats.skippedUnmapped += 1;
         continue;
