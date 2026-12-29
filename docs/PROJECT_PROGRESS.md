@@ -1400,3 +1400,5 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - CI run #1015 isolated one remaining case-sensitive assertion in the Backblaze name-only deletion test. Updated the assertion to match the generalized provider-neutral message without case sensitivity; no runtime behavior changed.
 
 - Follow-up verification-path audit found an IDrive-only block-scope defect: decrypted credentials were scoped to the initial bucket-list branch and unavailable to the subsequent versioning check. Hoisted the credential variable to the verification transaction scope and retained the same decrypted value for both signed requests.
+
+- Added an end-to-end unit test for IDrive account verification: it encrypts test credentials with the vault key, verifies the initial bucket-list request and the subsequent versioning request both use the decrypted key, and confirms account activation occurs only after versioning reports Enabled.
