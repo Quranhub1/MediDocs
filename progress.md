@@ -64,7 +64,7 @@
 - Added `scripts/import-icedrive-synced-files.js` as an operator-assisted bridge for the 127 non-sample Icedrive source records. It uses files synchronized by the official Icedrive desktop client; it does not scrape share pages, request Icedrive credentials, or depend on unsupported public-share download URLs.
 - Added a manifest export mode that lists eligible Icedrive document records from D1 and creates an explicit document-path-to-local-file mapping template. Ambiguous filenames are not auto-matched.
 - Added dry-run and apply modes. Apply requires a verified R2 bucket ID and the existing D1/storage gateway credentials supplied through environment variables; each file is size-bounded, extension-checked, PDF/Office-signature checked, uploaded to R2, read back and SHA-256 verified, then marked verified in D1.
-- Added path traversal and symlink-escape checks for mapped local files, duplicate document-path rejection, Icedrive-host validation, and MIME metadata based on file extension.
+- Added path traversal and symlink-escape checks for mapped local files, duplicate document-path rejection, Icedrive-host validation, and MIME metadata based on file extension. Before importing, the script reloads live D1 records and requires each manifest path and source URL to match the current Icedrive record; already verified R2 records are skipped.
 - Updated CI to run `node --check` against both storage migration scripts.
 - No manifest was exported, no local synced files were accessed, and no objects were uploaded. This code is on the integration branch only; it has not been deployed or merged.
 
