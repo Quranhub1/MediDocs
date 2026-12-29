@@ -1,12 +1,12 @@
 const crypto = require('crypto');
 
 const validDocumentPath = (value) => {
-  const parts = String(value || '').trim().replace(/^\\/+|\\/+$/g, '').split('/');
+  const parts = String(value || '').trim().replace(/^\/+|\/+$/g, '').split('/');
   return parts.length === 8 && parts[0] === 'RESOURCES_STUDYPEDIA' && parts[2] === 'semesters' &&
     parts[4] === 'courseunits' && parts[6] === 'documents' &&
-    parts.every((part) => part && part !== '.' && part !== '..' && !part.includes('\\\\') && !Array.from(part).some((character) => character.charCodeAt(0) < 32));
+    parts.every((part) => part && part !== '.' && part !== '..' && !part.includes('\\') && !Array.from(part).some((character) => character.charCodeAt(0) < 32));
 };
-const safeFilename = (value) => String(value || 'document').trim().replace(/[\\\\/:*?"<>|]+/g, '_').replace(/[\\r\\n]+/g, ' ').slice(0, 180) || 'document';
+const safeFilename = (value) => String(value || 'document').trim().replace(/[\\/:*?"<>|]+/g, '_').replace(/[\r\n]+/g, ' ').slice(0, 180) || 'document';
 
 module.exports = function registerD1DocumentContentRoutes(app, { adminAuth, d1Client }) {
   app.get('/api/document/content', async (req, res) => {
@@ -29,11 +29,11 @@ module.exports = function registerD1DocumentContentRoutes(app, { adminAuth, d1Cl
         return res.status(404).json({ success: false, error: 'This document is no longer available.' });
       }
       const storageKey = String(document.storageKey || '').trim();
-      if (!storageKey || !storageKey.startsWith('documents/') || storageKey.includes('..') || storageKey.includes('\\\\') ||
+      if (!storageKey || !storageKey.startsWith('documents/') || storageKey.includes('..') || storageKey.includes('\\') ||
           document.storageProvider !== 'cloudflare-r2' || document.storageR2Verified !== true) {
         return res.status(409).json({ success: false, error: 'This document has not yet been migrated and verified in Cloudflare R2.' });
       }
-      const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\\/$/, '');
+      const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\/$/, '');
       const gatewaySecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET || '';
       if (!gatewayUrl || !gatewaySecret) return res.status(503).json({ success: false, error: 'Cloudflare document delivery is not configured.' });
       const accessResponse = await fetch(gatewayUrl + '/v2/document-access', {
