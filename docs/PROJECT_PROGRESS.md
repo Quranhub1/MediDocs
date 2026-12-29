@@ -1101,3 +1101,4 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The route is restricted to the known primary account ID, applies a 60-second timeout, reports the gateway verification result, and writes a Firestore administrator audit event only after the Worker confirms `success=true` and `verified=true`.
 - The Worker remains responsible for validating the configured Backblaze key against S3 ListObjectsV2 and updating `last_verified_at`; no credential values or account status were manually altered by this route implementation.
 - Committed directly to `main` as part of the user's instruction that project changes remain on main. Live provider verification is still pending a successful authenticated admin invocation after the Render deployment is live.
+- Follow-up review corrected the gateway base-URL trailing-slash normalization before deployment; no runtime secret is embedded in the code.
