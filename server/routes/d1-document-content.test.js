@@ -84,7 +84,7 @@ test('streams authenticated Cloudflare content with range and safe inline header
   const res = makeResponse();
   try {
     await h.handler(request({ headers: { range: 'bytes=0-7' } }), res.stream);
-    await new Promise((resolve) => res.stream.on('finish', resolve));
+    // The route awaits stream.pipeline(), which resolves only after the response finishes.
     assert.equal(res.result.statusCode, 206);
     assert.equal(res.result.text, 'PDF-PART');
     assert.equal(res.result.headers['content-type'], 'application/pdf');
