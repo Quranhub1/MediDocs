@@ -40,3 +40,11 @@
 - Confirmed the storage gateway source is not tracked in the MediDocs repository; the only checked-in Cloudflare Worker source is cloudflare/d1-worker.js. The deployed gateway is therefore not safely reproducible from the current repository.
 - No Worker deployment, D1 mutation, account activation, or object registration was performed. Replacing the deployed script without its original source/build metadata and a safe secret-binding preservation path risks removing production credentials or bindings. The object must not be marked ready until an authenticated B2 HEAD/GET verifies the exact key.
 - Required next implementation: recover the canonical storage-gateway source/deployment manifest, patch safe relative object-key validation and the staging account-ID fallback, deploy to staging while preserving secret bindings, verify the B2 object, then register its measured size/ETag and exercise private Read Online/Download. Only then apply the verified fix to production.
+
+
+## 2026-12-29 — Backblaze object-key delivery fix prepared
+- Recovered the complete staging storage-gateway Worker module from the deployed Cloudflare script and added it to the repository at cloudflare/storage-gateway-worker.js so future changes are reproducible.
+- Patched object-key validation to allow safe nested keys such as CPHA12/<filename> while rejecting absolute paths, trailing/empty segments, dot segments, backslashes, control characters, and keys over 1,024 characters.
+- Corrected the staging Backblaze credential fallback to match account ID b2-primary-account together with bucket ID b2-primary-bucket. Updated the related validation error text.
+- Attempted a staging-only Worker upload while carrying forward all existing binding declarations. Cloudflare rejected the upload because secret_text bindings require their secret text values in the script-upload metadata. Those values are intentionally not readable through the API, so no secrets were replaced and the deployed Worker remains unchanged.
+- No D1 rows were mutated and no object was marked ready. Deployment remains blocked until the canonical source is deployed through a workflow that preserves existing secret values (or the secrets are securely re-provisioned).
