@@ -67,3 +67,47 @@ test('non-URL legacy storage paths remain available without exposing an external
   assert.equal(result.legacyStoragePath, undefined);
 });
 
+
+
+test('MediDocs-managed object references survive the public index as authenticated identifiers', () => {
+  const storageRef = 'medidocs-storage://documents/course-a/sem-1/unit-a/123_anatomy.pdf';
+  const result = sanitizeResourceDocument({
+    id: 'doc-a',
+    path,
+    data: {
+      title: 'Managed anatomy PDF',
+      fileUrl: storageRef,
+      filePath: storageRef,
+      fileName: 'anatomy.pdf',
+      mimeType: 'application/pdf',
+      storageProvider: 'backblaze-b2',
+      storageObjectId: 'private-object-id',
+      storageObjectKey: 'documents/course-a/sem-1/unit-a/123_anatomy.pdf'
+    }
+  });
+
+  assert.equal(result.fileUrl, storageRef);
+  assert.equal(result.filePath, storageRef);
+  assert.equal(result.fileName, 'anatomy.pdf');
+  assert.equal(result.mimeType, 'application/pdf');
+  assert.equal(result.fullPath, path);
+  assert.equal(result.requiresAuthenticatedContent, true);
+  assert.equal('storageObjectId' in result, false);
+  assert.equal('storageObjectKey' in result, false);
+  assert.equal('storageProvider' in result, false);
+});
+
+test('external provider URLs remain stripped even when a MediDocs reference is also present', () => {
+  const result = sanitizeResourceDocument({
+    id: 'doc-a',
+    path,
+    data: {
+      fileUrl: 'medidocs-storage://documents/private.pdf',
+      downloadUrl: 'https://provider.example/private-object'
+    }
+  });
+
+  assert.equal(result.fileUrl, 'medidocs-storage://documents/private.pdf');
+  assert.equal(result.requiresAuthenticatedContent, true);
+  assert.equal('downloadUrl' in result, false);
+});
