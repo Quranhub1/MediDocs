@@ -1,18 +1,12 @@
-const { Readable } = require('stream');
-const { pipeline } = require('stream/promises');
+const crypto = require('crypto');
 
 const validDocumentPath = (value) => {
-  const parts = String(value || '').trim().replace(/^\/+|\/+$/g, '').split('/');
+  const parts = String(value || '').trim().replace(/^\\/+|\\/+$/g, '').split('/');
   return parts.length === 8 && parts[0] === 'RESOURCES_STUDYPEDIA' && parts[2] === 'semesters' &&
     parts[4] === 'courseunits' && parts[6] === 'documents' &&
-    parts.every((part) => part && part !== '.' && part !== '..' && !part.includes('\\') && !Array.from(part).some((character) => character.charCodeAt(0) < 32));
+    parts.every((part) => part && part !== '.' && part !== '..' && !part.includes('\\\\') && !Array.from(part).some((character) => character.charCodeAt(0) < 32));
 };
-const safeFilename = (value) => String(value || 'document').trim().replace(/[\\/:*?"<>|]+/g, '_').replace(/[\r\n]+/g, ' ').slice(0, 180) || 'document';
-const disposition = (mode, filename) => {
-  const safe = safeFilename(filename);
-  const ascii = safe.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '_');
-  return mode + '; filename="' + ascii + '"; filename*=UTF-8\'\'' + encodeURIComponent(safe);
-};
+const safeFilename = (value) => String(value || 'document').trim().replace(/[\\\\/:*?"<>|]+/g, '_').replace(/[\\r\\n]+/g, ' ').slice(0, 180) || 'document';
 
 module.exports = function registerD1DocumentContentRoutes(app, { adminAuth, d1Client }) {
   app.get('/api/document/content', async (req, res) => {
@@ -35,10 +29,11 @@ module.exports = function registerD1DocumentContentRoutes(app, { adminAuth, d1Cl
         return res.status(404).json({ success: false, error: 'This document is no longer available.' });
       }
       const storageKey = String(document.storageKey || '').trim();
-      if (!storageKey || !storageKey.startsWith('documents/') || storageKey.includes('..') || storageKey.includes('\\')) {
-        return res.status(409).json({ success: false, error: 'This document has not yet been migrated to Cloudflare storage.' });
+      if (!storageKey || !storageKey.startsWith('documents/') || storageKey.includes('..') || storageKey.includes('\\\\') ||
+          document.storageProvider !== 'cloudflare-r2' || document.storageR2Verified !== true) {
+        return res.status(409).json({ success: false, error: 'This document has not yet been migrated and verified in Cloudflare R2.' });
       }
-      const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\/$/, '');
+      const gatewayUrl = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').replace(/\\/$/, '');
       const gatewaySecret = process.env.MEDIDOCS_STORAGE_GATEWAY_SECRET || '';
       if (!gatewayUrl || !gatewaySecret) return res.status(503).json({ success: false, error: 'Cloudflare document delivery is not configured.' });
       const accessResponse = await fetch(gatewayUrl + '/v2/document-access', {
@@ -51,32 +46,29 @@ module.exports = function registerD1DocumentContentRoutes(app, { adminAuth, d1Cl
       if (!accessResponse.ok || !access.allowed) {
         return res.status(accessResponse.status || 502).json({ success: false, error: access.error || 'Document access could not be verified.', limitReached: accessResponse.status === 429 });
       }
-      const target = new URL(gatewayUrl + '/v2/object');
-      target.searchParams.set('key', storageKey);
-      const range = String(req.headers.range || '');
-      const upstream = await fetch(target, {
-        method: 'GET',
-        headers: { Authorization: 'Bearer ' + gatewaySecret, Accept: '*/*', ...(range ? { Range: range } : {}) },
-        signal: AbortSignal.timeout(60000)
-      });
-      if (!upstream.ok && upstream.status !== 206) {
-        const detail = await upstream.text().catch(() => '');
-        return res.status(upstream.status).json({ success: false, error: detail.slice(0, 300) || 'Cloudflare storage could not retrieve this document.' });
-      }
-      const filename = safeFilename(document.storageFileName || document.fileName || document.filename || document.title || 'document');
-      res.status(upstream.status);
-      for (const header of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified']) {
-        const value = upstream.headers.get(header);
-        if (value) res.setHeader(header, value);
-      }
-      res.setHeader('Content-Disposition', disposition(String(req.query.download || '') === '1' ? 'attachment' : 'inline', filename));
+
+      // The signed URL is a short-lived bearer capability. The Worker rechecks
+      // the user's D1 profile, document entitlement, object ledger and version
+      // before every edge-cache lookup, so cached bytes never bypass access control.
+      const claims = {
+        v: 1,
+        uid: actor.uid,
+        documentPath,
+        storageKey,
+        expiresAt: Date.now() + 30 * 60 * 1000,
+        download: String(req.query.download || '') === '1',
+        filename: safeFilename(document.storageFileName || document.fileName || document.filename || document.title || 'document')
+      };
+      const payload = Buffer.from(JSON.stringify(claims)).toString('base64url');
+      const signature = crypto.createHmac('sha256', gatewaySecret).update(payload).digest('base64url');
+      const target = new URL('/v2/document-content', gatewayUrl);
+      target.searchParams.set('token', payload + '.' + signature);
       res.setHeader('Cache-Control', 'private, no-store');
-      if (!upstream.body) return res.end();
-      await pipeline(Readable.fromWeb(upstream.body), res);
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      return res.redirect(302, target.toString());
     } catch (error) {
       console.error('[D1_DOCUMENT] Cloudflare document delivery failed:', error?.message || error);
-      if (!res.headersSent) return res.status(502).json({ success: false, error: 'Unable to retrieve this document from Cloudflare storage.' });
-      res.destroy(error);
+      return res.status(502).json({ success: false, error: 'Unable to retrieve the document from Cloudflare storage.' });
     }
   });
 };
