@@ -142,8 +142,23 @@ export const getDocumentContentUrl = (doc, options = {}) => {
   return '/api/document/content?' + params.toString();
 };
 
-// Request that the running MediDocs app open the document in its own reader.
-// Never navigate the browser to the source URL or create another window.
+// Icedrive public shares are web pages, not direct file URLs. Open the
+// provider's own share page instead of sending these legacy links to the
+// retired authenticated-content endpoint.
+export const isIcedriveShareUrl = (value) => {
+  if (typeof value !== 'string' || !value.trim()) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' &&
+      (parsed.hostname === 'icedrive.net' || parsed.hostname === 'icedrive.io');
+  } catch {
+    return false;
+  }
+};
+
+// Open supported documents in the MediDocs reader. Legacy Icedrive public
+// shares are opened directly because Icedrive does not publish a direct-file
+// API for public share links.
 export const readOnline = (doc) => {
   const url = getDocumentUrl(doc);
   const requiresProxy = doc?.requiresAuthenticatedContent === true || isCloudDocumentUrl(url);
@@ -157,6 +172,17 @@ export const readOnline = (doc) => {
     window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
       detail: { action: 'read', message: 'No read online link available for this document.' }
     }));
+    return;
+  }
+  if (isIcedriveShareUrl(url)) {
+    const shareWindow = window.open(url, '_blank');
+    if (shareWindow) {
+      shareWindow.opener = null;
+    } else {
+      window.dispatchEvent(new CustomEvent('medidocs:document-action-error', {
+        detail: { action: 'read', message: 'Allow pop-ups to open this Icedrive document.' }
+      }));
+    }
     return;
   }
   window.dispatchEvent(new CustomEvent('medidocs:read-document', {
