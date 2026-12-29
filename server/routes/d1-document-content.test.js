@@ -104,7 +104,7 @@ test('streams authenticated Cloudflare content with range and safe inline header
   }
 });
 
-test('download mode uses attachment disposition and refuses unregistered storage keys', async () => {
+test('refuses document records that are not assigned to an approved storage key', async () => {
   const h = harness({ document: { storageKey: 'legacy/file.pdf', fileName: 'lecture.pdf' } });
   const res = makeResponse();
   await h.handler(request({ query: { download: '1' } }), res.stream);
