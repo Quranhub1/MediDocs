@@ -1225,3 +1225,15 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Current PR #92 code still only supports R2/B2 in its integrated storage gateway and returns 409 for document rows without a Cloudflare storage key. iDrive secondary replication and Icedrive-to-target migration are not implemented yet.
 - No production configuration, D1 schema/data, provider objects, or customer records were changed for this clarification. PR #92 remains open/draft and production remains unchanged.
 
+
+
+## 2026-12-29 — Distributed document placement across storage providers
+
+- User clarified the intended model: **different documents may be stored on different providers**. A document may have Cloudflare R2 as its assigned storage location, another may be stored in Backblaze B2, and another in iDrive. The providers are not required to hold identical copies of every document.
+- Treat this as a multi-provider, provider-neutral document placement architecture. D1 is the authoritative manifest mapping each MediDocs document to its active provider, provider account/bucket reference, object key, state, size/checksum, version, and verification metadata.
+- The application should use one authenticated document-delivery interface. The storage gateway resolves the document's assigned provider and streams it securely; clients should not need to know which provider holds the object or receive raw private provider URLs.
+- Provider placement should be policy-driven (capacity, cost, reliability, document class, region/compliance requirements, and provider availability), with deterministic routing and an auditable reassignment/migration process. Optional replicas can be supported for selected documents, but replication is not the default assumption and must not be confused with the user's requested distribution model.
+- Cloudflare R2 can still provide edge delivery where the object is in R2. B2 and iDrive objects need secure gateway delivery or an explicitly designed edge-proxy/cache path; do not claim that every provider automatically receives Cloudflare CDN treatment.
+- Existing Icedrive-held documents remain a separate migration source to be assigned to an approved destination provider. Keep originals until the destination copy, D1 manifest, and application read path are verified. Do not delete source objects as part of this design step.
+- Implementation status is unchanged: current PR #92 delivery route is R2-key-centric and the integrated Worker supports R2/B2 paths, not the complete provider-neutral placement resolver or iDrive adapter. No code, production configuration, D1 data, or provider objects were changed for this clarification.
+- Next step: audit existing document metadata and provider inventory, determine the actual iDrive product/API contract, then implement the provider-neutral manifest and resolver with tests before changing document placement or production data.
