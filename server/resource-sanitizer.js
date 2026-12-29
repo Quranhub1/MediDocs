@@ -1,6 +1,7 @@
 const INTERNAL_STORAGE_FIELDS = new Set([
-  'storageprovider', 'storageobjectid', 'storageobjectkey', 'storagebucket',
-  'storagebucketid', 'bucketid', 'accountid', 'storageaccountid'
+  'storageprovider', 'storageobjectid', 'storageobjectkey', 'storagebucket', 'storagekey',
+  'storagebucketid', 'bucketid', 'bucketname', 'accountid', 'storageaccountid',
+  'fileid', 'sha1', 'isprivate', 'encryption', 'legalhold'
 ]);
 
 const SOURCE_LINK_FIELDS = new Set([
