@@ -21,7 +21,7 @@
 - Verified production now has the storage account, bucket, object, event, object-version, version-inventory, and document-access tables.
 - Verified the production registry has the seeded Cloudflare R2 and Backblaze accounts and buckets. Both bucket inventories remain pending; Backblaze is paused until its provider credentials and inventory are verified.
 - Verified the storage object ledger is empty and all 7,027 resource-document records still lack an R2 `storageKey`. No document bytes have been migrated yet.
-- Fixed two defects in `scripts/migrate-d1-documents-to-r2.js`: the migration verifier now maps Cloudflare's upload response provider identifier (`r2`) to the D1 provider label (`cloudflare-r2`), and the post-upload read-back check now validates the expected provider instead of defaulting to Backblaze.
+- Fixed a migration-runner read-back defect: after upload, the verification request now checks the expected provider instead of defaulting to Backblaze. The hardened `/v2/object` endpoint returns the registry label (`cloudflare-r2` for R2), which the runner validates.
 - The production schema is now prepared for storage inventory and migration. No Firestore reads/writes have been shut down and no application traffic has been switched off Firebase.
 
 
@@ -31,7 +31,7 @@
 - Confirmed the production R2 account is active and its bucket is inventory-verified; the Backblaze archive account remains paused with inventory pending. No backup-provider data was changed.
 - Confirmed the R2 bucket has no custom domain attached and its managed `r2.dev` hostname is disabled. The existing storage Worker remains the intended delivery entry point; a branded hostname is not configured in this Cloudflare account.
 - Audited the 7,027 resource-document source records: 7,021 have an HTTPS source, 6 have no HTTPS source, and 6,797 point to the W3C dummy PDF sample. Remaining source hosts include Icedrive, Google Drive, MEGA, YouTube, and a small number of direct external hosts; provider-specific importers will be needed for the blocked providers.
-- Updated the migration runner so a verified R2-only migration is allowed; a verified Backblaze backup bucket is optional. R2 upload response verification now accepts the gateway's native `r2` provider label, and post-upload read-back checks the correct provider.
+- Updated the migration runner so a verified R2-only migration is allowed; a verified Backblaze backup bucket is optional. Upload response verification matches the `/v2/object` registry provider label, and post-upload read-back checks the expected provider.
 - The production R2 bucket is ready for eligible direct-HTTPS documents, but no source files have been copied yet. The migration runner still needs a dry run and explicit exact-host allowlisting before apply.
 
 
