@@ -856,7 +856,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       setThumbnailBackfillPercent(100);
       setThumbnailBackfillMessage('Completed: generated and saved first-page thumbnails for all 3 textbooks (100%).');
     } catch (error) {
-      setThumbnailBackfillMessage(((error && error.message) || 'Thumbnail backfill failed.') + ' Progress reached ' + thumbnailBackfillPercent + '%.');
+      setThumbnailBackfillMessage((error && error.message) || 'Thumbnail backfill failed.');
     } finally {
       setThumbnailBackfillLoading(false);
     }
@@ -1839,7 +1839,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       {thumbnailBackfillLoading ? 'Generating thumbnails…' : 'Generate 3 thumbnails'}
                     </button>
                   </div>
-                  {thumbnailBackfillLoading && (
+                  {(thumbnailBackfillLoading || thumbnailBackfillPercent > 0) && (
                     <div className="mt-4" aria-live="polite">
                       <div className="flex items-center justify-between mb-1 text-xs font-medium text-gray-600">
                         <span>Overall progress</span>
