@@ -586,3 +586,9 @@
 - Existing-document edits no longer overwrite thumbnail metadata in Firestore; the currently loaded catalogue thumbnail is preserved in the admin UI state.
 - Updated the backend endpoint documentation to make the Cloudflare-only responsibility explicit. Document-card reads continue to use the D1 resource catalogue; image delivery continues through the public Storage Gateway URL backed by the same source bucket.
 - The previous Firestore thumbnail values are not automatically deleted; they are ignored by this workflow and are no longer written or used as the thumbnail source. Production deployment is pending.
+
+
+## 2026-12-30 — Enforce Cloudflare-only thumbnail reads and retire Firestore thumbnail writes
+- Updated the document subscription so D1 results retain their Cloudflare thumbnail metadata, while the Firestore fallback explicitly strips all thumbnail URL aliases and returns an empty thumbnail URL. Cards therefore cannot silently fall back to stale Firestore thumbnail values.
+- Retired the legacy Cloudinary/Firestore thumbnail persistence endpoint with HTTP 410. New thumbnail metadata is accepted only through the authenticated Cloudflare D1 catalogue sync endpoint.
+- The Admin Dashboard backfill and new managed-upload paths now publish preview metadata to D1 only; thumbnail bytes remain public objects in the same R2/B2 bucket as their source PDFs.
