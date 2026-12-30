@@ -243,7 +243,12 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const RESOURCE_COUNTS_CACHE_KEY = 'medidocs_admin_resource_counts_v1';
 
   const loadData = useCallback(async () => {
-    const response = await fetch('/api/resources/index?limit=10000&refresh=1');
+    if (!currentUser) throw new Error('An authenticated administrator session is required to refresh the live catalogue.');
+    const token = await currentUser.getIdToken();
+    const response = await fetch('/api/admin/resources/index', {
+      cache: 'no-store',
+      headers: { Authorization: 'Bearer ' + token, 'Cache-Control': 'no-cache' }
+    });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.success) throw new Error(result.error || 'The document catalogue could not be refreshed.');
     const allDocs = Array.isArray(result.data) ? result.data.map((item) => ({ ...item, fullPath: item.fullPath || '' })) : [];
@@ -268,10 +273,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
       totalUnits: Number.isFinite(Number(result.totalUnits)) ? Number(result.totalUnits) : null
     });
     return allDocs;
-  }, []);
+  }, [currentUser]);
 
   useEffect(() => {
-    if (!isAdmin || !db) return undefined;
+    if (!isAdmin || !db || !currentUser) return undefined;
 
     setLoading(true);
     let mounted = true;
@@ -290,10 +295,13 @@ const AdminDashboard = ({ user, onViewChange }) => {
     // Admin resource data is served through the server-side Firebase Admin SDK.
     // This avoids client-side collection-group permission failures and removes a
     // large set of realtime listeners from the administrator dashboard.
-    let resourceRefreshTimer;
     const loadAdminResources = async () => {
       try {
-        const response = await fetch('/api/resources/index?limit=10000');
+        const token = await currentUser.getIdToken();
+        const response = await fetch('/api/admin/resources/index', {
+          cache: 'no-store',
+          headers: { Authorization: 'Bearer ' + token, 'Cache-Control': 'no-cache' }
+        });
         const result = await response.json().catch(() => ({}));
         if (!response.ok || !result.success) {
           throw new Error(result.error || 'Resource index unavailable');
@@ -353,19 +361,12 @@ const AdminDashboard = ({ user, onViewChange }) => {
     };
 
     loadAdminResources();
-    // The server caches this catalogue for six hours; avoid frequent polling
-    // while the admin dashboard is hidden or the browser tab is backgrounded.
-    resourceRefreshTimer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') loadAdminResources();
-    }, 30 * 60 * 1000);
-
     setLoading(false);
 
     return () => {
       mounted = false;
-      window.clearInterval(resourceRefreshTimer);
     };
-  }, [isAdmin]);
+  }, [isAdmin, currentUser]);
 
   // User and payment collections are expensive, full-collection realtime
   // listeners. Keep them attached only while their management screens (or
