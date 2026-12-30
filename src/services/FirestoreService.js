@@ -249,10 +249,10 @@ export const subscribeToDocuments = (courseId, semesterId, unitId, onData, onErr
       item.thumbnailUrl, item.thumbnail, item.thumbnailURL,
       item.thumbnail_url, item.previewUrl, item.coverImageUrl
     ].find((value) => typeof value === 'string' && value.trim())?.trim() || ''
-  })), (items) => items.map((item) => {
-    const { thumbnailUrl, thumbnail, thumbnailURL, thumbnail_url, previewUrl, coverImageUrl, ...document } = item;
-    return { ...document, thumbnailUrl: '' };
-  }));
+  })), (items) => items.map((item) => ({
+    ...item,
+    thumbnailUrl: '', thumbnail: '', thumbnailURL: '', thumbnail_url: '', previewUrl: '', coverImageUrl: ''
+  })));
 };
 
 
