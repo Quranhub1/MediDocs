@@ -21,6 +21,7 @@ const sortResources = (items) => items.sort((a, b) => {
 });
 module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
   let indexCache = null, indexCachedAt = 0, indexPromise = null;
+  app.locals.invalidateD1ResourceIndex = () => { indexCache = null; indexCachedAt = 0; };
   const readGroup = async (collectionName) => {
     const documents = [];
     for (let offset = 0; offset < SCAN_LIMIT; offset += PAGE_SIZE) {
