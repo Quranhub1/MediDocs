@@ -23,5 +23,6 @@ module.exports = {
   queryCollectionGroup: (collectionName, filters = [], limit = 100, offset = 0) =>
     request('/v1/documents/group', { collectionName, filters, limit, offset }),
   getDocument: (path) => request('/v1/documents/get', { path }),
-  writeDocument: (path, data, merge = true) => request('/v1/documents/write', { path, data, merge })
+  writeDocument: (path, data, merge = true) => request('/v1/documents/write', { path, data, merge }),
+  deleteDocument: (path) => request('/v1/documents/delete', { path })
 };
