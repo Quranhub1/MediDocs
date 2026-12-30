@@ -1118,6 +1118,21 @@ export const listStorageFiles = async (folder = '') => {
   }
 };
 
+export const deleteManagedDocumentObject = async (objectKey, documentPath) => {
+  try {
+    const currentUser = auth?.currentUser;
+    if (!currentUser) return { success: false, error: 'Sign in is required to remove stored documents.' };
+    if (!objectKey || !documentPath) return { success: false, error: 'A storage key and document path are required.' };
+    const token = await currentUser.getIdToken();
+    const params = new URLSearchParams({ key: objectKey, documentPath });
+    const response = await fetch('/api/admin/storage/documents?' + params.toString(), { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } });
+    const result = await response.json().catch(() => ({}));
+    return response.ok && result.success === true ? result : { success: false, error: result.error || 'Storage object deletion failed.' };
+  } catch (error) {
+    return { success: false, error: error?.message || 'Storage object deletion failed.' };
+  }
+};
+
 // Delete file from Firebase Storage
 export const deleteStorageFile = async (filePath) => {
   try {
