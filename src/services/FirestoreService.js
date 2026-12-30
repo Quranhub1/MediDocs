@@ -1037,7 +1037,7 @@ export const uploadManagedDocument = async (file, objectKey, documentPath, onPro
     const currentUser = auth?.currentUser;
     if (!currentUser) return { success: false, error: 'Sign in is required to upload documents.' };
     if (!file || !objectKey || !documentPath) return { success: false, error: 'A file, object key, and document path are required.' };
-    if (file.size > 30000000) return { success: false, error: 'Maximum upload size is 30 MB.' };
+    if (file.size > 50000000) return { success: false, error: 'Maximum upload size is 50 MB.' };
     const token = await currentUser.getIdToken();
     const params = new URLSearchParams({ key: objectKey, documentPath });
     if (options.bucketId) params.set('bucketId', options.bucketId);
