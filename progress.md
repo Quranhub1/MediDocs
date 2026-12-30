@@ -662,3 +662,5 @@
 - Commit: `29e1bd454c8cbe7e55fed42be3558f13e40121c0`. Render build/deployment and a real upload/thumbnail verification are still pending; do not treat thumbnail generation as production-verified until a successful upload is observed.
 
 - Follow-up: thumbnail status is now visible from the moment an upload starts as a queued stage, and explicitly reports when thumbnail generation could not start because document upload/registration failed.
+
+- Follow-up percentage UI: made the document upload percentage a prominent large numeric indicator beside the filename, with a thicker progress bar. Thumbnail generation now has its own equally prominent percentage indicator and progress bar. Both values are rounded and displayed independently.
