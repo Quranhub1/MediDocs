@@ -498,3 +498,10 @@
 - Follow-up lint cleanup parenthesized the PDF file-type guard; no change to the 30 MB upload cap or thumbnail rendering behavior.
 
 - A second CI pass identified the fragment was still closed after its parent grid; corrected JSX nesting so the fragment closes before the grid. Reworked the PDF MIME/name validation into a single boolean to satisfy strict lint.
+
+
+## 2026-12-30 — Automatic document storage paths in Admin Dashboard
+- Removed manual Document URL entry from the Add Document form. Administrators now select the course hierarchy, enter the document title/details, and choose the local file; the app creates the Firestore document path and unique storage object key automatically.
+- Removed editable File Path and Thumbnail URL fields from the existing-document editor. Metadata-only updates preserve the existing managed file reference; selecting a replacement file generates a new storage key and switches the catalogue reference after the upload is ready.
+- New uploads require a local file and are stored through the MediDocs Storage Gateway. Bucket selection, object key, managed URL, and thumbnail URL are system-generated; no manual storage path or URL entry is required.
+- Verification pending GitHub Actions and Render deployment.
