@@ -239,7 +239,7 @@ app.post('/api/admin/storage/backblaze/verify', async (req, res) => {
   }
 });
 
-app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '32mb' }), async (req, res) => {
+app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '52mb' }), async (req, res) => {
   try {
     const actor = await authenticateAdminRequest(req, res);
     if (!actor) return;
@@ -258,7 +258,7 @@ app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '
       return res.status(400).json({ success: false, error: 'A valid storage key, bucket selector, visibility, and MediDocs document path are required.' });
     }
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).json({ success: false, error: 'The upload body is empty.' });
-    if (req.body.length > 30000000) return res.status(413).json({ success: false, error: 'Maximum upload size is 30 MB.' });
+    if (req.body.length > 50000000) return res.status(413).json({ success: false, error: 'Maximum upload size is 50 MB.' });
 
     const target = new URL(gateway + '/v2/object');
     target.searchParams.set('key', key);
