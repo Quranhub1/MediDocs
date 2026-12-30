@@ -518,3 +518,10 @@
 - Removed the dependency between the global full-screen loading gate and the latest-documents query. A delayed or stalled homepage resource-index request no longer blocks the entire app or course navigation; the latest-documents section can load independently.
 - Added an 8-second abort timeout to D1 resource-collection reads. If the D1 request stalls, the existing subscription flow now receives the timeout and falls back to the Firebase realtime listener instead of waiting indefinitely before fallback.
 - Existing per-stage semester/unit/document loading timeouts and retry messages remain in place.
+
+
+## 2026-12-30 — Raise managed document upload ceiling to 50 MB
+- Standardized the managed document upload and replacement ceiling at exactly 50,000,000 bytes (decimal 50 MB) in the Admin Dashboard, shared upload service, Render Express endpoint, and Cloudflare Storage Gateway source.
+- Increased the Express raw-body parser allowance to 52 MB to provide transport/parser headroom while retaining the explicit 50,000,000-byte endpoint check.
+- Updated immediate file-picker validation, add-document and replacement validation, and all user-facing upload-limit labels and errors.
+- Production Cloudflare Worker deployment and CI/build verification remain to be completed.
