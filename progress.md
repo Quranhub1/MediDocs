@@ -722,3 +722,11 @@
 - Replaced the document-library page's opaque emerald/teal and dark-gray background with a lightly translucent neutral layer, allowing the shared rotating medical/study image carousel to remain visible in both light and dark themes.
 - Refined the centred document-management dialog with clearer status hierarchy, distinct success/warning/error treatments, improved spacing and typography, stronger modal depth, and a close control for non-destructive notices. Confirmation dialogs still require an explicit choice.
 - No document records, storage objects, or credentials were changed. Runtime visual verification is pending deployment.
+
+
+## 2026-12-30 — Apply Uiverse starfield to study-library backgrounds
+- Replaced the rotating medical-photo carousel behind the course catalogue, semester list, course-unit list, and document library with a CSS-only layered starfield inspired by the supplied Uiverse component (amir_6539/red-duck-82).
+- Added a deep navy radial-gradient base, three star-density layers, subtle star drift/twinkle, and restrained blue nebula lighting. No external image requests or JavaScript timers are required.
+- Changed the course/semester/course-unit page overlays to translucent dark surfaces and updated key headings/helper labels for readable contrast over the starfield. The document library now uses a matching translucent navy overlay.
+- Existing course and semester cards, document cards, navigation, and data-loading behavior are unchanged.
+- Source changes committed to main. Render deployment and desktop/mobile visual verification remain pending.
