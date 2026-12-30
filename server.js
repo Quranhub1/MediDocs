@@ -395,6 +395,38 @@ app.get('/api/admin/audit-logs', async (req, res) => {
   }
 });
 
+app.delete('/api/admin/documents', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const documentPath = String(req.body?.path || '').trim();
+    const parts = documentPath.split('/');
+    const validPath = parts.length === 8 && parts[0] === 'RESOURCES_STUDYPEDIA' &&
+      parts[2] === 'semesters' && parts[4] === 'courseunits' && parts[6] === 'documents' &&
+      parts.every((part) => part && part !== '.' && part !== '..' && !part.includes('\\'));
+    if (!validPath) return res.status(400).json({ success: false, error: 'A valid MediDocs document path is required.' });
+    if (!adminDb) return res.status(503).json({ success: false, error: 'Admin Firestore is not configured.' });
+    await adminDb.doc(documentPath).delete();
+    try {
+      await d1Client.deleteDocument(documentPath);
+    } catch (syncError) {
+      console.error('[ADMIN_DOCUMENT_DELETE] Firestore deleted but D1 catalogue sync failed:', syncError?.message || syncError);
+      app.locals.invalidateD1ResourceIndex?.();
+      return res.status(502).json({ success: false, documentDeleted: true, error: 'The document was deleted from Firestore, but the Cloudflare catalogue could not be synchronized. Retry the delete to finish synchronization.' });
+    }
+    app.locals.invalidateD1ResourceIndex?.();
+    try {
+      await writeAdminAuditLog(actor, 'document.deleted', 'document', documentPath, req, { title: String(req.body?.title || '').slice(0, 180) });
+    } catch (auditError) {
+      console.error('[ADMIN_DOCUMENT_DELETE] Audit logging failed after deletion:', auditError?.message || auditError);
+    }
+    return res.json({ success: true, deleted: true, path: documentPath });
+  } catch (error) {
+    console.error('[ADMIN_DOCUMENT_DELETE] Request failed:', error?.message || error);
+    return res.status(500).json({ success: false, error: 'Unable to delete the document from the catalogue.' });
+  }
+});
+
 app.post('/api/admin/audit-log', async (req, res) => {
   try {
     const actor = await authenticateAdminRequest(req, res);
