@@ -660,3 +660,5 @@
 - Moved upload and thumbnail progress indicators to a persistent status area at the top of the upload form, outside the conditional Add New Document fields. The indicators remain visible while the form is processing and separately report PDF/document upload and thumbnail generation/storage/publication phases.
 - Confirmed the upload handler already invokes `generateThumbnail` for PDFs, images, and other supported document formats, then stores the generated preview in the same managed storage bucket and publishes thumbnail metadata to Cloudflare D1. The previous progress UI was nested inside the Add New Document conditional, making it easy to miss; this change makes the existing automatic pipeline visible.
 - Commit: `29e1bd454c8cbe7e55fed42be3558f13e40121c0`. Render build/deployment and a real upload/thumbnail verification are still pending; do not treat thumbnail generation as production-verified until a successful upload is observed.
+
+- Follow-up: thumbnail status is now visible from the moment an upload starts as a queued stage, and explicitly reports when thumbnail generation could not start because document upload/registration failed.
