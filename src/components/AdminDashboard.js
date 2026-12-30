@@ -278,95 +278,38 @@ const AdminDashboard = ({ user, onViewChange }) => {
   useEffect(() => {
     if (!isAdmin || !db || !currentUser) return undefined;
 
-    setLoading(true);
     let mounted = true;
-
-    try {
-      const cachedCounts = JSON.parse(localStorage.getItem(RESOURCE_COUNTS_CACHE_KEY) || 'null');
-      if (cachedCounts && ['totalCourses', 'totalSemesters', 'totalUnits'].every((key) =>
-        Number.isFinite(cachedCounts[key]) && cachedCounts[key] >= 0
-      )) {
-        setStructureCounts(cachedCounts);
-      }
-    } catch (cacheError) {
-      console.info('[CACHE] Admin resource counts unavailable:', cacheError?.message || cacheError);
-    }
-
-    // Admin resource data is served through the server-side Firebase Admin SDK.
-    // This avoids client-side collection-group permission failures and removes a
-    // large set of realtime listeners from the administrator dashboard.
-    const loadAdminResources = async () => {
+    let refreshing = false;
+    const refreshLiveAdminCatalogue = async () => {
+      if (!mounted || refreshing || document.visibilityState !== 'visible') return;
+      refreshing = true;
       try {
-        const token = await currentUser.getIdToken();
-        const response = await fetch('/api/admin/resources/index', {
-          cache: 'no-store',
-          headers: { Authorization: 'Bearer ' + token, 'Cache-Control': 'no-cache' }
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok || !result.success) {
-          throw new Error(result.error || 'Resource index unavailable');
-        }
-        if (!mounted) return;
-
-        const allDocs = Array.isArray(result.data) ? result.data.map((item) => ({
-          ...item,
-          fullPath: item.fullPath || ''
-        })) : [];
-        setDocuments(allDocs);
-        const nextStructureCounts = {
-          totalCourses: Number.isFinite(Number(result.totalCourses)) ? Number(result.totalCourses) : null,
-          totalSemesters: Number.isFinite(Number(result.totalSemesters)) ? Number(result.totalSemesters) : null,
-          totalUnits: Number.isFinite(Number(result.totalUnits)) ? Number(result.totalUnits) : null
-        };
-        setStructureCounts(nextStructureCounts);
-        if (Object.values(nextStructureCounts).every((count) => Number.isFinite(count) && count >= 0)) {
-          try {
-            localStorage.setItem(RESOURCE_COUNTS_CACHE_KEY, JSON.stringify(nextStructureCounts));
-          } catch (cacheError) {
-            console.info('[CACHE] Could not persist admin resource counts:', cacheError?.message || cacheError);
-          }
-        }
-
-        // Prefer the complete hierarchy returned by the server, including
-        // empty semesters/units that cannot be inferred from document records.
-        const courseMap = new Map((Array.isArray(result.courses) ? result.courses : []).map((item) => [String(item.id), item]));
-        const semesterMap = new Map((Array.isArray(result.semesters) ? result.semesters : []).map((item) => [`${item.courseId}/${item.id}`, item]));
-        const unitMap = new Map((Array.isArray(result.units) ? result.units : []).map((item) => [`${item.courseId}/${item.semesterId}/${item.id}`, item]));
-
-        allDocs.forEach((item) => {
-          const courseId = String(item.courseId || item.course || item.courseName || '');
-          const semesterId = String(item.semesterId || item.semester || item.semesterName || '');
-          const unitId = String(item.unitId || item.unit || item.unitName || '');
-          if (courseId && !courseMap.has(courseId)) {
-            courseMap.set(courseId, { id: courseId, name: item.courseName || item.course || courseId });
-          }
-          if (courseId && semesterId && !semesterMap.has(`${courseId}/${semesterId}`)) {
-            semesterMap.set(`${courseId}/${semesterId}`, { id: semesterId, name: item.semesterName || item.semester || semesterId, courseId });
-          }
-          if (courseId && semesterId && unitId && !unitMap.has(`${courseId}/${semesterId}/${unitId}`)) {
-            unitMap.set(`${courseId}/${semesterId}/${unitId}`, { id: unitId, name: item.unitName || item.unit || unitId, courseId, semesterId });
-          }
-        });
-
-        setCourses(Array.from(courseMap.values()));
-        setSemesters(Array.from(semesterMap.values()));
-        setUnits(Array.from(unitMap.values()));
+        await loadData();
       } catch (error) {
-        if (mounted) {
-          console.warn('[REALTIME] Admin resource index unavailable:', error?.message || error);
-          // Keep the last successful snapshot on screen. Empty arrays here
-          // incorrectly reported 0 courses/semesters/units during quota outages.
-        }
+        if (mounted) console.error('[ADMIN LIVE REFRESH] Catalogue refresh failed:', error?.message || error);
+      } finally {
+        refreshing = false;
       }
     };
 
-    loadAdminResources();
-    setLoading(false);
+    // Load immediately, then refresh from the live authenticated endpoint
+    // every 30 seconds while the admin dashboard is visible. Refresh again
+    // when the tab regains focus; do not overlap requests in slow networks.
+    refreshLiveAdminCatalogue();
+    const refreshTimer = window.setInterval(refreshLiveAdminCatalogue, 30 * 1000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refreshLiveAdminCatalogue();
+    };
+    window.addEventListener('focus', refreshLiveAdminCatalogue);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       mounted = false;
+      window.clearInterval(refreshTimer);
+      window.removeEventListener('focus', refreshLiveAdminCatalogue);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [isAdmin, currentUser]);
+  }, [isAdmin, db, currentUser, loadData]);
 
   // User and payment collections are expensive, full-collection realtime
   // listeners. Keep them attached only while their management screens (or
