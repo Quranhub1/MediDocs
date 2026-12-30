@@ -374,6 +374,7 @@ function AppContent() {
 
   const canShowInstall = !isStandalone && (pwaInstallPrompt || showInstallHelp);
   const isAdminView = currentView === 'admin';
+  const useStarfieldBackground = ['courses', 'semesters', 'courseunits', 'documents'].includes(currentView);
 
   return (
     <>
@@ -383,7 +384,7 @@ function AppContent() {
       </a>
 
       <div className="medidocs-app-shell min-h-screen pb-16 lg:pb-0">
-        <BackgroundImages />
+        <BackgroundImages variant={useStarfieldBackground ? 'starfield' : 'carousel'} />
         {isBanned && (
           <div
             className="fixed inset-0 z-50 bg-red-50 dark:bg-red-900/20 flex items-center justify-center p-4"
