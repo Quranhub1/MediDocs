@@ -821,7 +821,7 @@ const [statsLoading, setStatsLoading] = useState(true);
                             </span>
                           </div>
                           <h3 className="line-clamp-2 text-lg font-bold leading-snug text-gray-900 dark:text-dark-text">
-                            {doc.title || doc.name || doc.id || 'Untitled document'}
+                            {doc.title || doc.name || doc.fileName || doc.filename || 'Untitled document'}
                           </h3>
                           <p className="mt-2 line-clamp-3 flex-1 text-sm leading-relaxed text-gray-600 dark:text-gray-400">
                             {doc.description || 'Open this study resource to review its learning material.'}
