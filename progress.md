@@ -524,4 +524,5 @@
 - Standardized the managed document upload and replacement ceiling at exactly 50,000,000 bytes (decimal 50 MB) in the Admin Dashboard, shared upload service, Render Express endpoint, and Cloudflare Storage Gateway source.
 - Increased the Express raw-body parser allowance to 52 MB to provide transport/parser headroom while retaining the explicit 50,000,000-byte endpoint check.
 - Updated immediate file-picker validation, add-document and replacement validation, and all user-facing upload-limit labels and errors.
-- Production Cloudflare Worker deployment and CI/build verification remain to be completed.
+- Deployed the updated `medidocs-storage-gateway` Worker through Cloudflare's content-only update endpoint, preserving its existing bindings/configuration. Cloudflare confirms the new deployment is active at 100% on version `20491e99-231b-4df0-b243-fc77e72f80c0`; a fresh content read confirms `MAX_BYTES = 50000000` and no remaining 30,000,000-byte Worker cap.
+- GitHub Actions CI run 1296 was triggered by the repository updates and was still in progress at the time of this entry; final build/lint verification is pending.
