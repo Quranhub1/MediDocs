@@ -394,3 +394,11 @@
 - A CPHA12 request at 2026-12-30T05:36:17Z still returned the generic 401 with `authDiagnostic: undefined`; it occurred before Worker version 12 was deployed at 05:37:01Z, so it does not exercise the new diagnostic.
 - The user's browser trace at 05:35Z shows Firestore `resource-exhausted` while the non-blocking `recordDocumentView` analytics transaction reads the per-document stats record. `MainContent.handleReadOnline` invokes that function without awaiting it, then independently sets the reader visible; this error is not proof of a blocked viewer or failed PDF byte request.
 - No Firestore rules, storage credentials, D1 rows, bucket contents, or document metadata were changed. Actual post-version-12 CPHA12 delivery remains unverified; inspect the next Render request log for `authDiagnostic` and gateway response status before further changes.
+
+
+## 2026-12-30 — Bypass unnecessary Firestore reads for D1-backed admin document delivery
+- Inspected the user's latest browser console capture and production Render logs. The CPHA12 request at 2026-12-30T05:51:39Z reached `/api/document/content` but failed with `8 RESOURCE_EXHAUSTED: Quota exceeded.`; the Express log has `authDiagnostic: undefined`, confirming this failure occurred before the Worker service-auth check and before Cloudflare/Backblaze retrieval.
+- Traced the failure to the document access transaction in `server.js`. It read the Firestore document even though the same managed document is already registered and retrievable from D1. For configured administrators, the transaction also served no subscription/free-view purpose.
+- Updated `server.js` so D1 metadata is authoritative for registered managed documents and the duplicate Firestore document read is skipped. When the authenticated caller is a configured administrator and the D1 record exists, the route now skips the unnecessary Firestore access transaction entirely; registered-user entitlement/free-view checks remain in place for non-admin callers.
+- Source commit: `3d03f3e1aee9b47014ca666f568bcecf3e0c2354` (`Use D1 metadata for admin document delivery`).
+- This is a targeted access-path correction, not yet verified in production. CI and Render deployment must pass before retesting CPHA12 Read Online and Download. No Firestore rules, storage secrets, D1 records, or bucket objects were changed.
