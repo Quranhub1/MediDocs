@@ -730,11 +730,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
       if (replacementFile) {
         if (replacementFile.size > 50000000) throw new Error('Maximum document upload size is 50 MB.');
         const safeName = replacementFile.name.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-160) || 'document';
-        // Reuse the existing ledger key for replacements. This updates one object in place,
-        // avoids a second ready object for the same Firestore document path, and preserves bucket accounting.
-        const newKey = previousStorageKey || `documents/${editDocForm.courseId}/${editDocForm.semesterId}/${editDocForm.unitId}/${Date.now()}_${safeName}`;
+        // Every replacement receives a new immutable key. The gateway atomically
+        // transfers the document_path link after the new provider object and version ledger are ready.
+        const newKey = `documents/${editDocForm.courseId}/${editDocForm.semesterId}/${editDocForm.unitId}/${Date.now()}_${crypto.randomUUID()}_${safeName}`;
         setReplacementProgress({ percent: 0, phase: 'Uploading replacement document', fileName: replacementFile.name });
-        replacement = await uploadManagedDocument(replacementFile, newKey, docPath, (progress) => setReplacementProgress({ percent: Math.min(95, Math.max(0, Number(progress.percent) || 0)), phase: progress.phase === 'finalizing' ? 'Regulator confirming provider storage and D1 readiness' : 'Uploading replacement', fileName: replacementFile.name }));
+        replacement = await uploadManagedDocument(replacementFile, newKey, docPath, (progress) => setReplacementProgress({ percent: Math.min(95, Math.max(0, Number(progress.percent) || 0)), phase: progress.phase === 'finalizing' ? 'Regulator confirming provider storage and D1 readiness' : 'Uploading replacement', fileName: replacementFile.name }), { replaceKey: previousStorageKey });
         if (!replacement.success) throw new Error(replacement.error || 'Replacement upload failed.');
       }
       const currentFileReference = editingDocument.fileUrl || editingDocument.filePath || editingDocument.url || '';
@@ -749,12 +749,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         status: editDocForm.status
       });
       if (replacement) {
-        setReplacementProgress({ percent: 98, phase: 'New document is active; retiring previous storage object', fileName: replacementFile.name });
-        if (previousStorageKey && previousStorageKey !== replacement.key) {
-          const deletion = await deleteManagedDocumentObject(previousStorageKey, docPath);
-          if (!deletion.success) console.error('[AdminDashboard] Replacement is active, but old object cleanup needs reconciliation:', deletion.error);
-        }
-        setReplacementProgress({ percent: 100, phase: 'Replacement complete · new object active and old object cleanup attempted', fileName: replacementFile.name, complete: true });
+        setReplacementProgress({ percent: 100, phase: 'Replacement complete · new object active; previous versions retained and accounted for', fileName: replacementFile.name, complete: true });
       }
       await recordAdminAuditEvent(replacement ? 'document.replaced' : 'document.updated', 'document', docPath, { title: editDocForm.title.trim(), status: editDocForm.status, ...(replacement ? { previousStorageKey: previousStorageKey || null, storageProvider: replacement.provider, storageBucketId: replacement.bucketId, storageObjectKey: replacement.key } : {}) });
       setDocuments((items) => items.map((item) => item.id === editingDocument.id && item.fullPath === docPath ? {
