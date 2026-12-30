@@ -2559,6 +2559,27 @@ app.get('/api/resources/count', async (req, res) => {
   }
 });
 
+app.get('/api/admin/resources/index', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    if (!adminDb) return res.status(503).json({ success: false, error: 'Admin Firestore is not configured.' });
+    // Administrator catalogue reads always query the current Firestore hierarchy.
+    // The public catalogue may use its separate performance cache; admin actions
+    // must never silently receive an old snapshot or a stale fallback.
+    const freshIndex = await buildResourceIndex();
+    return res.json(sanitizePublicResourceIndex(freshIndex));
+  } catch (error) {
+    console.error('[ADMIN_RESOURCES] Fresh catalogue read failed:', error?.message || error);
+    return res.status(503).json({
+      success: false,
+      error: 'The live administrator catalogue is temporarily unavailable. No cached data was returned.'
+    });
+  }
+});
+
 app.get('/api/resources/index', async (req, res) => {
   const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
   try {
@@ -2624,8 +2645,6 @@ app.get('/api/resources/index', async (req, res) => {
   }
 });
 
-const dailyReportCache = { data: null, cachedAt: 0 };
-const ADMIN_REPORT_CACHE_MS = 10 * 60 * 1000;
 
 const verifyActivityUser = async (req, res) => {
   if (!adminAuth || !adminDb) {
@@ -2707,7 +2726,6 @@ app.post('/api/activity/session', async (req, res) => {
       }
       await ref.set(patch, { merge: true });
     }
-    if (action === 'start' || action === 'end') dailyReportCache.data = null;
     return res.json({ success: true });
   } catch (error) {
     console.error('[ACTIVITY] Session tracking failed:', error);
@@ -2761,13 +2779,6 @@ app.get('/api/daily-report-data', async (req, res) => {
       if (!(await authenticateAdminRequest(req, res))) return;
     }
     if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available' });
-
-    // This report is an administrative dashboard snapshot, not a live feed.
-    // Reuse the previous result to avoid repeatedly downloading every user
-    // and payment document whenever an administrator refreshes the page.
-    if (dailyReportCache.data && Date.now() - dailyReportCache.cachedAt < ADMIN_REPORT_CACHE_MS) {
-      return res.json({ ...dailyReportCache.data, cached: true });
-    }
 
     const now = new Date();
     const previous24Hours = new Date(now.getTime() - 24 * 60 * 60 * 1000);
@@ -2908,14 +2919,9 @@ app.get('/api/daily-report-data', async (req, res) => {
       httpRequests: 'Not tracked', p95Latency: 'Not tracked', cpuUsage: 'Not tracked',
       memoryUsage: `${(memory.rss / 1024 / 1024).toFixed(1)} MB RSS`
     };
-    dailyReportCache.data = payload;
-    dailyReportCache.cachedAt = Date.now();
     return res.json(payload);
   } catch (error) {
     console.error('Daily report data error:', error);
-    if (dailyReportCache.data) {
-      return res.json({ ...dailyReportCache.data, cached: true, stale: true });
-    }
     return res.status(500).json({ success: false, error: 'Unable to generate daily report data' });
   }
 });
@@ -3126,17 +3132,10 @@ app.post('/api/notify/email', emailNotificationLimiter, async (req, res) => {
   }
 });
 
-const expiringSubscriptionsCache = { data: null, cachedAt: 0 };
-
 app.get('/api/subscriptions/expiring', generalLimiter, async (req, res) => {
   try {
     if (!(await authenticateAdminRequest(req, res))) return;
     if (!adminDb) return res.status(503).json({ success: false, error: 'Admin SDK not initialized' });
-
-    // Avoid a full users-collection scan on every admin dashboard visit.
-    if (expiringSubscriptionsCache.data && Date.now() - expiringSubscriptionsCache.cachedAt < ADMIN_REPORT_CACHE_MS) {
-      return res.json({ success: true, data: expiringSubscriptionsCache.data, cached: true });
-    }
 
     const now = new Date();
     const fiveDaysFromNow = new Date(now);
@@ -3153,14 +3152,9 @@ app.get('/api/subscriptions/expiring', generalLimiter, async (req, res) => {
     const expiringUsers = snapshot.docs
       .map(userDoc => ({ id: userDoc.id, ...userDoc.data() }))
       .filter(user => !(user.role === 'admin' && user.accessLevel === 'permanent'));
-    expiringSubscriptionsCache.data = expiringUsers;
-    expiringSubscriptionsCache.cachedAt = Date.now();
     return res.json({ success: true, data: expiringUsers });
   } catch (error) {
     console.error('Error fetching expiring subscriptions:', error);
-    if (expiringSubscriptionsCache.data) {
-      return res.json({ success: true, data: expiringSubscriptionsCache.data, cached: true, stale: true });
-    }
     return res.status(500).json({ success: false, error: 'Unable to fetch expiring subscriptions' });
   }
 });
