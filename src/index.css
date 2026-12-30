@@ -502,10 +502,15 @@ button,
 }
 
 /* Uiverse-inspired layered starfield used behind the study library views. */
+.medidocs-app-shell {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+}
 .medidocs-starfield {
   position: fixed;
   inset: 0;
-  z-index: 0;
+  z-index: -1;
   overflow: hidden;
   isolation: isolate;
   background: radial-gradient(ellipse at bottom, #1b2735 0%, #090a0f 100%);
@@ -523,22 +528,22 @@ button,
 }
 .medidocs-stars-small {
   box-shadow: 32px 86px #fff, 118px 214px #fff, 204px 42px #fff, 286px 318px #fff, 374px 156px #fff, 462px 64px #fff, 548px 274px #fff, 636px 112px #fff, 724px 356px #fff, 812px 188px #fff, 900px 48px #fff, 988px 294px #fff, 1076px 132px #fff, 1164px 370px #fff, 1252px 218px #fff, 1340px 72px #fff, 1428px 310px #fff, 1516px 164px #fff, 1604px 394px #fff, 1692px 246px #fff, 1780px 96px #fff, 1868px 338px #fff, 1956px 182px #fff, 72px 468px #fff, 246px 552px #fff, 418px 432px #fff, 590px 618px #fff, 762px 486px #fff, 934px 574px #fff, 1106px 446px #fff, 1278px 632px #fff, 1450px 508px #fff, 1622px 590px #fff, 1794px 458px #fff, 1966px 644px #fff, 154px 744px #fff, 326px 862px #fff, 498px 716px #fff, 670px 914px #fff, 842px 782px #fff, 1014px 868px #fff, 1186px 736px #fff, 1358px 926px #fff, 1530px 794px #fff, 1702px 884px #fff, 1874px 752px #fff, 44px 1016px #fff, 218px 1128px #fff, 390px 986px #fff, 562px 1184px #fff, 734px 1048px #fff, 906px 1142px #fff, 1078px 1002px #fff, 1250px 1206px #fff, 1422px 1064px #fff, 1594px 1160px #fff, 1766px 1024px #fff, 1938px 1218px #fff;
-  opacity: .72;
-  animation-duration: 120s;
+  opacity: .95;
+  animation-duration: 42s;
 }
 .medidocs-stars-medium {
   width: 2px;
   height: 2px;
   box-shadow: 84px 164px #fff, 264px 74px #fff, 444px 284px #fff, 624px 124px #fff, 804px 344px #fff, 984px 184px #fff, 1164px 404px #fff, 1344px 224px #fff, 1524px 444px #fff, 1704px 264px #fff, 1884px 484px #fff, 174px 624px #fff, 354px 824px #fff, 534px 664px #fff, 714px 884px #fff, 894px 704px #fff, 1074px 924px #fff, 1254px 744px #fff, 1434px 964px #fff, 1614px 784px #fff, 1794px 1004px #fff, 1974px 824px #fff;
-  opacity: .62;
-  animation-duration: 180s;
+  opacity: .9;
+  animation-duration: 58s;
 }
 .medidocs-stars-large {
   width: 3px;
   height: 3px;
   box-shadow: 144px 284px #fff, 504px 104px #fff, 864px 384px #fff, 1224px 164px #fff, 1584px 444px #fff, 1944px 224px #fff, 324px 744px #fff, 684px 564px #fff, 1044px 844px #fff, 1404px 624px #fff, 1764px 904px #fff;
-  opacity: .78;
-  animation: medidocs-star-twinkle 5s ease-in-out infinite alternate;
+  opacity: 1;
+  animation: medidocs-star-twinkle 3s ease-in-out infinite alternate;
 }
 .medidocs-nebula {
   position: absolute;
