@@ -729,7 +729,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       let replacement = null;
       const previousStorageKey = editingDocument.storageObjectKey || (String(editingDocument.fileUrl || editingDocument.filePath || '').startsWith('medidocs-storage://') ? String(editingDocument.fileUrl || editingDocument.filePath).slice('medidocs-storage://'.length) : '');
       if (replacementFile) {
-        if (replacementFile.size > 25 * 1024 * 1024) throw new Error('Maximum document upload size is 25 MiB.');
+        if (replacementFile.size > 31457280) throw new Error('Maximum document upload size is 30 MiB.');
         const safeName = replacementFile.name.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-160) || 'document';
         const newKey = `documents/${editDocForm.courseId}/${editDocForm.semesterId}/${editDocForm.unitId}/${Date.now()}_${safeName}`;
         setReplacementProgress({ percent: 0, phase: 'Uploading replacement document', fileName: replacementFile.name });
@@ -824,8 +824,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
       let managedUpload = null;
 
       if (newDoc.documentFile) {
-        if (newDoc.documentFile.size > 25 * 1024 * 1024) {
-          throw new Error('Maximum document upload size is 25 MiB.');
+        if (newDoc.documentFile.size > 31457280) {
+          throw new Error('Maximum document upload size is 30 MiB.');
         }
         const safeFileName = newDoc.documentFile.name.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-160) || 'document';
         const objectKey = `documents/${newDoc.courseId}/${newDoc.semesterId}/${newDoc.unitId}/${Date.now()}_${safeFileName}`;
@@ -1755,8 +1755,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
                         <input type="url" value={newDoc.fileUrl || newDoc.filePath} onChange={(e) => setNewDoc({ ...newDoc, fileUrl: e.target.value, filePath: e.target.value })} className="w-full px-4 py-2 border border-gray-200 rounded-lg" placeholder="https://..." />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Upload document to MediDocs storage (max 25 MiB)</label>
-                        <input ref={fileInputRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={addingDoc} onChange={(e) => { setNewDoc({ ...newDoc, documentFile: e.target.files?.[0] || null }); setUploadProgress(null); }} className="w-full text-sm" />
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Upload document to MediDocs storage (max 30 MiB)</label>
+                        <input ref={fileInputRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={addingDoc} onChange={(e) => { const selectedFile = e.target.files?.[0] || null; if (selectedFile && selectedFile.size > 31457280) { e.target.value = ''; setNewDoc({ ...newDoc, documentFile: null }); setUploadProgress({ percent: 0, failed: true, phase: 'File exceeds the 30 MiB maximum. Choose a smaller file.' }); return; } setNewDoc({ ...newDoc, documentFile: selectedFile }); setUploadProgress(null); }} className="w-full text-sm" />
                         {uploadProgress && (
                           <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3" role="status" aria-live="polite">
                             <div className="mb-2 flex items-center justify-between gap-3 text-xs">
