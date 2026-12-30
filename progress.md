@@ -436,11 +436,13 @@
 - Re-run lint, production build, and deployment before using document replacement.
 
 
-## 2026-12-30 — Enforce 30 MiB document upload ceiling
-- Standardized the managed document upload limit at 30 MiB (30 × 1024 × 1024 bytes) in the Admin Dashboard, upload service, Render Express endpoint, and Cloudflare Storage Gateway.
+## 2026-12-30 — Enforce 30 MB document upload ceiling
+- Standardized the managed document upload limit at 30 MB (30,000,000 bytes) in the Admin Dashboard, upload service, Render Express endpoint, and Cloudflare Storage Gateway.
 - Admin file selection rejects files above the limit immediately; add-document and replace-document handlers also validate before upload. The upload service and both server-side storage layers independently enforce the same byte ceiling.
 - Render's raw-body parser allows a small parsing headroom (32 MB), while the explicit endpoint check remains the authoritative 30 MiB maximum.
 - No multipart upload support or higher upload allowance was introduced. Existing storage provider selection, D1 finalization, and document replacement behavior remain unchanged.
 - Verification: pending GitHub Actions and Render deployment checks for the commit produced by this change.
 
 - Follow-up UI hardening: the replacement-file picker now also rejects files above 30 MiB immediately, clears the selection, and displays the size-limit error before the administrator submits the edit form.
+
+- Precision adjustment: the enforced threshold is exactly 30,000,000 bytes (decimal 30 MB), not 30 MiB; user-facing labels and server error messages use 30 MB.
