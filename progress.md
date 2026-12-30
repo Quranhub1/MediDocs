@@ -490,3 +490,5 @@
 - The Document dropdown lists existing documents for editing and includes an explicit “Add new document” option. Choosing an existing document opens the metadata/replacement editor; choosing Add new reveals the new-document upload fields and first-page thumbnail workflow.
 - Changing any parent hierarchy selection clears the selected document/editor to prevent stale paths.
 - Verification pending CI and production deployment.
+
+- Follow-up verification corrected the hierarchy order and removed the former semester-first state reference. Selecting an existing document populates the existing editor; saving or cancelling clears the dropdown selection so another document can be selected.
