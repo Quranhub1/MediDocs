@@ -254,7 +254,12 @@ app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '
     const visibility = String(req.query.visibility || 'private').trim().toLowerCase();
     const pathParts = documentPath.split('/');
     const allowedPath = pathParts.length === 8 && pathParts[0] === 'RESOURCES_STUDYPEDIA' && pathParts[2] === 'semesters' && pathParts[4] === 'courseunits' && pathParts[6] === 'documents' && pathParts.every((part) => part && part !== '.' && part !== '..');
-    if (!key || key.length > 1024 || key.startsWith('/') || key.split('/').some((part) => !part || part === '.' || part === '..') || !allowedPath || (bucketId && !/^[A-Za-z0-9_-]{1,128}$/.test(bucketId)) || !['private', 'public'].includes(visibility)) {
+    // Only public thumbnail assets may be uploaded without a document_path.
+    // They are independent image objects, not additional managed textbook records.
+    const allowedPublicThumbnail = visibility === 'public' && Boolean(bucketId) &&
+      key.startsWith('thumbnails/') && /\.jpe?g$/i.test(key) &&
+      String(req.headers['content-type'] || '').toLowerCase().startsWith('image/jpeg');
+    if (!key || key.length > 1024 || key.startsWith('/') || key.split('/').some((part) => !part || part === '.' || part === '..') || (!allowedPath && !allowedPublicThumbnail) || (bucketId && !/^[A-Za-z0-9_-]{1,128}$/.test(bucketId)) || !['private', 'public'].includes(visibility)) {
       return res.status(400).json({ success: false, error: 'A valid storage key, bucket selector, visibility, and MediDocs document path are required.' });
     }
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).json({ success: false, error: 'The upload body is empty.' });
@@ -262,7 +267,7 @@ app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '
 
     const target = new URL(gateway + '/v2/object');
     target.searchParams.set('key', key);
-    target.searchParams.set('documentPath', documentPath);
+    if (documentPath) target.searchParams.set('documentPath', documentPath);
     target.searchParams.set('visibility', visibility);
     if (bucketId) target.searchParams.set('bucketId', bucketId);
     const upstream = await fetch(target, {
