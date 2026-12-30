@@ -159,6 +159,42 @@ export const generateTextThumbnail = ({ title, courseId, fileType }) => {
   });
 };
 
+export const generatePdfFirstPageThumbnail = async (file) => {
+  if (!file || file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+    throw new Error('A PDF file is required to generate a first-page preview.');
+  }
+
+  const pdfjs = await import(/* webpackIgnore: true */ '/lib/pdfjs/pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = '/lib/pdfjs/pdf.worker.min.mjs';
+
+  const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+  try {
+    if (!pdf.numPages) throw new Error('The PDF does not contain any pages.');
+    const page = await pdf.getPage(1);
+    const baseViewport = page.getViewport({ scale: 1 });
+    const scale = Math.min(1.5, 480 / baseViewport.width);
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d', { alpha: false });
+    if (!context) throw new Error('Could not create the PDF thumbnail canvas.');
+
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: context, viewport }).promise;
+
+    const blob = await new Promise((resolve, reject) => {
+      canvas.toBlob((value) => value ? resolve(value) : reject(new Error('Could not encode the PDF first-page preview.')), 'image/jpeg', 0.82);
+    });
+    const safeBaseName = file.name.replace(/\\.pdf$/i, '').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-120) || 'document';
+    const thumbnailFile = new File([blob], safeBaseName + '_page-1.jpg', { type: 'image/jpeg', lastModified: Date.now() });
+    return { success: true, file: thumbnailFile, url: URL.createObjectURL(blob) };
+  } finally {
+    await pdf.destroy();
+  }
+};
+
 export const generateThumbnail = async (file, { title, courseId } = {}) => {
   const fileType = file.type.toLowerCase();
   const fileName = file.name.toLowerCase();
@@ -168,8 +204,13 @@ export const generateThumbnail = async (file, { title, courseId } = {}) => {
     return generateImageThumbnail(file);
   }
 
-  // Auto-generate text-based thumbnail for PDFs, docs, and other formats
+  // PDF thumbnails must show the actual first page, not a generated title card.
+  if (fileType === 'application/pdf' || fileName.endsWith('.pdf')) {
+    return generatePdfFirstPageThumbnail(file);
+  }
+
+  // Keep the existing generated cover treatment for non-PDF document formats.
   const ext = fileName.split('.').pop().toLowerCase();
-  const fileTypeLabel = ext === 'pdf' ? 'pdf' : ext === 'doc' || ext === 'docx' ? 'doc' : ext.toUpperCase();
+  const fileTypeLabel = ext === 'doc' || ext === 'docx' ? 'doc' : ext.toUpperCase();
   return generateTextThumbnail({ title: title || file.name, courseId, fileType: fileTypeLabel });
 };
