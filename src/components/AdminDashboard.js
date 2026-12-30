@@ -142,8 +142,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
     filePath: '',
     fileUrl: '',
     documentFile: null,
-    thumbnailUrl: '',
-    thumbnailFile: null,
     description: '',
     time: 'normal',
     status: 'free',
@@ -154,7 +152,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [selectedDocumentId, setSelectedDocumentId] = useState('');
   const [addingDoc, setAddingDoc] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null);
-  const [thumbnailPreview, setThumbnailPreview] = useState('');
   const [thumbnailProgress, setThumbnailProgress] = useState(null);
   const fileInputRef = useRef(null);
 
@@ -799,19 +796,19 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const handleDocumentFileChange = (e) => {
     const file = e.target.files?.[0] || null;
     if (!file) {
-      setNewDoc((current) => ({ ...current, documentFile: null, thumbnailUrl: '', thumbnailFile: null, title: '' }));
+      setNewDoc((current) => ({ ...current, documentFile: null, title: '' }));
       setUploadProgress(null);
       setThumbnailProgress(null);
       return;
     }
     if (file.size > 50000000) {
       e.target.value = '';
-      setNewDoc((current) => ({ ...current, documentFile: null, thumbnailUrl: '', thumbnailFile: null, title: '' }));
+      setNewDoc((current) => ({ ...current, documentFile: null, title: '' }));
       setUploadProgress({ percent: 0, failed: true, phase: 'File exceeds the 50 MB maximum. Choose a smaller file.' });
       setThumbnailProgress(null);
       return;
     }
-    setNewDoc((current) => ({ ...current, documentFile: file, title: current.title.trim() ? current.title : file.name, thumbnailUrl: '', thumbnailFile: null }));
+    setNewDoc((current) => ({ ...current, documentFile: file, title: current.title.trim() ? current.title : file.name }));
     setUploadProgress(null);
     setThumbnailProgress(null);
   };
