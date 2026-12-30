@@ -1,5 +1,5 @@
 const enc = new TextEncoder();
-const MAX_BYTES = 25 * 1024 * 1024;
+const MAX_BYTES = 31457280;
 const MAX_FREE_BUCKET_CAPACITY_BYTES = 10000000000;
 const R2_CAPACITY_BYTES = 9500000000;
 const B2_CAPACITY_BYTES = 9500000000;
@@ -528,9 +528,9 @@ async function dynamicObject(request,env,url) {
   if(documentPath && (documentPath.length>1024 || !documentPath.startsWith("RESOURCES_STUDYPEDIA/") || documentPath.split("/").some(part=>!part || part==="." || part===".."))) return json({success:false,error:"A valid MediDocs document path is required."},400);
   if(request.method==="PUT") {
     const length=Number(request.headers.get("content-length")||0);
-    if(length>MAX_BYTES) return json({success:false,error:"Maximum upload size is 25 MiB."},413);
+    if(length>MAX_BYTES) return json({success:false,error:"Maximum upload size is 30 MiB."},413);
     const bytes=await request.arrayBuffer();
-    if(!bytes.byteLength||bytes.byteLength>MAX_BYTES) return json({success:false,error:"Upload must be non-empty and no larger than 25 MiB."},413);
+    if(!bytes.byteLength||bytes.byteLength>MAX_BYTES) return json({success:false,error:"Upload must be non-empty and no larger than 30 MiB."},413);
 
     const existing=await env.MEDIDOCS_STORAGE_DB.prepare(
       "SELECT id,provider,account_id,bucket_id,size_bytes,state,updated_at FROM medidocs_storage_objects WHERE object_key=? LIMIT 1"
@@ -1098,9 +1098,9 @@ export default {
     if(request.method==="PUT") {
       if(!env.MEDIDOCS_STORAGE_DB) return json({success:false,error:"Storage usage ledger is not configured."},503);
       const length=Number(request.headers.get("content-length")||0);
-      if(length>MAX_BYTES) return json({success:false,error:"Maximum upload size is 25 MiB."},413);
+      if(length>MAX_BYTES) return json({success:false,error:"Maximum upload size is 30 MiB."},413);
       const bytes=await request.arrayBuffer();
-      if(!bytes.byteLength||bytes.byteLength>MAX_BYTES) return json({success:false,error:"Upload must be non-empty and no larger than 25 MiB."},413);
+      if(!bytes.byteLength||bytes.byteLength>MAX_BYTES) return json({success:false,error:"Upload must be non-empty and no larger than 30 MiB."},413);
       const attempts=[];
       if(env.MEDIDOCS_R2) {
         const reservation=await reserveCapacity(env,"r2",bytes.byteLength);
