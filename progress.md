@@ -526,3 +526,5 @@
 - Updated immediate file-picker validation, add-document and replacement validation, and all user-facing upload-limit labels and errors.
 - Deployed the updated `medidocs-storage-gateway` Worker through Cloudflare's content-only update endpoint, preserving its existing bindings/configuration. Cloudflare confirms the new deployment is active at 100% on version `20491e99-231b-4df0-b243-fc77e72f80c0`; a fresh content read confirms `MAX_BYTES = 50000000` and no remaining 30,000,000-byte Worker cap.
 - GitHub Actions CI run 1296 was triggered by the repository updates and was still in progress at the time of this entry; final build/lint verification is pending.
+
+- Follow-up fix: corrected the document replacement file-picker's stale 30,000,000-byte check to 50,000,000 bytes. This check had been silently clearing selected files above 30 MB, allowing the metadata-only update path to report “Document updated successfully” without uploading a replacement. Updated the submit label to distinguish metadata-only edits from replacement uploads.
