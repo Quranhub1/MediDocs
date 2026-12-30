@@ -1024,7 +1024,7 @@ export const generateAndSaveDocumentThumbnail = async (doc) => {
 };
 
 // Upload an administrator-managed document through the server-side storage regulator.
-export const uploadManagedDocument = async (file, objectKey, documentPath, onProgress = () => {}) => {
+export const uploadManagedDocument = async (file, objectKey, documentPath, onProgress = () => {}, options = {}) => {
   try {
     const currentUser = auth?.currentUser;
     if (!currentUser) return { success: false, error: 'Sign in is required to upload documents.' };
@@ -1032,6 +1032,8 @@ export const uploadManagedDocument = async (file, objectKey, documentPath, onPro
     if (file.size > 30000000) return { success: false, error: 'Maximum upload size is 30 MB.' };
     const token = await currentUser.getIdToken();
     const params = new URLSearchParams({ key: objectKey, documentPath });
+    if (options.bucketId) params.set('bucketId', options.bucketId);
+    if (options.visibility === 'public') params.set('visibility', 'public');
     onProgress({ percent: 0, phase: 'uploading' });
     const result = await new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -1069,6 +1071,12 @@ export const uploadManagedDocument = async (file, objectKey, documentPath, onPro
     console.error('[STORAGE_UPLOAD] Managed document upload failed:', error?.message || error);
     return { success: false, error: error?.message || 'Managed document upload failed.' };
   }
+};
+
+// Store the generated PDF preview in the same registered provider bucket as its source document.
+export const uploadManagedThumbnail = async (file, objectKey, documentPath, bucketId, onProgress = () => {}) => {
+  if (!bucketId) return { success: false, error: 'The source document storage bucket is required for its thumbnail.' };
+  return uploadManagedDocument(file, objectKey, documentPath, onProgress, { bucketId, visibility: 'public' });
 };
 
 // Upload document to Firebase Storage
