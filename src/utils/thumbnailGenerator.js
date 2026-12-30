@@ -168,7 +168,8 @@ export const generatePdfFirstPageThumbnail = async (file) => {
   const pdfjs = await import(/* webpackIgnore: true */ '/lib/pdfjs/pdf.min.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = '/lib/pdfjs/pdf.worker.min.mjs';
 
-  const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+  const loadingTask = pdfjs.getDocument({ data: await file.arrayBuffer() });
+  const pdf = await loadingTask.promise;
   try {
     if (!pdf.numPages) throw new Error('The PDF does not contain any pages.');
     const page = await pdf.getPage(1);
@@ -192,7 +193,13 @@ export const generatePdfFirstPageThumbnail = async (file) => {
     const thumbnailFile = new File([blob], safeBaseName + '_page-1.jpg', { type: 'image/jpeg', lastModified: Date.now() });
     return { success: true, file: thumbnailFile, url: URL.createObjectURL(blob) };
   } finally {
-    await pdf.destroy();
+    // PDF.js exposes destroy() on the loading task. Some bundled PDF.js
+    // builds do not expose destroy() on the resolved PDFDocumentProxy.
+    if (loadingTask && typeof loadingTask.destroy === 'function') {
+      await loadingTask.destroy();
+    } else if (pdf && typeof pdf.cleanup === 'function') {
+      await pdf.cleanup();
+    }
   }
 };
 
