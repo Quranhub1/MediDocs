@@ -429,3 +429,8 @@
 - Added an optional replacement-file picker to the existing document edit form. Replacement uploads use a new unique object key and the existing authenticated upload endpoint, Storage Regulator allocation, provider write, and D1 `ready` finalization.
 - The existing Firestore document is updated to the new managed storage reference only after the new object is confirmed ready. The old object is then deleted through an authenticated admin endpoint that delegates deletion to the Storage Gateway, which updates provider state and D1 accounting.
 - If old-object deletion fails after the pointer switch, the new document remains active and the old object is retained for reconciliation; the UI logs the cleanup failure rather than falsely reporting the old object was deleted. Existing title/course/unit metadata is preserved.
+
+
+## 2026-12-30 — Replacement endpoint lint correction
+- CI identified a malformed regular-expression literal in the new admin storage-delete route. Corrected the gateway URL trailing-slash normalization; the previous CI run failed at ESLint parsing and the Render deployment did not become live.
+- Re-run lint, production build, and deployment before using document replacement.
