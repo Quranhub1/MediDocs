@@ -505,3 +505,10 @@
 - Removed editable File Path and Thumbnail URL fields from the existing-document editor. Metadata-only updates preserve the existing managed file reference; selecting a replacement file generates a new storage key and switches the catalogue reference after the upload is ready.
 - New uploads require a local file and are stored through the MediDocs Storage Gateway. Bucket selection, object key, managed URL, and thumbnail URL are system-generated; no manual storage path or URL entry is required.
 - Verification pending GitHub Actions and Render deployment.
+
+
+## 2026-12-30 — Deploy 30 MB storage gateway limit
+- Root cause of the remaining 25 MB limit was the live Cloudflare Worker, not the current React/Express source: production Worker version 13 still contained `MAX_BYTES = 25 * 1024 * 1024`.
+- Uploaded the repository's verified `cloudflare/storage-gateway-worker.js` source through the script-content endpoint, preserving existing Worker configuration and bindings. Production Worker version 14 is now deployed at 100% and its deployed source confirms `MAX_BYTES = 30000000`.
+- Frontend and Express limits remain 30,000,000 bytes; Express parser retains 32 MB headroom. New upload and replacement checks reject files above 30,000,000 bytes.
+- This resolves the stale production Worker enforcement that was still returning the 25 MB limit.
