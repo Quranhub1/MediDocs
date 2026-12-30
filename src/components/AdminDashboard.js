@@ -753,6 +753,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       const replacementUrl = replacement ? `medidocs-storage://${replacement.key}` : currentFileReference;
       await updateDoc(targetRef, {
         title: editDocForm.title.trim(),
+        name: editDocForm.title.trim(),
         fileUrl: replacementUrl,
         filePath: replacementUrl,
         ...(replacement ? { thumbnailUrl: replacementThumbnailUrl, documentPath: docPath, fileName: replacementFile.name, mimeType: replacementFile.type || 'application/octet-stream', contentType: replacementFile.type || 'application/octet-stream', requiresAuthenticatedContent: true, storageProvider: replacement.provider, storageBucketId: replacement.bucketId, storageObjectId: replacement.objectId, storageObjectKey: replacement.key, storageUploadState: 'ready' } : {}),
@@ -841,6 +842,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
       const createdDocumentRef = docRef(documentsRef);
       const documentPath = createdDocumentRef.path;
       const file = newDoc.documentFile;
+      const documentTitle = String(newDoc.title || '').trim();
+      if (!documentTitle) throw new Error('Enter a document title before uploading. The title cannot be blank.');
       if (file.size > 50000000) throw new Error('Maximum document upload size is 50 MB.');
       const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-160) || 'document';
       const objectKey = 'documents/' + newDoc.courseId + '/' + newDoc.semesterId + '/' + newDoc.unitId + '/' + Date.now() + '_' + safeFileName;
@@ -859,7 +862,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       }
       const fileUrl = 'medidocs-storage://' + managedUpload.key;
       const documentData = {
-        title: newDoc.title.trim(), fileUrl, filePath: fileUrl, documentPath,
+        title: documentTitle, name: documentTitle, fileUrl, filePath: fileUrl, documentPath,
         fileName: file.name, mimeType: file.type || 'application/octet-stream',
         contentType: file.type || 'application/octet-stream', requiresAuthenticatedContent: true,
         description: newDoc.description.trim(), time: newDoc.time, status: newDoc.status,
@@ -1831,7 +1834,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                         <>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Filename / Document title *</label>
-                        <input type="text" value={newDoc.title} onChange={(e) => setNewDoc({ ...newDoc, title: e.target.value })} className="w-full px-4 py-2 border border-gray-200 rounded-lg" placeholder="Automatically filled from selected filename" required />
+                        <input type="text" value={newDoc.title} onChange={(e) => setNewDoc((current) => ({ ...current, title: e.target.value }))} className="w-full px-4 py-2 border border-gray-200 rounded-lg" placeholder="Automatically filled from selected filename" required />
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Upload document to MediDocs storage (max 50 MB)</label>
