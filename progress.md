@@ -737,3 +737,10 @@
 - Applied a reusable animated starfield surface directly to each course card in `CourseGrid`, to semester and course-unit selection cards, and to document cards. Kept card content and controls above the star layer and adjusted document preview panes to a dark translucent surface.
 - Added responsive CSS-only star layers with reduced-motion support; no external image requests or storage changes.
 - Render deployment and visual verification are pending. Do not mark the change live until the new commit is confirmed deployed.
+
+
+## 2026-12-30 — Keep Uiverse starfield in the page background only
+- Corrected the interpretation: the starfield belongs behind the study pages, not inside course, semester, course-unit, or document cards.
+- Reverted the temporary starfield card classes and their card-specific CSS. Restored the original card surfaces.
+- Changed the starfield layer to a fixed viewport background so it remains behind the page content while scrolling. Existing translucent page overlays and z-index layering keep the background behind content.
+- Render deployment and visual verification are pending.
