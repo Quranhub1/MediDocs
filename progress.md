@@ -640,3 +640,9 @@
 - Render build succeeded, but runtime startup failed because the newly added gateway URL trailing-slash regular expression was over-escaped in `server.js`. Corrected the expression and the document-path backslash validation.
 - Cloudflare Worker endpoint remains deployed with its original D1, R2, and secret bindings preserved.
 - Redeployment and live replacement upload verification pending.
+
+
+## 2026-12-30 — Correct escaped regex in managed-storage lookup route
+- Render runtime logs showed the previous startup correction had not actually removed the extra escaping: `server.js` line 250 still contained an invalid regular expression and Node exited with `SyntaxError: Unexpected token ','`.
+- Rewrote the gateway URL normalization expression to the valid `/\\/+$/` JavaScript regex and corrected document-path backslash validation. The change is committed to `main`.
+- The preceding Render deployment is not live; wait for the new commit's deployment and inspect runtime startup logs before testing document replacement.
