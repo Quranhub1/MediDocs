@@ -347,3 +347,142 @@ button,
 .md-footer-contact:hover .md-footer-contact-icon {
   transform: scale(1.1) rotate(-5deg);
 }
+
+
+/* MediDocs brand system: blue replaces green/emerald/teal UI accents.
+   Semantic success, warning and error states remain independently coloured. */
+:root {
+  --md-brand-50: #eff6ff;
+  --md-brand-100: #dbeafe;
+  --md-brand-200: #bfdbfe;
+  --md-brand-300: #93c5fd;
+  --md-brand-400: #60a5fa;
+  --md-brand-500: #3b82f6;
+  --md-brand-600: #2563eb;
+  --md-brand-700: #1d4ed8;
+  --md-brand-800: #1e40af;
+  --md-brand-900: #1e3a8a;
+  --md-brand-950: #172554;
+}
+[class~="bg-emerald-50"], [class~="dark:bg-emerald-50"] { background-color: #eff6ff !important; }
+[class~="text-emerald-50"], [class~="dark:text-emerald-50"] { color: #eff6ff !important; }
+[class~="border-emerald-50"], [class~="dark:border-emerald-50"] { border-color: #eff6ff !important; }
+[class~="ring-emerald-50"], [class~="outline-emerald-50"] { --tw-ring-color: #eff6ff !important; outline-color: #eff6ff !important; }
+[class~="decoration-emerald-50"] { text-decoration-color: #eff6ff !important; }
+[class~="bg-teal-50"], [class~="dark:bg-teal-50"] { background-color: #f0f9ff !important; }
+[class~="text-teal-50"], [class~="dark:text-teal-50"] { color: #f0f9ff !important; }
+[class~="border-teal-50"], [class~="dark:border-teal-50"] { border-color: #f0f9ff !important; }
+[class~="ring-teal-50"], [class~="outline-teal-50"] { --tw-ring-color: #f0f9ff !important; outline-color: #f0f9ff !important; }
+[class~="decoration-teal-50"] { text-decoration-color: #f0f9ff !important; }
+[class~="bg-emerald-100"], [class~="dark:bg-emerald-100"] { background-color: #dbeafe !important; }
+[class~="text-emerald-100"], [class~="dark:text-emerald-100"] { color: #dbeafe !important; }
+[class~="border-emerald-100"], [class~="dark:border-emerald-100"] { border-color: #dbeafe !important; }
+[class~="ring-emerald-100"], [class~="outline-emerald-100"] { --tw-ring-color: #dbeafe !important; outline-color: #dbeafe !important; }
+[class~="decoration-emerald-100"] { text-decoration-color: #dbeafe !important; }
+[class~="bg-teal-100"], [class~="dark:bg-teal-100"] { background-color: #e0f2fe !important; }
+[class~="text-teal-100"], [class~="dark:text-teal-100"] { color: #e0f2fe !important; }
+[class~="border-teal-100"], [class~="dark:border-teal-100"] { border-color: #e0f2fe !important; }
+[class~="ring-teal-100"], [class~="outline-teal-100"] { --tw-ring-color: #e0f2fe !important; outline-color: #e0f2fe !important; }
+[class~="decoration-teal-100"] { text-decoration-color: #e0f2fe !important; }
+[class~="bg-emerald-200"], [class~="dark:bg-emerald-200"] { background-color: #bfdbfe !important; }
+[class~="text-emerald-200"], [class~="dark:text-emerald-200"] { color: #bfdbfe !important; }
+[class~="border-emerald-200"], [class~="dark:border-emerald-200"] { border-color: #bfdbfe !important; }
+[class~="ring-emerald-200"], [class~="outline-emerald-200"] { --tw-ring-color: #bfdbfe !important; outline-color: #bfdbfe !important; }
+[class~="decoration-emerald-200"] { text-decoration-color: #bfdbfe !important; }
+[class~="bg-teal-200"], [class~="dark:bg-teal-200"] { background-color: #bae6fd !important; }
+[class~="text-teal-200"], [class~="dark:text-teal-200"] { color: #bae6fd !important; }
+[class~="border-teal-200"], [class~="dark:border-teal-200"] { border-color: #bae6fd !important; }
+[class~="ring-teal-200"], [class~="outline-teal-200"] { --tw-ring-color: #bae6fd !important; outline-color: #bae6fd !important; }
+[class~="decoration-teal-200"] { text-decoration-color: #bae6fd !important; }
+[class~="bg-emerald-300"], [class~="dark:bg-emerald-300"] { background-color: #93c5fd !important; }
+[class~="text-emerald-300"], [class~="dark:text-emerald-300"] { color: #93c5fd !important; }
+[class~="border-emerald-300"], [class~="dark:border-emerald-300"] { border-color: #93c5fd !important; }
+[class~="ring-emerald-300"], [class~="outline-emerald-300"] { --tw-ring-color: #93c5fd !important; outline-color: #93c5fd !important; }
+[class~="decoration-emerald-300"] { text-decoration-color: #93c5fd !important; }
+[class~="bg-teal-300"], [class~="dark:bg-teal-300"] { background-color: #7dd3fc !important; }
+[class~="text-teal-300"], [class~="dark:text-teal-300"] { color: #7dd3fc !important; }
+[class~="border-teal-300"], [class~="dark:border-teal-300"] { border-color: #7dd3fc !important; }
+[class~="ring-teal-300"], [class~="outline-teal-300"] { --tw-ring-color: #7dd3fc !important; outline-color: #7dd3fc !important; }
+[class~="decoration-teal-300"] { text-decoration-color: #7dd3fc !important; }
+[class~="bg-emerald-400"], [class~="dark:bg-emerald-400"] { background-color: #60a5fa !important; }
+[class~="text-emerald-400"], [class~="dark:text-emerald-400"] { color: #60a5fa !important; }
+[class~="border-emerald-400"], [class~="dark:border-emerald-400"] { border-color: #60a5fa !important; }
+[class~="ring-emerald-400"], [class~="outline-emerald-400"] { --tw-ring-color: #60a5fa !important; outline-color: #60a5fa !important; }
+[class~="decoration-emerald-400"] { text-decoration-color: #60a5fa !important; }
+[class~="bg-teal-400"], [class~="dark:bg-teal-400"] { background-color: #38bdf8 !important; }
+[class~="text-teal-400"], [class~="dark:text-teal-400"] { color: #38bdf8 !important; }
+[class~="border-teal-400"], [class~="dark:border-teal-400"] { border-color: #38bdf8 !important; }
+[class~="ring-teal-400"], [class~="outline-teal-400"] { --tw-ring-color: #38bdf8 !important; outline-color: #38bdf8 !important; }
+[class~="decoration-teal-400"] { text-decoration-color: #38bdf8 !important; }
+[class~="bg-emerald-500"], [class~="dark:bg-emerald-500"] { background-color: #3b82f6 !important; }
+[class~="text-emerald-500"], [class~="dark:text-emerald-500"] { color: #3b82f6 !important; }
+[class~="border-emerald-500"], [class~="dark:border-emerald-500"] { border-color: #3b82f6 !important; }
+[class~="ring-emerald-500"], [class~="outline-emerald-500"] { --tw-ring-color: #3b82f6 !important; outline-color: #3b82f6 !important; }
+[class~="decoration-emerald-500"] { text-decoration-color: #3b82f6 !important; }
+[class~="bg-teal-500"], [class~="dark:bg-teal-500"] { background-color: #0ea5e9 !important; }
+[class~="text-teal-500"], [class~="dark:text-teal-500"] { color: #0ea5e9 !important; }
+[class~="border-teal-500"], [class~="dark:border-teal-500"] { border-color: #0ea5e9 !important; }
+[class~="ring-teal-500"], [class~="outline-teal-500"] { --tw-ring-color: #0ea5e9 !important; outline-color: #0ea5e9 !important; }
+[class~="decoration-teal-500"] { text-decoration-color: #0ea5e9 !important; }
+[class~="bg-emerald-600"], [class~="dark:bg-emerald-600"] { background-color: #2563eb !important; }
+[class~="text-emerald-600"], [class~="dark:text-emerald-600"] { color: #2563eb !important; }
+[class~="border-emerald-600"], [class~="dark:border-emerald-600"] { border-color: #2563eb !important; }
+[class~="ring-emerald-600"], [class~="outline-emerald-600"] { --tw-ring-color: #2563eb !important; outline-color: #2563eb !important; }
+[class~="decoration-emerald-600"] { text-decoration-color: #2563eb !important; }
+[class~="bg-teal-600"], [class~="dark:bg-teal-600"] { background-color: #0284c7 !important; }
+[class~="text-teal-600"], [class~="dark:text-teal-600"] { color: #0284c7 !important; }
+[class~="border-teal-600"], [class~="dark:border-teal-600"] { border-color: #0284c7 !important; }
+[class~="ring-teal-600"], [class~="outline-teal-600"] { --tw-ring-color: #0284c7 !important; outline-color: #0284c7 !important; }
+[class~="decoration-teal-600"] { text-decoration-color: #0284c7 !important; }
+[class~="bg-emerald-700"], [class~="dark:bg-emerald-700"] { background-color: #1d4ed8 !important; }
+[class~="text-emerald-700"], [class~="dark:text-emerald-700"] { color: #1d4ed8 !important; }
+[class~="border-emerald-700"], [class~="dark:border-emerald-700"] { border-color: #1d4ed8 !important; }
+[class~="ring-emerald-700"], [class~="outline-emerald-700"] { --tw-ring-color: #1d4ed8 !important; outline-color: #1d4ed8 !important; }
+[class~="decoration-emerald-700"] { text-decoration-color: #1d4ed8 !important; }
+[class~="bg-teal-700"], [class~="dark:bg-teal-700"] { background-color: #0369a1 !important; }
+[class~="text-teal-700"], [class~="dark:text-teal-700"] { color: #0369a1 !important; }
+[class~="border-teal-700"], [class~="dark:border-teal-700"] { border-color: #0369a1 !important; }
+[class~="ring-teal-700"], [class~="outline-teal-700"] { --tw-ring-color: #0369a1 !important; outline-color: #0369a1 !important; }
+[class~="decoration-teal-700"] { text-decoration-color: #0369a1 !important; }
+[class~="bg-emerald-800"], [class~="dark:bg-emerald-800"] { background-color: #1e40af !important; }
+[class~="text-emerald-800"], [class~="dark:text-emerald-800"] { color: #1e40af !important; }
+[class~="border-emerald-800"], [class~="dark:border-emerald-800"] { border-color: #1e40af !important; }
+[class~="ring-emerald-800"], [class~="outline-emerald-800"] { --tw-ring-color: #1e40af !important; outline-color: #1e40af !important; }
+[class~="decoration-emerald-800"] { text-decoration-color: #1e40af !important; }
+[class~="bg-teal-800"], [class~="dark:bg-teal-800"] { background-color: #075985 !important; }
+[class~="text-teal-800"], [class~="dark:text-teal-800"] { color: #075985 !important; }
+[class~="border-teal-800"], [class~="dark:border-teal-800"] { border-color: #075985 !important; }
+[class~="ring-teal-800"], [class~="outline-teal-800"] { --tw-ring-color: #075985 !important; outline-color: #075985 !important; }
+[class~="decoration-teal-800"] { text-decoration-color: #075985 !important; }
+[class~="bg-emerald-900"], [class~="dark:bg-emerald-900"] { background-color: #1e3a8a !important; }
+[class~="text-emerald-900"], [class~="dark:text-emerald-900"] { color: #1e3a8a !important; }
+[class~="border-emerald-900"], [class~="dark:border-emerald-900"] { border-color: #1e3a8a !important; }
+[class~="ring-emerald-900"], [class~="outline-emerald-900"] { --tw-ring-color: #1e3a8a !important; outline-color: #1e3a8a !important; }
+[class~="decoration-emerald-900"] { text-decoration-color: #1e3a8a !important; }
+[class~="bg-teal-900"], [class~="dark:bg-teal-900"] { background-color: #0c4a6e !important; }
+[class~="text-teal-900"], [class~="dark:text-teal-900"] { color: #0c4a6e !important; }
+[class~="border-teal-900"], [class~="dark:border-teal-900"] { border-color: #0c4a6e !important; }
+[class~="ring-teal-900"], [class~="outline-teal-900"] { --tw-ring-color: #0c4a6e !important; outline-color: #0c4a6e !important; }
+[class~="decoration-teal-900"] { text-decoration-color: #0c4a6e !important; }
+[class~="bg-emerald-950"], [class~="dark:bg-emerald-950"] { background-color: #172554 !important; }
+[class~="text-emerald-950"], [class~="dark:text-emerald-950"] { color: #172554 !important; }
+[class~="border-emerald-950"], [class~="dark:border-emerald-950"] { border-color: #172554 !important; }
+[class~="ring-emerald-950"], [class~="outline-emerald-950"] { --tw-ring-color: #172554 !important; outline-color: #172554 !important; }
+[class~="decoration-emerald-950"] { text-decoration-color: #172554 !important; }
+[class~="bg-teal-950"], [class~="dark:bg-teal-950"] { background-color: #082f49 !important; }
+[class~="text-teal-950"], [class~="dark:text-teal-950"] { color: #082f49 !important; }
+[class~="border-teal-950"], [class~="dark:border-teal-950"] { border-color: #082f49 !important; }
+[class~="ring-teal-950"], [class~="outline-teal-950"] { --tw-ring-color: #082f49 !important; outline-color: #082f49 !important; }
+[class~="decoration-teal-950"] { text-decoration-color: #082f49 !important; }
+
+[class*="from-emerald-"], [class*="from-teal-"] { --tw-gradient-from: #2563eb var(--tw-gradient-from-position) !important; --tw-gradient-to: rgb(37 99 235 / 0) var(--tw-gradient-to-position) !important; }
+[class*="via-emerald-"], [class*="via-teal-"] { --tw-gradient-via: #0ea5e9 var(--tw-gradient-via-position) !important; --tw-gradient-to: rgb(14 165 233 / 0) var(--tw-gradient-to-position) !important; }
+[class*="to-emerald-"], [class*="to-teal-"] { --tw-gradient-to: #1d4ed8 var(--tw-gradient-to-position) !important; }
+[class~="hover:bg-emerald-50"]:hover, [class~="hover:bg-teal-50"]:hover { background-color: #eff6ff !important; }
+[class~="hover:bg-emerald-100"]:hover, [class~="hover:bg-teal-100"]:hover { background-color: #dbeafe !important; }
+[class~="hover:bg-emerald-500"]:hover, [class~="hover:bg-teal-500"]:hover { background-color: #3b82f6 !important; }
+[class~="hover:bg-emerald-600"]:hover, [class~="hover:bg-teal-600"]:hover { background-color: #2563eb !important; }
+[class~="hover:bg-emerald-700"]:hover, [class~="hover:bg-teal-700"]:hover { background-color: #1d4ed8 !important; }
+[class~="hover:text-emerald-600"]:hover, [class~="hover:text-teal-600"]:hover { color: #2563eb !important; }
+[class~="hover:text-emerald-700"]:hover, [class~="hover:text-teal-700"]:hover { color: #1d4ed8 !important; }
+[class~="hover:border-emerald-500"]:hover, [class~="hover:border-teal-500"]:hover { border-color: #3b82f6 !important; }
