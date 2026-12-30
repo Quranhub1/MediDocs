@@ -1731,11 +1731,17 @@ const AdminDashboard = ({ user, onViewChange }) => {
                     <div className="mb-6 space-y-4 rounded-xl border border-blue-200 bg-white/90 p-4 shadow-sm" role="status" aria-live="polite">
                       {uploadProgress && (
                         <div>
-                          <div className="mb-2 flex items-center justify-between gap-3 text-sm">
-                            <span className="font-semibold text-blue-950">1. Document upload · {uploadProgress.fileName || 'Selected document'}</span>
-                            <span className={`font-bold tabular-nums ${uploadProgress.failed ? 'text-red-600' : uploadProgress.complete ? 'text-emerald-700' : 'text-blue-700'}`}>{uploadProgress.percent}%</span>
+                          <div className="mb-3 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-blue-950">1. Document upload</p>
+                              <p className="truncate text-xs text-blue-800">{uploadProgress.fileName || 'Selected document'}</p>
+                            </div>
+                            <div className={`shrink-0 rounded-xl px-3 py-2 text-center ${uploadProgress.failed ? 'bg-red-100 text-red-700' : uploadProgress.complete ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>
+                              <span className="block text-2xl font-extrabold leading-none tabular-nums">{Math.round(Number(uploadProgress.percent) || 0)}%</span>
+                              <span className="mt-1 block text-[10px] font-semibold uppercase tracking-wide">Uploaded</span>
+                            </div>
                           </div>
-                          <div className="h-2.5 w-full overflow-hidden rounded-full bg-blue-100">
+                          <div className="h-3 w-full overflow-hidden rounded-full bg-blue-100">
                             <div className={`h-full rounded-full transition-all duration-200 ${uploadProgress.failed ? 'bg-red-500' : uploadProgress.complete ? 'bg-emerald-500' : 'bg-blue-600'}`} style={{ width: uploadProgress.percent + '%' }} />
                           </div>
                           <p className={`mt-2 text-xs ${uploadProgress.failed ? 'text-red-600' : 'text-blue-900'}`}>{uploadProgress.phase}</p>
@@ -1743,11 +1749,17 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       )}
                       {thumbnailProgress && (
                         <div className="border-t border-blue-100 pt-4">
-                          <div className="mb-2 flex items-center justify-between gap-3 text-sm">
-                            <span className="font-semibold text-blue-950">2. Thumbnail generation · {thumbnailProgress.fileName || 'Document preview'}</span>
-                            <span className={`font-bold tabular-nums ${thumbnailProgress.failed ? 'text-red-600' : thumbnailProgress.complete ? 'text-emerald-700' : 'text-violet-700'}`}>{thumbnailProgress.percent}%</span>
+                          <div className="mb-3 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-blue-950">2. Thumbnail generation</p>
+                              <p className="truncate text-xs text-violet-800">{thumbnailProgress.fileName || 'Document preview'}</p>
+                            </div>
+                            <div className={`shrink-0 rounded-xl px-3 py-2 text-center ${thumbnailProgress.failed ? 'bg-red-100 text-red-700' : thumbnailProgress.complete ? 'bg-emerald-100 text-emerald-800' : 'bg-violet-100 text-violet-800'}`}>
+                              <span className="block text-2xl font-extrabold leading-none tabular-nums">{Math.round(Number(thumbnailProgress.percent) || 0)}%</span>
+                              <span className="mt-1 block text-[10px] font-semibold uppercase tracking-wide">Generated</span>
+                            </div>
                           </div>
-                          <div className="h-2.5 w-full overflow-hidden rounded-full bg-violet-100">
+                          <div className="h-3 w-full overflow-hidden rounded-full bg-violet-100">
                             <div className={`h-full rounded-full transition-all duration-200 ${thumbnailProgress.failed ? 'bg-red-500' : thumbnailProgress.complete ? 'bg-emerald-500' : 'bg-violet-600'}`} style={{ width: thumbnailProgress.percent + '%' }} />
                           </div>
                           <p className={`mt-2 text-xs ${thumbnailProgress.failed ? 'text-red-600' : 'text-violet-900'}`}>{thumbnailProgress.phase}</p>
