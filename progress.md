@@ -552,3 +552,10 @@
 ## 2026-12-30 — Show percentage progress for textbook thumbnail backfill
 - Added a visible overall percentage and progress bar to the Admin Dashboard's three-textbook thumbnail generation action. Progress advances through PDF retrieval, first-page rendering, thumbnail upload, and Firestore metadata save, aggregated across all three textbooks.
 - The final percentage remains visible after completion or failure so administrators can see the last reached stage. This is stage-based progress (not byte-level network transfer progress).
+
+## 2026-12-30 — Separate thumbnail asset registration from textbook document identity
+- Traced the `ANATOMY AND PHYSIOLOGY.LR` thumbnail failure to `uploadManagedThumbnail()`: it reused the source PDF's Firestore `documentPath` when creating a public JPEG storage object.
+- The storage gateway's duplicate-document guard correctly rejects a second private managed object for that document path. Passing the path for the public thumbnail caused the asset to be misclassified as another copy of the textbook.
+- Updated thumbnail uploads to retain the explicit source bucket and unique `thumbnails/...` object key while omitting `documentPath` from the storage registration. The thumbnail remains a public managed asset and its returned URL/object metadata are still saved on the source Firestore document.
+- Kept the document-path requirement for normal managed PDF uploads; only the thumbnail asset helper opts into an unlinked public asset. No duplicate protection was disabled and no existing PDF objects or thumbnail objects were deleted.
+- Validation/deployment pending after commit. Re-run the three-thumbnail backfill after the frontend deployment is live; verify each public object and its Firestore thumbnail metadata before declaring completion.
