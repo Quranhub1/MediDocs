@@ -1340,3 +1340,9 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Reordered the Admin Add Document form so Semester is selected first, then Course, then Course Unit, then filename/title and file upload.
 - The semester list is built from the full hierarchy; course choices are filtered to courses containing the chosen semester. The selected course resolves the actual course-scoped semester ID used by Firestore and storage object paths. Dependent selections reset when a parent selection changes, and submission validates the hierarchy pairing.
 - Verification pending CI and production deployment.
+
+
+## 2026-12-30 — Correct Admin document selector workflow
+- Admin document selection now follows Course → Semester → Course Unit → Document. Each dropdown depends on the previous selection and changing a parent clears dependent selections.
+- The Document dropdown lists existing documents in the selected course unit for editing and includes “Add new document”. Existing selection opens the current edit/replacement form; Add new reveals upload fields and PDF first-page thumbnail generation/storage.
+- Verification pending CI and production deployment.
