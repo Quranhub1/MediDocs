@@ -1327,3 +1327,10 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The existing automatic thumbnail upload and URL persistence flow remains in place; the generated URL now points to the actual first-page preview rather than a synthetic title card.
 - The source PDF is not modified. The 30,000,000-byte document upload limit and storage-regulator upload path are unchanged.
 - Verification: pending CI and Render deployment checks.
+
+
+## 2026-12-30 — Store PDF first-page thumbnails in MediDocs buckets
+- Replaced Cloudinary upload in the Admin PDF-upload flow with a managed Storage Gateway upload. The browser renders the first PDF page to JPEG, uploads the PDF first, then uploads the thumbnail to the exact same R2 or Backblaze bucket using the PDF's selected bucket ID.
+- The thumbnail is a distinct public image object with its own D1 ledger entry and object key. Its Cloudflare Worker public-asset URL is stored in the catalogue's `thumbnailUrl`; the Firestore document also records thumbnail provider, bucket, object ID, object key, and visibility metadata.
+- Render remains a request proxy only and is not used as thumbnail storage. The existing 30,000,000-byte PDF ceiling remains unchanged.
+- Verification pending CI, production deployment, and a live same-bucket upload check.
