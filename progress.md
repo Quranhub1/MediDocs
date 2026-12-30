@@ -475,3 +475,10 @@
 - After the PDF is accepted by the Storage Gateway, the thumbnail is uploaded as a separate public image object into the exact same registered R2 or Backblaze bucket using the PDF's returned bucket ID. The image object receives its own D1 storage-ledger row and object key; it does not share the private PDF's document lookup slot.
 - The gateway public-asset URL is saved as `thumbnailUrl`, with provider, bucket, object ID, and object key metadata. Render only proxies the bytes and does not persist thumbnail files. The 30,000,000-byte PDF limit remains unchanged.
 - Verification: pending CI, Render deployment, and a real upload confirming both objects land in the same provider bucket.
+
+
+## 2026-12-30 — Correct document upload hierarchy controls
+- Reordered the Add Document form to show Semester first, then Course, then Course Unit, followed by filename/title and file selection.
+- Semester options are loaded from the admin hierarchy. Selecting a semester filters the Course dropdown to courses that actually contain that semester; selecting a course resolves the course-scoped semester ID used in the Firestore document path and storage object key.
+- Changing semester clears the dependent course/unit selections. Changing course clears the unit. Submission validates that the selected semester belongs to the selected course before creating the document path.
+- Verification pending CI and production deployment.
