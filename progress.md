@@ -627,3 +627,10 @@
 - Updated the Admin Dashboard to stop deleting the old object after replacement and to report the retained-version behavior.
 - Deployment verification: Cloudflare accepted the updated `medidocs-storage-gateway` module and published version `c4ee3a39-63a1-4f59-9b18-6676c7caa577` to 100% traffic; all existing secret, R2, and D1 bindings were confirmed intact. Render service `srv-d6stefia214c73c8co3g` deployed commit `331e7d9fac3cfd4fd66d2dffc371bf4a587ab4da` with status `live`.
 - Remaining verification: perform a real admin replacement upload and confirm the new document opens through the private CDN path. No production replacement upload has been attempted from this session.
+
+
+## 2026-12-30 — Resolve authoritative storage key before document replacement
+- Fixed replacement failures caused by the Admin Dashboard's public resource catalogue omitting private managed-storage metadata. The previous code could submit a replacement without `replaceKey`, triggering the gateway's duplicate-document protection.
+- Added an administrator-authenticated Express endpoint backed by a Cloudflare Storage Gateway D1 lookup. Before every replacement, the dashboard now resolves the current ready private object key by the exact Firestore document path and passes that key to the immutable replacement flow.
+- Kept the gateway duplicate guard, immutable object keys, previous-version retention, and bucket accounting intact. If D1 cannot identify one ready linked object, replacement stops with a clear error rather than creating a duplicate.
+- Deployment and real replacement-upload verification pending.
