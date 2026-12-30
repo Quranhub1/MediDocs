@@ -1312,3 +1312,11 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Added a document search field above the selected unit's document list. It filters title, name, description, filename and file type locally, with a clear action and a distinct no-match state.
 - Search operates on the currently loaded data and does not create additional Firestore reads or alter the existing course/document navigation or access controls.
 - Verification: pending CI and production deployment checks.
+
+
+## 2026-12-30 — Admin upload form hierarchy and automatic thumbnails
+- Added explicit Course, Semester, and Course Unit selectors to the document upload form. The dependent selectors follow the Firestore hierarchy: choosing a course filters semesters; choosing a semester filters units; changing a parent selection clears its descendants.
+- The document title/filename field is populated from the selected local filename when the title field is empty, and remains editable.
+- Selecting a document now generates a thumbnail immediately, uploads it to the configured Cloudinary image service, previews the uploaded image, and fills the read-only Generated thumbnail URL field automatically. The document cannot be saved until the thumbnail URL is available; generation/upload failures are surfaced in the upload status.
+- Removed the manual thumbnail-file and URL entry workflow from the add-document form. The existing managed document upload path, 30,000,000-byte limit, storage regulator, and D1 registration are unchanged.
+- Verification: pending CI and Render deployment checks.
