@@ -93,8 +93,8 @@ button,
 }
 
 @keyframes pulse-glow {
-  0%, 100% { box-shadow: 0 0 5px rgba(16, 185, 129, 0.3); }
-  50% { box-shadow: 0 0 20px rgba(16, 185, 129, 0.6); }
+  0%, 100% { box-shadow: 0 0 5px rgba(37, 99, 235, 0.3); }
+  50% { box-shadow: 0 0 20px rgba(37, 99, 235, 0.6); }
 }
 
 @keyframes fadeIn {
@@ -128,10 +128,10 @@ button,
 }
 
 ::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
-::-webkit-scrollbar-thumb { background: linear-gradient(to bottom, #10b981, #0d9488); border-radius: 10px; }
-::-webkit-scrollbar-thumb:hover { background: linear-gradient(to bottom, #059669, #0f766e); }
+::-webkit-scrollbar-thumb { background: linear-gradient(to bottom, #2563eb, #0ea5e9); border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: linear-gradient(to bottom, #2563eb, #1d4ed8); }
 .dark ::-webkit-scrollbar-track { background: #1e293b; }
-.dark ::-webkit-scrollbar-thumb { background: linear-gradient(to bottom, #10b981, #0d9488); }
+.dark ::-webkit-scrollbar-thumb { background: linear-gradient(to bottom, #2563eb, #0ea5e9); }
 
 .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
 .scrollbar-hide::-webkit-scrollbar { display: none; }
@@ -261,7 +261,7 @@ button,
   height: 320px;
   top: -100px;
   left: -100px;
-  background: radial-gradient(circle, #10b981, transparent);
+  background: radial-gradient(circle, #2563eb, transparent);
   animation-delay: 0s;
 }
 
@@ -270,7 +270,7 @@ button,
   height: 240px;
   bottom: -80px;
   right: -80px;
-  background: radial-gradient(circle, #0d9488, transparent);
+  background: radial-gradient(circle, #0ea5e9, transparent);
   animation-delay: 4s;
 }
 
@@ -328,7 +328,7 @@ button,
   inset: 0;
   border-radius: inherit;
   padding: 1px;
-  background: linear-gradient(to right, #10b981, #0d9488, #3b82f6);
+  background: linear-gradient(to right, #2563eb, #0ea5e9, #3b82f6);
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: destination-out;
   mask-composite: exclude;
