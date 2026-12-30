@@ -702,3 +702,10 @@
 - Source changes committed; deployment and live replacement test pending. Note: the storage gateway's managed-object mapping is updated during managed document upload; the UI/document-record success path is deliberately delayed until thumbnail completion.
 
 - Deployment verification: Render deployment `dep-dcqhab0m7kps739fa160` reached `live` on commit `90c4719c6d2eb6a95ad332607460a86f21405298`. Re-fetched `src/components/AdminDashboard.js` from `main` and verified the replacement path includes PDF first-page generation, managed thumbnail upload, Cloudflare D1 metadata publication, a dedicated thumbnail progress UI, 30 MB validation, and ordering that places the Firestore document update and success alert after thumbnail storage/metadata completion. A real authenticated replacement upload has not yet been executed, so runtime end-to-end success remains unverified.
+
+
+## 2026-12-30 — Replace native document popups with centered dialogs
+- Replaced browser-native alert/confirm popups for document update, replacement, latest-status and deletion actions with a centered MediDocs modal.
+- Added blue-themed, responsive dialog styling with dark-mode surfaces, clear success/error/warning states, and explicit cancel/delete controls for destructive confirmation.
+- Document delete confirmation now uses the in-app modal; document operation outcomes no longer depend on browser-native popup styling.
+- Changes committed to `main`; build and live browser verification pending.
