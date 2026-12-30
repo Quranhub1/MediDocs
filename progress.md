@@ -800,3 +800,10 @@
 - Optimized the fixed study-page starfield for scrolling by isolating and containing the viewport background, promoting its fixed layer, and disabling expensive per-layer CSS drop-shadow filters that forced costly repaint/compositing during scroll.
 - Preserved the three star layers, their synchronized 24-second drift, and the large-star twinkle; page content and the homepage carousel are unchanged.
 - Source committed to main. Render deployment and real desktop/mobile scroll verification are pending.
+
+
+## 2026-12-30 — Make admin catalogue refresh event-driven
+- Removed the 30-second polling timer and browser focus/visibility refresh triggers from the Admin Dashboard. The live authenticated catalogue is fetched once on dashboard mount, then refreshed only after a successful record create, update, upload, or deletion.
+- Added post-mutation refreshes for course, semester, course-unit, document create/update/replacement/delete, and placeholder-seeding operations. User and payment collections continue to update through their existing Firestore realtime listeners rather than polling.
+- Refresh requests continue to use the authenticated `/api/admin/resources/index` endpoint with browser caching disabled. Failed mutations do not trigger a success refresh.
+- Source committed to `main`; Render deployment and production verification pending.
