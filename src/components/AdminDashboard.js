@@ -155,10 +155,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [addingDoc, setAddingDoc] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null);
   const [thumbnailPreview, setThumbnailPreview] = useState('');
-  const [thumbnailGenerating, setThumbnailGenerating] = useState(false);
-  const [thumbnailBackfillLoading, setThumbnailBackfillLoading] = useState(false);
-  const [thumbnailBackfillMessage, setThumbnailBackfillMessage] = useState('');
-  const [thumbnailBackfillPercent, setThumbnailBackfillPercent] = useState(0);
+  const [thumbnailProgress, setThumbnailProgress] = useState(null);
   const fileInputRef = useRef(null);
 
   const [showCourseForm, setShowCourseForm] = useState(false);
@@ -799,116 +796,28 @@ const AdminDashboard = ({ user, onViewChange }) => {
     }
   };
 
-  const backfillRecentTextbookThumbnails = async () => {
-    if (!currentUser) {
-      setThumbnailBackfillMessage('Sign in with an administrator account before generating thumbnails.');
-      return;
-    }
-    const targets = [
-      { title: 'ANATOMY AND PHYSIOLOGY.LR', fileName: 'AnatomyAndPhysiology-LR.pdf', documentPath: 'RESOURCES_STUDYPEDIA/CERTIFICATE PHARMACY/semesters/CPHA1:2/courseunits/unit1/documents/Case_Studies', objectId: 'Case_Studies' },
-      { title: 'ESSENTIALS OF ANATOMY AND PHYSIOLOGY', fileName: 'Essentials_of_Anatomy_and_Physiology.pdf', documentPath: 'RESOURCES_STUDYPEDIA/CERTIFICATE PHARMACY/semesters/CPHA1:2/courseunits/unit1/documents/Past_Paper_2023', objectId: 'Past_Paper_2023' },
-      { title: 'PRINCIPLES OF ANATOMY AND PHYSIOLOGY', fileName: 'Principles_of_anatomy_physiology.pdf', documentPath: 'RESOURCES_STUDYPEDIA/CERTIFICATE PHARMACY/semesters/CPHA1:2/courseunits/unit1/documents/Diagrams_and_Charts', objectId: 'Diagrams_and_Charts' }
-    ];
-    const sourceBucketId = 'r2-primary-bucket';
-    setThumbnailBackfillLoading(true);
-    setThumbnailBackfillPercent(0);
-    setThumbnailBackfillMessage('Preparing first-page thumbnails for 3 textbooks…');
-    try {
-      const token = await currentUser.getIdToken();
-      for (let index = 0; index < targets.length; index += 1) {
-        const target = targets[index];
-        const reportProgress = (stagePercent, stage) => {
-          const overallPercent = Math.min(100, Math.round(((index + stagePercent / 100) / targets.length) * 100));
-          setThumbnailBackfillPercent(overallPercent);
-          setThumbnailBackfillMessage(target.title + ' — ' + stage + ' (' + overallPercent + '% overall)');
-        };
-        reportProgress(5, 'Retrieving PDF');
-        const params = new URLSearchParams({ documentPath: target.documentPath });
-        const response = await fetch('/api/document/content?' + params.toString(), {
-          headers: { Authorization: 'Bearer ' + token, Accept: 'application/pdf' }
-        });
-        if (!response.ok) {
-          const errorPayload = await response.json().catch(() => ({}));
-          throw new Error(target.title + ': PDF retrieval failed (HTTP ' + response.status + '): ' + (errorPayload.error || 'unknown error'));
-        }
-        const pdfBlob = await response.blob();
-        reportProgress(20, 'PDF retrieved; rendering first page');
-        if (!pdfBlob.size || pdfBlob.size > 50000000) throw new Error(target.title + ': retrieved PDF is empty or exceeds 50 MB.');
-        const pdfFile = new File([pdfBlob], target.fileName, { type: 'application/pdf' });
-        const generated = await generateThumbnail(pdfFile, { title: target.title, courseId: 'CERTIFICATE PHARMACY' });
-        if (!generated.success || !generated.file) throw new Error(target.title + ': ' + (generated.error || 'first-page rendering failed.'));
-        reportProgress(65, 'First page rendered; uploading thumbnail');
-        const thumbnailKey = 'thumbnails/CERTIFICATE PHARMACY/CPHA1:2/unit1/' + target.objectId + '_page-1.jpg';
-        const uploaded = await uploadManagedThumbnail(generated.file, thumbnailKey, target.documentPath, sourceBucketId);
-        if (!uploaded.success || !uploaded.publicUrl) throw new Error(target.title + ': thumbnail storage failed: ' + (uploaded.error || 'public CDN URL missing.'));
-        reportProgress(90, 'Thumbnail uploaded; saving document metadata');
-        const thumbnailMetadata = {
-          thumbnailUrl: uploaded.publicUrl,
-          thumbnailStorageProvider: uploaded.provider,
-          thumbnailStorageBucketId: uploaded.bucketId,
-          thumbnailStorageObjectId: uploaded.objectId,
-          thumbnailStorageObjectKey: uploaded.key,
-          thumbnailStorageVisibility: 'public'
-        };
-        const catalogueResponse = await fetch('/api/admin/resources/thumbnail-metadata', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-          body: JSON.stringify({ documentPath: target.documentPath, ...thumbnailMetadata })
-        });
-        const catalogueResult = await catalogueResponse.json().catch(() => ({}));
-        if (!catalogueResponse.ok || !catalogueResult.success) {
-          throw new Error(target.title + ': thumbnail is in Cloudflare storage, but Cloudflare D1 catalogue sync failed: ' + (catalogueResult.error || 'HTTP ' + catalogueResponse.status));
-        }
-        reportProgress(100, 'Thumbnail saved and published to document cards (' + (index + 1) + '/3)');
-      }
-      setThumbnailBackfillPercent(100);
-      setThumbnailBackfillMessage('Completed: generated and saved first-page thumbnails for all 3 textbooks (100%).');
-    } catch (error) {
-      setThumbnailBackfillMessage((error && error.message) || 'Thumbnail backfill failed.');
-    } finally {
-      setThumbnailBackfillLoading(false);
-    }
-  };
-
-  const handleDocumentFileChange = async (e) => {
+  const handleDocumentFileChange = (e) => {
     const file = e.target.files?.[0] || null;
     if (!file) {
       setNewDoc((current) => ({ ...current, documentFile: null, thumbnailUrl: '', thumbnailFile: null, title: '' }));
-      setThumbnailPreview('');
-      setThumbnailGenerating(false);
       setUploadProgress(null);
+      setThumbnailProgress(null);
       return;
     }
     if (file.size > 50000000) {
       e.target.value = '';
       setNewDoc((current) => ({ ...current, documentFile: null, thumbnailUrl: '', thumbnailFile: null, title: '' }));
-      setThumbnailPreview('');
-      setThumbnailGenerating(false);
       setUploadProgress({ percent: 0, failed: true, phase: 'File exceeds the 50 MB maximum. Choose a smaller file.' });
+      setThumbnailProgress(null);
       return;
     }
-
     setNewDoc((current) => ({ ...current, documentFile: file, title: current.title.trim() ? current.title : file.name, thumbnailUrl: '', thumbnailFile: null }));
-    setThumbnailPreview('');
-    setThumbnailGenerating(true);
-    setUploadProgress({ percent: 0, phase: 'Rendering the PDF first page', fileName: file.name });
-    try {
-      const generated = await generateThumbnail(file, { title: file.name, courseId: newDoc.courseId });
-      if (!generated.success || !generated.file) throw new Error(generated.error || 'Thumbnail generation failed.');
-      setNewDoc((current) => current.documentFile === file ? { ...current, thumbnailFile: generated.file, thumbnailUrl: '' } : current);
-      setThumbnailPreview(generated.url || '');
-      setUploadProgress({ percent: 0, phase: 'First-page preview ready · it will be stored beside the PDF during upload', fileName: file.name });
-    } catch (error) {
-      console.error('[AdminDashboard] PDF first-page thumbnail generation failed:', error);
-      setUploadProgress({ percent: 0, failed: true, phase: 'Thumbnail generation failed: ' + error.message, fileName: file.name });
-    } finally {
-      setThumbnailGenerating(false);
-    }
+    setUploadProgress(null);
+    setThumbnailProgress(null);
   };
 
   const addDocument = async (e) => {
     e.preventDefault();
-
     if (!newDoc.title.trim() || !newDoc.courseId || !newDoc.semesterId || !newDoc.unitId) {
       alert('Please provide a title and select Course, Semester, and Unit');
       return;
@@ -917,82 +826,60 @@ const AdminDashboard = ({ user, onViewChange }) => {
       alert('Choose the document file to upload. Its storage path and URLs are generated automatically.');
       return;
     }
-    if (newDoc.documentFile && !newDoc.thumbnailFile) {
-      alert('Wait for the PDF first-page thumbnail to finish generating before saving this document.');
-      return;
-    }
-
     setAddingDoc(true);
+    setUploadProgress({ percent: 0, phase: 'Preparing secure upload', fileName: newDoc.documentFile.name });
+    setThumbnailProgress(null);
     try {
       const selectedSemester = semesters.find((item) => item.courseId === newDoc.courseId && item.id === newDoc.semesterId);
       if (!selectedSemester) throw new Error('The selected semester does not belong to the selected course. Please select it again.');
-      const documentsRef = collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${newDoc.unitId}/documents`);
+      const documentsRef = collection(db, 'RESOURCES_STUDYPEDIA/' + newDoc.courseId + '/semesters/' + newDoc.semesterId + '/courseunits/' + newDoc.unitId + '/documents');
       const createdDocumentRef = docRef(documentsRef);
       const documentPath = createdDocumentRef.path;
-      let fileUrl = '';
-      let managedUpload = null;
-      let managedThumbnail = null;
-
-      if (newDoc.documentFile) {
-        if (newDoc.documentFile.size > 50000000) {
-          throw new Error('Maximum document upload size is 50 MB.');
-        }
-        const safeFileName = newDoc.documentFile.name.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-160) || 'document';
-        const objectKey = `documents/${newDoc.courseId}/${newDoc.semesterId}/${newDoc.unitId}/${Date.now()}_${safeFileName}`;
-        setUploadProgress({ percent: 0, phase: 'Preparing secure upload', fileName: newDoc.documentFile.name });
-        managedUpload = await uploadManagedDocument(newDoc.documentFile, objectKey, documentPath, (progress) => {
-          setUploadProgress((current) => ({
-            ...(current || {}),
-            percent: Math.min(95, Math.max(0, Number(progress.percent) || 0)),
-            phase: progress.phase === 'finalizing' ? 'Storage regulator is saving the file and confirming its D1 record' : 'Uploading from this device'
-          }));
-        });
-        if (!managedUpload.success) {
-          const message = managedUpload.reconciliationRequired
-            ? (managedUpload.error + ' The provider outcome is uncertain; do not retry with a different filename until storage reconciliation is checked.')
-            : managedUpload.error;
-          throw new Error(message || 'Managed storage upload failed.');
-        }
-        fileUrl = `medidocs-storage://${managedUpload.key}`;
-
-        if (!newDoc.thumbnailFile) throw new Error('The PDF first-page thumbnail is missing.');
-        const thumbnailBase = newDoc.documentFile.name.replace(/\.pdf$/i, '').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-120) || 'document';
-        const thumbnailKey = `thumbnails/${newDoc.courseId}/${newDoc.semesterId}/${newDoc.unitId}/${Date.now()}_${thumbnailBase}_page-1.jpg`;
-        setUploadProgress({ percent: 95, phase: 'Saving the first-page thumbnail to the same storage bucket', fileName: newDoc.documentFile.name });
-        managedThumbnail = await uploadManagedThumbnail(newDoc.thumbnailFile, thumbnailKey, documentPath, managedUpload.bucketId, (progress) => {
-          setUploadProgress((current) => ({ ...(current || {}), percent: Math.min(98, Math.max(95, Number(progress.percent) || 95)), phase: 'Uploading PDF thumbnail to the document storage bucket' }));
-        });
-        if (!managedThumbnail.success || !managedThumbnail.publicUrl) throw new Error(managedThumbnail.error || 'Thumbnail storage upload failed.');
+      const file = newDoc.documentFile;
+      if (file.size > 50000000) throw new Error('Maximum document upload size is 50 MB.');
+      const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-160) || 'document';
+      const objectKey = 'documents/' + newDoc.courseId + '/' + newDoc.semesterId + '/' + newDoc.unitId + '/' + Date.now() + '_' + safeFileName;
+      const managedUpload = await uploadManagedDocument(file, objectKey, documentPath, (progress) => {
+        setUploadProgress((current) => ({
+          ...(current || {}),
+          percent: Math.min(95, Math.max(0, Number(progress.percent) || 0)),
+          phase: progress.phase === 'finalizing' ? 'Cloudflare storage regulator is confirming the PDF and D1 storage record' : 'Uploading PDF to its assigned storage bucket'
+        }));
+      });
+      if (!managedUpload.success) {
+        const message = managedUpload.reconciliationRequired
+          ? (managedUpload.error + ' The provider outcome is uncertain; do not retry with a different filename until storage reconciliation is checked.')
+          : managedUpload.error;
+        throw new Error(message || 'Managed storage upload failed.');
       }
-
+      const fileUrl = 'medidocs-storage://' + managedUpload.key;
       const documentData = {
-        title: newDoc.title.trim(),
-        fileUrl,
-        filePath: fileUrl,
-        ...(managedUpload ? {
-          documentPath,
-          fileName: newDoc.documentFile.name,
-          mimeType: newDoc.documentFile.type || 'application/octet-stream',
-          contentType: newDoc.documentFile.type || 'application/octet-stream',
-          requiresAuthenticatedContent: true
-        } : {}),
-        description: newDoc.description.trim(),
-        time: newDoc.time,
-        status: newDoc.status,
-        ...(managedUpload ? {
-          storageProvider: managedUpload.provider,
-          storageBucketId: managedUpload.bucketId,
-          storageObjectId: managedUpload.objectId,
-          storageObjectKey: managedUpload.key,
-          storageUploadState: 'ready'
-        } : {}),
-        createdAt: serverTimestamp()
+        title: newDoc.title.trim(), fileUrl, filePath: fileUrl, documentPath,
+        fileName: file.name, mimeType: file.type || 'application/octet-stream',
+        contentType: file.type || 'application/octet-stream', requiresAuthenticatedContent: true,
+        description: newDoc.description.trim(), time: newDoc.time, status: newDoc.status,
+        storageProvider: managedUpload.provider, storageBucketId: managedUpload.bucketId,
+        storageObjectId: managedUpload.objectId, storageObjectKey: managedUpload.key,
+        storageUploadState: 'ready', createdAt: serverTimestamp()
       };
+      setUploadProgress({ percent: 98, phase: 'Registering the uploaded PDF in the document catalogue', fileName: file.name });
+      await setDoc(createdDocumentRef, documentData);
+      setUploadProgress({ percent: 100, phase: 'PDF upload complete · document registered', fileName: file.name, complete: true });
 
-      if (managedUpload) {
-        setUploadProgress({ percent: 98, phase: 'Linking the verified storage object to the document catalogue', fileName: newDoc.documentFile.name });
-        await setDoc(createdDocumentRef, documentData);
-        if (managedThumbnail) {
+      let thumbnailStatus = 'not generated';
+      if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+        try {
+          setThumbnailProgress({ percent: 5, phase: 'Rendering the first page of the uploaded PDF', fileName: file.name });
+          const generated = await generateThumbnail(file, { title: newDoc.title.trim(), courseId: newDoc.courseId });
+          if (!generated.success || !generated.file) throw new Error(generated.error || 'First-page rendering failed.');
+          setThumbnailProgress({ percent: 35, phase: 'First page rendered · saving preview to the PDF storage bucket', fileName: file.name });
+          const thumbnailBase = file.name.replace(/\.pdf$/i, '').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-120) || 'document';
+          const thumbnailKey = 'thumbnails/' + newDoc.courseId + '/' + newDoc.semesterId + '/' + newDoc.unitId + '/' + Date.now() + '_' + thumbnailBase + '_page-1.jpg';
+          const managedThumbnail = await uploadManagedThumbnail(generated.file, thumbnailKey, documentPath, managedUpload.bucketId, (progress) => {
+            setThumbnailProgress((current) => ({ ...(current || {}), percent: Math.min(75, 35 + Math.round((Number(progress.percent) || 0) * 0.4)), phase: 'Uploading thumbnail to the same Cloudflare storage bucket' }));
+          });
+          if (!managedThumbnail.success || !managedThumbnail.publicUrl) throw new Error(managedThumbnail.error || 'Thumbnail storage upload failed.');
+          setThumbnailProgress({ percent: 85, phase: 'Thumbnail stored · publishing metadata to Cloudflare D1', fileName: file.name });
           const thumbnailMetadata = {
             thumbnailUrl: managedThumbnail.publicUrl,
             thumbnailStorageProvider: managedThumbnail.provider,
@@ -1007,48 +894,36 @@ const AdminDashboard = ({ user, onViewChange }) => {
             body: JSON.stringify({ documentPath, ...thumbnailMetadata })
           });
           const catalogueResult = await catalogueResponse.json().catch(() => ({}));
-          if (!catalogueResponse.ok || !catalogueResult.success) throw new Error('PDF is saved, but Cloudflare D1 thumbnail metadata sync failed: ' + (catalogueResult.error || 'HTTP ' + catalogueResponse.status));
+          if (!catalogueResponse.ok || !catalogueResult.success) throw new Error(catalogueResult.error || 'Cloudflare D1 thumbnail metadata sync failed (HTTP ' + catalogueResponse.status + ').');
+          setThumbnailProgress({ percent: 100, phase: 'Thumbnail generated, stored, and published to Cloudflare D1 · document cards can now fetch it', fileName: file.name, complete: true });
+          thumbnailStatus = 'thumbnail generated and published to Cloudflare';
+        } catch (thumbnailError) {
+          console.error('[AdminDashboard] Automatic thumbnail generation failed after PDF upload:', thumbnailError);
+          setThumbnailProgress({ percent: 0, phase: 'PDF upload succeeded, but thumbnail generation failed: ' + thumbnailError.message, fileName: file.name, failed: true });
+          thumbnailStatus = 'thumbnail generation failed: ' + thumbnailError.message;
         }
-        setUploadProgress({ percent: 100, phase: 'PDF and first-page thumbnail stored in the same bucket · Cloudflare catalogue linked', fileName: newDoc.documentFile.name, complete: true });
       } else {
-        await addDoc(documentsRef, documentData);
+        setThumbnailProgress({ percent: 100, phase: 'Automatic first-page previews are generated for PDF files; this file type was uploaded without a thumbnail.', fileName: file.name, complete: true });
+        thumbnailStatus = 'not applicable to this file type';
       }
       await recordAdminAuditEvent('document.created', 'document', createdDocumentRef.id, {
-        courseId: newDoc.courseId,
-        semesterId: newDoc.semesterId,
-        unitId: newDoc.unitId,
-        title: documentData.title,
-        status: documentData.status,
-        storageProvider: managedUpload?.provider || 'external-url',
-        storageBucketId: managedUpload?.bucketId || ''
+        courseId: newDoc.courseId, semesterId: newDoc.semesterId, unitId: newDoc.unitId,
+        title: documentData.title, status: documentData.status,
+        storageProvider: managedUpload.provider, storageBucketId: managedUpload.bucketId
       });
-
-      const destination = managedUpload
-        ? `Uploaded and registered in ${managedUpload.provider === 'cloudflare-r2' ? 'Cloudflare R2 (medidocs-files)' : 'Backblaze B2 (medidocs-archive)'}.`
-        : 'External document link saved.';
-      alert(`Document added successfully. ${destination}`);
+      const destination = 'Uploaded and registered in ' + (managedUpload.provider === 'cloudflare-r2' ? 'Cloudflare R2 (medidocs-files)' : 'Backblaze B2 (medidocs-archive)') + '.';
+      alert('Document added successfully. ' + destination + ' Thumbnail status: ' + thumbnailStatus + '.');
       setNewDoc({
-        title: '',
-        filePath: '',
-        fileUrl: '',
-        documentFile: null,
-        thumbnailUrl: '',
-        thumbnailFile: null,
-        description: '',
-        time: 'normal',
-        status: 'free',
-        courseId: '',
-        semesterId: '',
-        unitId: ''
+        title: '', filePath: '', fileUrl: '', documentFile: null, thumbnailUrl: '', thumbnailFile: null,
+        description: '', time: 'normal', status: 'free', courseId: '', semesterId: '', unitId: ''
       });
       setSelectedDocumentId('');
-      setThumbnailPreview('');
       if (fileInputRef.current) fileInputRef.current.value = '';
-      window.setTimeout(() => setUploadProgress(null), 5000);
+      window.setTimeout(() => { setUploadProgress(null); setThumbnailProgress(null); }, 12000);
       handleTabChange('documents');
       loadData();
     } catch (error) {
-      if (newDoc.documentFile) setUploadProgress((current) => current ? { ...current, phase: 'Upload failed · ' + error.message, failed: true } : null);
+      setUploadProgress((current) => ({ ...(current || {}), phase: 'PDF upload failed · ' + error.message, failed: true }));
       console.error('Error adding document:', error);
       alert('Failed to add document: ' + error.message);
     } finally {
@@ -1850,30 +1725,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
                   </div>
                 </div>
 
-                <div className="bg-white rounded-xl shadow-md p-5 border border-blue-100 mb-5">
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                    <div>
-                      <h3 className="text-base font-semibold text-gray-900">Backfill textbook thumbnails</h3>
-                      <p className="text-sm text-gray-500">Render the actual first page of the three recently uploaded Certificate Pharmacy textbooks and store each preview in the same R2 bucket as its source PDF.</p>
-                    </div>
-                    <button type="button" onClick={backfillRecentTextbookThumbnails} disabled={thumbnailBackfillLoading} className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium disabled:opacity-50">
-                      {thumbnailBackfillLoading ? 'Generating thumbnails…' : 'Generate 3 thumbnails'}
-                    </button>
-                  </div>
-                  {(thumbnailBackfillLoading || thumbnailBackfillPercent > 0) && (
-                    <div className="mt-4" aria-live="polite">
-                      <div className="flex items-center justify-between mb-1 text-xs font-medium text-gray-600">
-                        <span>Overall progress</span>
-                        <span>{thumbnailBackfillPercent}%</span>
-                      </div>
-                      <div className="w-full h-3 overflow-hidden rounded-full bg-gray-200" role="progressbar" aria-label="Thumbnail generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={thumbnailBackfillPercent}>
-                        <div className="h-full rounded-full bg-blue-600 transition-all duration-300" style={{ width: thumbnailBackfillPercent + '%' }} />
-                      </div>
-                    </div>
-                  )}
-                  {thumbnailBackfillMessage && <p className="mt-3 text-sm text-gray-700" role="status">{thumbnailBackfillMessage}</p>}
-                </div>
-
                 <div className="bg-white rounded-xl shadow-md p-6 border border-emerald-100">
                   <h3 className="text-lg font-semibold text-gray-900 mb-2">Add Document Entry</h3>
                   <p className="text-sm text-gray-500 mb-6">Create a document entry. Uploaded files are sent through the MediDocs storage regulator and registered in D1 before the entry is saved.</p>
@@ -1939,8 +1790,19 @@ const AdminDashboard = ({ user, onViewChange }) => {
                             <p className={`mt-2 text-xs ${uploadProgress.failed ? "text-red-600" : "text-gray-600"}`}>{uploadProgress.phase}</p>
                           </div>
                         )}
-                        {thumbnailPreview && <img src={thumbnailPreview} alt="Automatically generated document thumbnail preview" className="mt-3 h-24 w-36 rounded-lg object-cover border" />}
-                        <p className="text-xs text-gray-500 mt-1">The preview is rendered from PDF page 1, then stored in the same R2 or Backblaze bucket selected for the PDF.</p>
+                        {thumbnailProgress && (
+                          <div className="mt-3 rounded-lg border border-violet-200 bg-violet-50 p-3" role="status" aria-live="polite">
+                            <div className="mb-2 flex items-center justify-between gap-3 text-xs">
+                              <span className="font-medium text-gray-700">Thumbnail generation · {thumbnailProgress.fileName || 'PDF preview'}</span>
+                              <span className={'font-semibold ' + (thumbnailProgress.failed ? 'text-red-600' : thumbnailProgress.complete ? 'text-emerald-700' : 'text-violet-700')}>{thumbnailProgress.percent}%</span>
+                            </div>
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
+                              <div className={'h-full rounded-full transition-all duration-200 ' + (thumbnailProgress.failed ? 'bg-red-500' : thumbnailProgress.complete ? 'bg-emerald-500' : 'bg-violet-600')} style={{ width: thumbnailProgress.percent + '%' }} />
+                            </div>
+                            <p className={'mt-2 text-xs ' + (thumbnailProgress.failed ? 'text-red-600' : 'text-gray-600')}>{thumbnailProgress.phase}</p>
+                          </div>
+                        )}
+                        <p className="text-xs text-gray-500 mt-1">After the PDF upload completes, its first page is rendered and the preview is stored in the same provider bucket. Thumbnail metadata is published directly to Cloudflare D1.</p>
                       </div>
                       <div>
                       </div>
@@ -1966,8 +1828,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       )}
                     </div>
                     {selectedDocumentId === '__add_new__' && <div className="flex items-center gap-3">
-                      <button type="submit" disabled={addingDoc || thumbnailGenerating} className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-medium hover:bg-emerald-700 disabled:bg-gray-400">
-                        {thumbnailGenerating ? 'Generating thumbnail...' : addingDoc ? (uploadProgress?.phase || 'Saving Document...') : 'Upload & Add Document'}
+                      <button type="submit" disabled={addingDoc} className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-medium hover:bg-emerald-700 disabled:bg-gray-400">
+                        {addingDoc ? (uploadProgress?.phase || 'Uploading document...') : 'Upload & Add Document'}
                       </button>
                       {newDoc.documentFile && <span className="text-sm text-gray-600 truncate">{newDoc.documentFile.name}</span>}
                     </div>}
