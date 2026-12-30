@@ -197,6 +197,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [updatingDocument, setUpdatingDocument] = useState(false);
   const [replacementFile, setReplacementFile] = useState(null);
   const [replacementProgress, setReplacementProgress] = useState(null);
+  const [replacementThumbnailProgress, setReplacementThumbnailProgress] = useState(null);
   const [storageFiles, setStorageFiles] = useState([]);
   const [backblazeVerifying, setBackblazeVerifying] = useState(false);
   const [backblazeResult, setBackblazeResult] = useState(null);
@@ -727,6 +728,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       const docPath = editingDocument.fullPath || `RESOURCES_STUDYPEDIA/${editDocForm.courseId}/semesters/${editDocForm.semesterId}/courseunits/${editDocForm.unitId}/documents/${editingDocument.id}`;
       const targetRef = docRef(db, docPath);
       let replacement = null;
+      let replacementThumbnailUrl = editingDocument.thumbnailUrl || '';
       let previousStorageKey = editingDocument.storageObjectKey || (String(editingDocument.fileUrl || editingDocument.filePath || '').startsWith('medidocs-storage://') ? String(editingDocument.fileUrl || editingDocument.filePath).slice('medidocs-storage://'.length) : '');
       if (replacementFile) {
         // The public resource catalogue intentionally strips private storage metadata.
@@ -734,7 +736,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         const currentObject = await getManagedDocumentStorageObject(docPath);
         if (!currentObject.success || !currentObject.key) throw new Error(currentObject.error || 'Could not resolve the current managed storage key. Refresh the document list and try again.');
         previousStorageKey = currentObject.key;
-        if (replacementFile.size > 50000000) throw new Error('Maximum document upload size is 50 MB.');
+        if (replacementFile.size > 30000000) throw new Error('Maximum document upload size is 30 MB.');
         const safeName = replacementFile.name.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-160) || 'document';
         // Every replacement receives a new immutable key. The gateway atomically
         // transfers the document_path link after the new provider object and version ledger are ready.
@@ -742,6 +744,35 @@ const AdminDashboard = ({ user, onViewChange }) => {
         setReplacementProgress({ percent: 0, phase: 'Uploading replacement document', fileName: replacementFile.name });
         replacement = await uploadManagedDocument(replacementFile, newKey, docPath, (progress) => setReplacementProgress({ percent: Math.min(95, Math.max(0, Number(progress.percent) || 0)), phase: progress.phase === 'finalizing' ? 'Regulator confirming provider storage and D1 readiness' : 'Uploading replacement', fileName: replacementFile.name }), { replaceKey: previousStorageKey });
         if (!replacement.success) throw new Error(replacement.error || 'Replacement upload failed.');
+        if (replacementFile.type === 'application/pdf' || /\\.pdf$/i.test(replacementFile.name)) {
+          try {
+            setReplacementThumbnailProgress({ percent: 0, phase: 'Rendering the first page of the replacement PDF', fileName: replacementFile.name });
+            const generated = await generateThumbnail(replacementFile, { title: editDocForm.title.trim(), courseId: editDocForm.courseId });
+            if (!generated.success || !generated.file) throw new Error(generated.error || 'First-page rendering failed.');
+            setReplacementThumbnailProgress({ percent: 35, phase: 'First page rendered · preparing thumbnail storage', fileName: replacementFile.name });
+            const thumbnailBase = replacementFile.name.replace(/\\.pdf$/i, '').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-120) || 'document';
+            const thumbnailKey = 'thumbnails/' + editDocForm.courseId + '/' + editDocForm.semesterId + '/' + editDocForm.unitId + '/' + Date.now() + '_' + thumbnailBase + '_page-1.jpg';
+            const managedThumbnail = await uploadManagedThumbnail(generated.file, thumbnailKey, docPath, replacement.bucketId, (progress) => {
+              setReplacementThumbnailProgress((current) => ({ ...(current || {}), percent: Math.min(75, 35 + Math.round((Number(progress.percent) || 0) * 0.4)), phase: 'Uploading thumbnail to the same managed storage bucket' }));
+            });
+            if (!managedThumbnail.success || !managedThumbnail.publicUrl) throw new Error(managedThumbnail.error || 'Thumbnail storage upload failed.');
+            setReplacementThumbnailProgress({ percent: 85, phase: 'Thumbnail stored · publishing metadata to Cloudflare D1', fileName: replacementFile.name });
+            const catalogueResponse = await fetch('/api/admin/resources/thumbnail-metadata', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await currentUser.getIdToken() },
+              body: JSON.stringify({ documentPath: docPath, thumbnailUrl: managedThumbnail.publicUrl, thumbnailStorageProvider: managedThumbnail.provider, thumbnailStorageBucketId: managedThumbnail.bucketId, thumbnailStorageObjectId: managedThumbnail.objectId, thumbnailStorageObjectKey: managedThumbnail.key, thumbnailStorageVisibility: 'public' })
+            });
+            const catalogueResult = await catalogueResponse.json().catch(() => ({}));
+            if (!catalogueResponse.ok || !catalogueResult.success) throw new Error(catalogueResult.error || 'Cloudflare D1 thumbnail metadata sync failed (HTTP ' + catalogueResponse.status + ').');
+            replacementThumbnailUrl = managedThumbnail.publicUrl;
+            setReplacementThumbnailProgress({ percent: 100, phase: 'Thumbnail generated, stored, and published to Cloudflare D1', fileName: replacementFile.name, complete: true });
+          } catch (thumbnailError) {
+            setReplacementThumbnailProgress({ percent: 0, phase: 'Thumbnail generation failed: ' + thumbnailError.message, fileName: replacementFile.name, failed: true });
+            throw new Error('Replacement thumbnail generation failed. The document details were not marked successful: ' + thumbnailError.message);
+          }
+        } else {
+          setReplacementThumbnailProgress({ percent: 100, phase: 'This file type does not require PDF first-page thumbnail generation.', fileName: replacementFile.name, complete: true });
+        }
       }
       const currentFileReference = editingDocument.fileUrl || editingDocument.filePath || editingDocument.url || '';
       const replacementUrl = replacement ? `medidocs-storage://${replacement.key}` : currentFileReference;
@@ -749,7 +780,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         title: editDocForm.title.trim(),
         fileUrl: replacementUrl,
         filePath: replacementUrl,
-        ...(replacement ? { documentPath: docPath, fileName: replacementFile.name, mimeType: replacementFile.type || 'application/octet-stream', contentType: replacementFile.type || 'application/octet-stream', requiresAuthenticatedContent: true, storageProvider: replacement.provider, storageBucketId: replacement.bucketId, storageObjectId: replacement.objectId, storageObjectKey: replacement.key, storageUploadState: 'ready' } : {}),
+        ...(replacement ? { thumbnailUrl: replacementThumbnailUrl, documentPath: docPath, fileName: replacementFile.name, mimeType: replacementFile.type || 'application/octet-stream', contentType: replacementFile.type || 'application/octet-stream', requiresAuthenticatedContent: true, storageProvider: replacement.provider, storageBucketId: replacement.bucketId, storageObjectId: replacement.objectId, storageObjectKey: replacement.key, storageUploadState: 'ready' } : {}),
         description: editDocForm.description || '',
         time: editDocForm.time,
         status: editDocForm.status
@@ -764,7 +795,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         fileUrl: replacement ? `medidocs-storage://${replacement.key}` : currentFileReference,
         filePath: replacement ? `medidocs-storage://${replacement.key}` : currentFileReference,
         ...(replacement ? { fileUrl: `medidocs-storage://${replacement.key}`, storageProvider: replacement.provider, storageBucketId: replacement.bucketId, storageObjectId: replacement.objectId, storageObjectKey: replacement.key, storageUploadState: 'ready', fileName: replacementFile.name, mimeType: replacementFile.type || 'application/octet-stream', contentType: replacementFile.type || 'application/octet-stream', requiresAuthenticatedContent: true } : {}),
-        thumbnailUrl: item.thumbnailUrl || '',
+        thumbnailUrl: replacement ? replacementThumbnailUrl : (item.thumbnailUrl || ''),
         description: editDocForm.description || '',
         time: editDocForm.time,
         status: editDocForm.status
@@ -772,7 +803,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       setEditingDocument(null);
       setSelectedDocumentId('');
       setReplacementFile(null);
-      window.setTimeout(() => setReplacementProgress(null), 5000);
+      window.setTimeout(() => { setReplacementProgress(null); setReplacementThumbnailProgress(null); }, 8000);
       setEditDocForm({
         title: '',
         filePath: '',
@@ -1873,6 +1904,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           <input type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={updatingDocument} onChange={(event) => { const selectedFile = event.target.files?.[0] || null; if (selectedFile && selectedFile.size > 30000000) { event.target.value = ''; setReplacementFile(null); setReplacementProgress({ percent: 0, failed: true, phase: 'File exceeds the 30 MB maximum. Choose a smaller file.' }); return; } setReplacementFile(selectedFile); setReplacementProgress(null); }} className="block w-full cursor-pointer rounded-lg border border-blue-200 dark:border-slate-600 bg-white dark:bg-slate-900 text-sm text-slate-700 dark:text-slate-100 file:mr-4 file:cursor-pointer file:border-0 file:bg-blue-600 file:px-4 file:py-2.5 file:text-sm file:font-semibold file:text-white hover:file:bg-blue-700" />
                           <div className="mt-3 flex items-center gap-2 text-xs text-blue-700 dark:text-sky-300"><span className="h-2 w-2 rounded-full bg-blue-500" />Maximum file size: 30 MB. Existing document remains active until replacement is registered.</div>
                           {replacementProgress && <div className="mt-4 rounded-lg border border-blue-200 dark:border-slate-600 bg-white/80 dark:bg-slate-900/70 p-3" role="status" aria-live="polite"><div className="mb-2 flex justify-between gap-3 text-xs text-blue-950 dark:text-slate-100"><span>{replacementProgress.phase}</span><strong className="shrink-0 tabular-nums">{replacementProgress.percent}%</strong></div><div className="h-2.5 rounded-full bg-blue-100 dark:bg-slate-700 overflow-hidden"><div className="h-full rounded-full bg-blue-600 transition-all duration-300" style={{ width: `${replacementProgress.percent}%` }} /></div></div>}
+                          {replacementThumbnailProgress && <div className="mt-3 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-slate-900/80 p-3" role="status" aria-live="polite">
+                            <div className="mb-2 flex items-center justify-between gap-3"><div><p className="text-sm font-semibold text-sky-950 dark:text-sky-200">Thumbnail generation</p><p className="text-xs text-sky-800 dark:text-slate-300">{replacementThumbnailProgress.phase}</p></div><strong className="shrink-0 text-xl tabular-nums text-sky-800 dark:text-sky-200">{replacementThumbnailProgress.phase?.startsWith('Rendering') ? '…' : Math.round(Number(replacementThumbnailProgress.percent) || 0) + '%'}</strong></div>
+                            <div className="h-3 overflow-hidden rounded-full bg-sky-100 dark:bg-slate-700" role="progressbar" aria-label="Replacement thumbnail generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={replacementThumbnailProgress.phase?.startsWith('Rendering') ? undefined : Math.round(Number(replacementThumbnailProgress.percent) || 0)}><div className={`h-full rounded-full ${replacementThumbnailProgress.failed ? 'bg-red-500' : 'bg-sky-600'} ${replacementThumbnailProgress.phase?.startsWith('Rendering') ? 'thumbnail-progress-indeterminate' : 'transition-all duration-300'}`} style={replacementThumbnailProgress.phase?.startsWith('Rendering') ? undefined : { width: replacementThumbnailProgress.percent + '%' }} /></div>
+                          </div>}
                         </div>
                         <div>
                           <label className="block text-sm font-medium text-gray-700 mb-2">Status</label>
