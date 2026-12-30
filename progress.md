@@ -678,3 +678,10 @@
 - Changed thumbnail progress visibility: its queued state is retained internally during document upload, but the thumbnail-generation panel is revealed only when document upload reaches 100% (or fails), making it the immediate next visible stage rather than a second queued indicator competing with upload progress.
 - Recoloured the shared site header/navigation emerald and teal brand treatments to blue/sky blue, including active navigation, logo mark, menu hover, and primary header actions.
 - Changes committed to `main`. Production build/deployment and browser verification remain pending.
+
+
+## 2026-12-30 — Thumbnail generation progress bar refinement
+- Thumbnail generation now has its own accessible progressbar with an animated indeterminate sweep while PDF.js renders the first page (rendering duration is not measurable as a reliable percentage).
+- After rendering completes, the bar switches to measured percentage progress for thumbnail upload to Cloudflare storage, then advances through Cloudflare D1 metadata publication to 100%.
+- Restyled the thumbnail progress indicator in blue/sky blue to match the site theme; errors remain red and completed status remains distinguishable.
+- Source and CSS changes committed; deployment and live upload verification pending.
