@@ -74,7 +74,7 @@ const CourseGrid = ({ courses, onBrowseClick, emptyMessage }) => {
               return (
                 <article
                   key={course.id}
-                  className="md-course-card bg-white dark:bg-dark-card rounded-2xl shadow-sm hover:shadow-xl transition-all duration-300 border border-gray-100 dark:border-dark-border overflow-hidden group flex flex-col h-full"
+                  className="md-course-card md-starfield-card rounded-2xl shadow-sm hover:shadow-xl transition-all duration-300 border border-sky-300/25 overflow-hidden group flex flex-col h-full"
                   style={{ '--md-delay': Math.min(index, 7) * 60 + 'ms' }}
                 >
                   <div className={'h-1.5 bg-gradient-to-r ' + accent} />
