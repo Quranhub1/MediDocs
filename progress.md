@@ -592,3 +592,5 @@
 - Updated the document subscription so D1 results retain their Cloudflare thumbnail metadata, while the Firestore fallback explicitly strips all thumbnail URL aliases and returns an empty thumbnail URL. Cards therefore cannot silently fall back to stale Firestore thumbnail values.
 - Retired the legacy Cloudinary/Firestore thumbnail persistence endpoint with HTTP 410. New thumbnail metadata is accepted only through the authenticated Cloudflare D1 catalogue sync endpoint.
 - The Admin Dashboard backfill and new managed-upload paths now publish preview metadata to D1 only; thumbnail bytes remain public objects in the same R2/B2 bucket as their source PDFs.
+
+- Follow-up lint hardening: Firestore fallback thumbnail aliases are explicitly blanked without unused destructured bindings; this keeps the fallback catalogue usable while preventing it from supplying preview URLs.
