@@ -496,3 +496,5 @@
 - CI caught a JSX fragment boundary issue in the conditional Add new fields; corrected the fragment so upload fields and submit controls are rendered only for the explicit Add new selection. Also clarified PDF type-check operator precedence flagged by lint.
 
 - Follow-up lint cleanup parenthesized the PDF file-type guard; no change to the 30 MB upload cap or thumbnail rendering behavior.
+
+- A second CI pass identified the fragment was still closed after its parent grid; corrected JSX nesting so the fragment closes before the grid. Reworked the PDF MIME/name validation into a single boolean to satisfy strict lint.
