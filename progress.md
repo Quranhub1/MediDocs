@@ -653,3 +653,10 @@
 - Render deployment `dep-dcqgt8tbedkc73fibin0` is live on commit `79bff62f6b471019c5f0ccbc696220848db2ffb1`. The managed-storage lookup endpoint exists in the current Worker source, but production replacement is still not verified. Continue by checking the live Worker version/route and the exact admin request failure before changing replacement logic again.
 - Render application logs also show repeated Firestore `RESOURCE_EXHAUSTED: Quota exceeded` errors from SEO catalogue refresh and activity tracking. This is a separate production issue that may affect data-loading reliability and requires its own query/read-rate investigation.
 - SEO shell fix committed separately; deployment and browser verification pending. Document replacement remains unresolved; no existing storage objects were deleted.
+
+
+## 2026-12-30 — Blue document uploader and visible processing progress
+- Changed the Add Document Entry panel from a white card to a blue-tinted panel with a blue primary upload action.
+- Moved upload and thumbnail progress indicators to a persistent status area at the top of the upload form, outside the conditional Add New Document fields. The indicators remain visible while the form is processing and separately report PDF/document upload and thumbnail generation/storage/publication phases.
+- Confirmed the upload handler already invokes `generateThumbnail` for PDFs, images, and other supported document formats, then stores the generated preview in the same managed storage bucket and publishes thumbnail metadata to Cloudflare D1. The previous progress UI was nested inside the Add New Document conditional, making it easy to miss; this change makes the existing automatic pipeline visible.
+- Commit: `29e1bd454c8cbe7e55fed42be3558f13e40121c0`. Render build/deployment and a real upload/thumbnail verification are still pending; do not treat thumbnail generation as production-verified until a successful upload is observed.
