@@ -911,7 +911,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       const destination = 'Uploaded and registered in ' + (managedUpload.provider === 'cloudflare-r2' ? 'Cloudflare R2 (medidocs-files)' : 'Backblaze B2 (medidocs-archive)') + '.';
       alert('Document added successfully. ' + destination + ' Thumbnail status: ' + thumbnailStatus + '.');
       setNewDoc({
-        title: '', filePath: '', fileUrl: '', documentFile: null, thumbnailUrl: '', thumbnailFile: null,
+        title: '', filePath: '', fileUrl: '', documentFile: null,
         description: '', time: 'normal', status: 'free', courseId: '', semesterId: '', unitId: ''
       });
       setSelectedDocumentId('');
