@@ -158,6 +158,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [thumbnailGenerating, setThumbnailGenerating] = useState(false);
   const [thumbnailBackfillLoading, setThumbnailBackfillLoading] = useState(false);
   const [thumbnailBackfillMessage, setThumbnailBackfillMessage] = useState('');
+  const [thumbnailBackfillPercent, setThumbnailBackfillPercent] = useState(0);
   const fileInputRef = useRef(null);
 
   const [showCourseForm, setShowCourseForm] = useState(false);
@@ -811,12 +812,18 @@ const AdminDashboard = ({ user, onViewChange }) => {
     ];
     const sourceBucketId = 'r2-primary-bucket';
     setThumbnailBackfillLoading(true);
+    setThumbnailBackfillPercent(0);
     setThumbnailBackfillMessage('Preparing first-page thumbnails for 3 textbooks…');
     try {
       const token = await currentUser.getIdToken();
       for (let index = 0; index < targets.length; index += 1) {
         const target = targets[index];
-        setThumbnailBackfillMessage('Rendering ' + (index + 1) + '/3: ' + target.title);
+        const reportProgress = (stagePercent, stage) => {
+          const overallPercent = Math.min(100, Math.round(((index + stagePercent / 100) / targets.length) * 100));
+          setThumbnailBackfillPercent(overallPercent);
+          setThumbnailBackfillMessage(target.title + ' — ' + stage + ' (' + overallPercent + '% overall)');
+        };
+        reportProgress(5, 'Retrieving PDF');
         const params = new URLSearchParams({ documentPath: target.documentPath });
         const response = await fetch('/api/document/content?' + params.toString(), {
           headers: { Authorization: 'Bearer ' + token, Accept: 'application/pdf' }
@@ -826,13 +833,16 @@ const AdminDashboard = ({ user, onViewChange }) => {
           throw new Error(target.title + ': PDF retrieval failed (HTTP ' + response.status + '): ' + (errorPayload.error || 'unknown error'));
         }
         const pdfBlob = await response.blob();
+        reportProgress(20, 'PDF retrieved; rendering first page');
         if (!pdfBlob.size || pdfBlob.size > 50000000) throw new Error(target.title + ': retrieved PDF is empty or exceeds 50 MB.');
         const pdfFile = new File([pdfBlob], target.fileName, { type: 'application/pdf' });
         const generated = await generateThumbnail(pdfFile, { title: target.title, courseId: 'CERTIFICATE PHARMACY' });
         if (!generated.success || !generated.file) throw new Error(target.title + ': ' + (generated.error || 'first-page rendering failed.'));
+        reportProgress(65, 'First page rendered; uploading thumbnail');
         const thumbnailKey = 'thumbnails/CERTIFICATE PHARMACY/CPHA1:2/unit1/' + target.objectId + '_page-1.jpg';
         const uploaded = await uploadManagedThumbnail(generated.file, thumbnailKey, target.documentPath, sourceBucketId);
         if (!uploaded.success || !uploaded.publicUrl) throw new Error(target.title + ': thumbnail storage failed: ' + (uploaded.error || 'public CDN URL missing.'));
+        reportProgress(90, 'Thumbnail uploaded; saving document metadata');
         await updateDoc(docRef(db, target.documentPath), {
           thumbnailUrl: uploaded.publicUrl,
           thumbnailStorageProvider: uploaded.provider,
@@ -841,11 +851,12 @@ const AdminDashboard = ({ user, onViewChange }) => {
           thumbnailStorageObjectKey: uploaded.key,
           thumbnailStorageVisibility: 'public'
         });
-        setThumbnailBackfillMessage('Generated and saved ' + (index + 1) + '/3 thumbnails.');
+        reportProgress(100, 'Thumbnail saved (' + (index + 1) + '/3)');
       }
-      setThumbnailBackfillMessage('Completed: generated and saved first-page thumbnails for all 3 textbooks.');
+      setThumbnailBackfillPercent(100);
+      setThumbnailBackfillMessage('Completed: generated and saved first-page thumbnails for all 3 textbooks (100%).');
     } catch (error) {
-      setThumbnailBackfillMessage((error && error.message) || 'Thumbnail backfill failed.');
+      setThumbnailBackfillMessage(((error && error.message) || 'Thumbnail backfill failed.') + ' Progress reached ' + thumbnailBackfillPercent + '%.');
     } finally {
       setThumbnailBackfillLoading(false);
     }
@@ -1828,6 +1839,17 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       {thumbnailBackfillLoading ? 'Generating thumbnails…' : 'Generate 3 thumbnails'}
                     </button>
                   </div>
+                  {thumbnailBackfillLoading && (
+                    <div className="mt-4" aria-live="polite">
+                      <div className="flex items-center justify-between mb-1 text-xs font-medium text-gray-600">
+                        <span>Overall progress</span>
+                        <span>{thumbnailBackfillPercent}%</span>
+                      </div>
+                      <div className="w-full h-3 overflow-hidden rounded-full bg-gray-200" role="progressbar" aria-label="Thumbnail generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={thumbnailBackfillPercent}>
+                        <div className="h-full rounded-full bg-blue-600 transition-all duration-300" style={{ width: thumbnailBackfillPercent + '%' }} />
+                      </div>
+                    </div>
+                  )}
                   {thumbnailBackfillMessage && <p className="mt-3 text-sm text-gray-700" role="status">{thumbnailBackfillMessage}</p>}
                 </div>
 
