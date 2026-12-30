@@ -151,6 +151,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     unitId: ''
   });
   const [addingDoc, setAddingDoc] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(null);
   const [thumbnailPreview, setThumbnailPreview] = useState('');
   const fileInputRef = useRef(null);
 
@@ -801,7 +802,14 @@ const AdminDashboard = ({ user, onViewChange }) => {
         }
         const safeFileName = newDoc.documentFile.name.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-160) || 'document';
         const objectKey = `documents/${newDoc.courseId}/${newDoc.semesterId}/${newDoc.unitId}/${Date.now()}_${safeFileName}`;
-        managedUpload = await uploadManagedDocument(newDoc.documentFile, objectKey, documentPath);
+        setUploadProgress({ percent: 0, phase: 'Preparing secure upload', fileName: newDoc.documentFile.name });
+        managedUpload = await uploadManagedDocument(newDoc.documentFile, objectKey, documentPath, (progress) => {
+          setUploadProgress((current) => ({
+            ...(current || {}),
+            percent: Math.min(95, Math.max(0, Number(progress.percent) || 0)),
+            phase: progress.phase === 'finalizing' ? 'Storage regulator is saving the file and confirming its D1 record' : 'Uploading from this device'
+          }));
+        });
         if (!managedUpload.success) {
           const message = managedUpload.reconciliationRequired
             ? (managedUpload.error + ' The provider outcome is uncertain; do not retry with a different filename until storage reconciliation is checked.')
@@ -865,7 +873,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
       };
 
       if (managedUpload) {
+        setUploadProgress({ percent: 98, phase: 'Linking the verified storage object to the document catalogue', fileName: newDoc.documentFile.name });
         await setDoc(createdDocumentRef, documentData);
+        setUploadProgress({ percent: 100, phase: 'Upload complete · stored, registered and linked', fileName: newDoc.documentFile.name, complete: true });
       } else {
         await addDoc(documentsRef, documentData);
       }
@@ -899,9 +909,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
       });
       setThumbnailPreview('');
       if (fileInputRef.current) fileInputRef.current.value = '';
+      window.setTimeout(() => setUploadProgress(null), 5000);
       handleTabChange('documents');
       loadData();
     } catch (error) {
+      if (newDoc.documentFile) setUploadProgress((current) => current ? { ...current, phase: 'Upload failed · ' + error.message, failed: true } : null);
       console.error('Error adding document:', error);
       alert('Failed to add document: ' + error.message);
     } finally {
@@ -1717,7 +1729,19 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Upload document to MediDocs storage (max 25 MiB)</label>
-                        <input ref={fileInputRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" onChange={(e) => setNewDoc({ ...newDoc, documentFile: e.target.files?.[0] || null })} className="w-full text-sm" />
+                        <input ref={fileInputRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={addingDoc} onChange={(e) => { setNewDoc({ ...newDoc, documentFile: e.target.files?.[0] || null }); setUploadProgress(null); }} className="w-full text-sm" />
+                        {uploadProgress && (
+                          <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3" role="status" aria-live="polite">
+                            <div className="mb-2 flex items-center justify-between gap-3 text-xs">
+                              <span className="font-medium text-gray-700">{uploadProgress.fileName || "Document upload"}</span>
+                              <span className={`font-semibold ${uploadProgress.failed ? "text-red-600" : uploadProgress.complete ? "text-emerald-700" : "text-blue-700"}`}>{uploadProgress.percent}%</span>
+                            </div>
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
+                              <div className={`h-full rounded-full transition-all duration-200 ${uploadProgress.failed ? "bg-red-500" : uploadProgress.complete ? "bg-emerald-500" : "bg-blue-600"}`} style={{ width: `${uploadProgress.percent}%` }} />
+                            </div>
+                            <p className={`mt-2 text-xs ${uploadProgress.failed ? "text-red-600" : "text-gray-600"}`}>{uploadProgress.phase}</p>
+                          </div>
+                        )}
                         <label className="block mt-3 text-sm font-medium text-gray-700">Optional thumbnail image</label>
                         <input type="file" accept="image/*" onChange={handleThumbnailChange} className="w-full text-sm mt-1" />
                         {thumbnailPreview && <img src={thumbnailPreview} alt="Thumbnail preview" className="mt-2 h-24 w-36 rounded-lg object-cover border" />}
@@ -1748,7 +1772,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                     </div>
                     <div className="flex items-center gap-3">
                       <button type="submit" disabled={addingDoc} className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-medium hover:bg-emerald-700 disabled:bg-gray-400">
-                        {addingDoc ? 'Saving Document...' : 'Upload & Add Document'}
+                        {addingDoc ? (uploadProgress?.phase || 'Saving Document...') : 'Upload & Add Document'}
                       </button>
                       {newDoc.documentFile && <span className="text-sm text-gray-600 truncate">{newDoc.documentFile.name}</span>}
                     </div>
