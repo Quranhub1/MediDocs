@@ -45,7 +45,7 @@ const VIEW_META = {
   },
   about: {
     title: 'About MediDocs Uganda',
-    description: 'Learn about MediDocs Uganda, the medical education platform for Ugandan students studying medicine, nursing, and clinical laboratory technology.',
+    description: 'Learn about MediDocs Uganda, its health-sciences learning resources, study tools, educational purpose, and contact information.',
     type: 'website',
   },
   contact: {
@@ -490,9 +490,9 @@ function AppContent() {
                 <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
                   <button onClick={() => handleViewChange('home')} className="md-footer-link">Home</button>
                   <button onClick={() => handleViewChange('courses')} className="md-footer-link">Courses</button>
-                  <button onClick={() => handleViewChange('about')} className="md-footer-link">About</button>
+                  <button onClick={() => handleViewChange('about')} className="md-footer-link">About Us</button>
                   <button onClick={() => handleViewChange('contact')} className="md-footer-link">Contact</button>
-                  <button onClick={() => handleViewChange('privacy')} className="md-footer-link">Privacy</button>
+                  <button onClick={() => handleViewChange('privacy')} className="md-footer-link">Privacy Policy</button>
                   <button onClick={() => handleViewChange('knowledge')} className="md-footer-link">Knowledge Centre</button>
                 </nav>
 
