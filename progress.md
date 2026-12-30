@@ -751,3 +751,9 @@
 - Removed the opaque application-shell background that was hiding the fixed starfield; isolated the app shell and placed the starfield behind all page content.
 - Increased star visibility and animation speed while keeping the effect behind cards and controls.
 - Verified the previous deployment was live; this correction is committed separately and requires a fresh deployment before visual verification.
+
+
+## 2026-12-30 — Make the page stars visibly move
+- Fixed the starfield stacking so its fixed viewport layer sits above the app shell background but behind all page content; the prior negative z-index could hide it behind the isolated application shell.
+- Increased star size/glow and made all three star layers drift at visibly different speeds and directions, with a faster twinkle cycle for the larger stars. The effect remains a page background, not a card treatment.
+- Reduced-motion preferences slow the movement rather than removing it. Production visibility still requires the latest Render deployment to reach live and a browser visual check.
