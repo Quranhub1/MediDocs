@@ -217,7 +217,7 @@ async function selectBuckets(env, bytes, requestedBucketId) {
   ).run();
   const now=new Date().toISOString();
   await env.MEDIDOCS_STORAGE_DB.prepare(
-    "INSERT OR IGNORE INTO medidocs_storage_allocator(id,next_provider,updated_at) VALUES('primary','cloudflare-r2',?)"
+    "INSERT OR IGNORE INTO medidocs_storage_allocator(id,next_provider,updated_at) VALUES('primary',COALESCE((SELECT CASE WHEN provider='cloudflare-r2' THEN 'backblaze-b2' ELSE 'cloudflare-r2' END FROM medidocs_storage_objects WHERE state='ready' AND visibility='private' ORDER BY created_at DESC LIMIT 1),'cloudflare-r2'),?)"
   ).bind(now).run();
   const allocation=await env.MEDIDOCS_STORAGE_DB.prepare(
     "UPDATE medidocs_storage_allocator SET next_provider=CASE WHEN next_provider='cloudflare-r2' THEN 'backblaze-b2' ELSE 'cloudflare-r2' END,updated_at=? WHERE id='primary' RETURNING next_provider"
