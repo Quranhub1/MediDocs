@@ -82,6 +82,8 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   const [selectedSemester, setSelectedSemester] = useState(null);
   const [selectedUnit, setSelectedUnit] = useState(null);
   const [semesters, setSemesters] = useState([]);
+  const semestersRef = useRef(semesters);
+  semestersRef.current = semesters;
   const [courseUnits, setCourseUnits] = useState([]);
 const [totalCourses, setTotalCourses] = useState(0);
 const [totalSemesters, setTotalSemesters] = useState(0);
@@ -225,7 +227,8 @@ const [statsLoading, setStatsLoading] = useState(true);
     setSelectedDocument(null);
     setShowReader(false);
     setSubLoadError('');
-    setSubLoading(Boolean(snapshot.course || snapshot.semester || snapshot.unit));
+    const hasRestorableContent = Boolean(snapshot.semesters?.length || snapshot.courseUnits?.length || snapshot.documents?.length);
+    setSubLoading(Boolean(snapshot.course || snapshot.semester || snapshot.unit) && !hasRestorableContent);
   };
 
   useEffect(() => {
@@ -300,9 +303,10 @@ const [statsLoading, setStatsLoading] = useState(true);
   useEffect(() => {
     if (!selectedCourse?.id) return undefined;
     let active = true;
-    setSemesters([]);
+    // Keep the last-known-good semester list visible while refreshing in the background.
+    // A cold first visit still shows the loader until cache or the data source responds.
+    if (!semestersRef.current.length) setSubLoading(true);
     setSubLoadError('');
-    setSubLoading(true);
 
     // Never leave the semester screen spinning forever if Firestore does not
     // deliver an initial snapshot (for example, due to configuration/network issues).
