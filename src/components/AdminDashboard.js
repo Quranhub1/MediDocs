@@ -1723,9 +1723,37 @@ const AdminDashboard = ({ user, onViewChange }) => {
                   </div>
                 </div>
 
-                <div className="bg-white rounded-xl shadow-md p-6 border border-emerald-100">
-                  <h3 className="text-lg font-semibold text-gray-900 mb-2">Add Document Entry</h3>
+                <div className="bg-gradient-to-br from-blue-50 via-sky-50 to-white rounded-xl shadow-md p-6 border border-blue-200 ring-1 ring-blue-100">
+                  <h3 className="text-lg font-semibold text-blue-950 mb-2">Add Document Entry</h3>
                   <p className="text-sm text-gray-500 mb-6">Create a document entry. Uploaded files are sent through the MediDocs storage regulator and registered in D1 before the entry is saved.</p>
+                  {(uploadProgress || thumbnailProgress) && (
+                    <div className="mb-6 space-y-4 rounded-xl border border-blue-200 bg-white/90 p-4 shadow-sm" role="status" aria-live="polite">
+                      {uploadProgress && (
+                        <div>
+                          <div className="mb-2 flex items-center justify-between gap-3 text-sm">
+                            <span className="font-semibold text-blue-950">1. Document upload · {uploadProgress.fileName || 'Selected document'}</span>
+                            <span className={`font-bold tabular-nums ${uploadProgress.failed ? 'text-red-600' : uploadProgress.complete ? 'text-emerald-700' : 'text-blue-700'}`}>{uploadProgress.percent}%</span>
+                          </div>
+                          <div className="h-2.5 w-full overflow-hidden rounded-full bg-blue-100">
+                            <div className={`h-full rounded-full transition-all duration-200 ${uploadProgress.failed ? 'bg-red-500' : uploadProgress.complete ? 'bg-emerald-500' : 'bg-blue-600'}`} style={{ width: uploadProgress.percent + '%' }} />
+                          </div>
+                          <p className={`mt-2 text-xs ${uploadProgress.failed ? 'text-red-600' : 'text-blue-900'}`}>{uploadProgress.phase}</p>
+                        </div>
+                      )}
+                      {thumbnailProgress && (
+                        <div className="border-t border-blue-100 pt-4">
+                          <div className="mb-2 flex items-center justify-between gap-3 text-sm">
+                            <span className="font-semibold text-blue-950">2. Thumbnail generation · {thumbnailProgress.fileName || 'Document preview'}</span>
+                            <span className={`font-bold tabular-nums ${thumbnailProgress.failed ? 'text-red-600' : thumbnailProgress.complete ? 'text-emerald-700' : 'text-violet-700'}`}>{thumbnailProgress.percent}%</span>
+                          </div>
+                          <div className="h-2.5 w-full overflow-hidden rounded-full bg-violet-100">
+                            <div className={`h-full rounded-full transition-all duration-200 ${thumbnailProgress.failed ? 'bg-red-500' : thumbnailProgress.complete ? 'bg-emerald-500' : 'bg-violet-600'}`} style={{ width: thumbnailProgress.percent + '%' }} />
+                          </div>
+                          <p className={`mt-2 text-xs ${thumbnailProgress.failed ? 'text-red-600' : 'text-violet-900'}`}>{thumbnailProgress.phase}</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <form onSubmit={addDocument} className="space-y-5">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                       <div>
@@ -1776,30 +1804,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Upload document to MediDocs storage (max 50 MB)</label>
                         <input ref={fileInputRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={addingDoc} onChange={handleDocumentFileChange} className="w-full text-sm" />
-                        {uploadProgress && (
-                          <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3" role="status" aria-live="polite">
-                            <div className="mb-2 flex items-center justify-between gap-3 text-xs">
-                              <span className="font-medium text-gray-700">{uploadProgress.fileName || "Document upload"}</span>
-                              <span className={`font-semibold ${uploadProgress.failed ? "text-red-600" : uploadProgress.complete ? "text-emerald-700" : "text-blue-700"}`}>{uploadProgress.percent}%</span>
-                            </div>
-                            <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
-                              <div className={`h-full rounded-full transition-all duration-200 ${uploadProgress.failed ? "bg-red-500" : uploadProgress.complete ? "bg-emerald-500" : "bg-blue-600"}`} style={{ width: `${uploadProgress.percent}%` }} />
-                            </div>
-                            <p className={`mt-2 text-xs ${uploadProgress.failed ? "text-red-600" : "text-gray-600"}`}>{uploadProgress.phase}</p>
-                          </div>
-                        )}
-                        {thumbnailProgress && (
-                          <div className="mt-3 rounded-lg border border-violet-200 bg-violet-50 p-3" role="status" aria-live="polite">
-                            <div className="mb-2 flex items-center justify-between gap-3 text-xs">
-                              <span className="font-medium text-gray-700">Thumbnail generation · {thumbnailProgress.fileName || 'PDF preview'}</span>
-                              <span className={'font-semibold ' + (thumbnailProgress.failed ? 'text-red-600' : thumbnailProgress.complete ? 'text-emerald-700' : 'text-violet-700')}>{thumbnailProgress.percent}%</span>
-                            </div>
-                            <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
-                              <div className={'h-full rounded-full transition-all duration-200 ' + (thumbnailProgress.failed ? 'bg-red-500' : thumbnailProgress.complete ? 'bg-emerald-500' : 'bg-violet-600')} style={{ width: thumbnailProgress.percent + '%' }} />
-                            </div>
-                            <p className={'mt-2 text-xs ' + (thumbnailProgress.failed ? 'text-red-600' : 'text-gray-600')}>{thumbnailProgress.phase}</p>
-                          </div>
-                        )}
                         <p className="text-xs text-gray-500 mt-1">After the PDF upload completes, its first page is rendered and the preview is stored in the same provider bucket. Thumbnail metadata is published directly to Cloudflare D1.</p>
                       </div>
                       <div>
@@ -1826,7 +1830,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       )}
                     </div>
                     {selectedDocumentId === '__add_new__' && <div className="flex items-center gap-3">
-                      <button type="submit" disabled={addingDoc} className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-medium hover:bg-emerald-700 disabled:bg-gray-400">
+                      <button type="submit" disabled={addingDoc} className="px-6 py-3 bg-blue-700 text-white rounded-xl font-semibold shadow-sm hover:bg-blue-800 disabled:bg-gray-400">
                         {addingDoc ? (uploadProgress?.phase || 'Uploading document...') : 'Upload & Add Document'}
                       </button>
                       {newDoc.documentFile && <span className="text-sm text-gray-600 truncate">{newDoc.documentFile.name}</span>}
