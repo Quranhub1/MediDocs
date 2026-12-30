@@ -198,6 +198,25 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [replacementFile, setReplacementFile] = useState(null);
   const [replacementProgress, setReplacementProgress] = useState(null);
   const [replacementThumbnailProgress, setReplacementThumbnailProgress] = useState(null);
+  const [documentDialog, setDocumentDialog] = useState(null);
+  const documentDialogResolver = useRef(null);
+
+  const showDocumentNotice = (title, message, variant = 'success') => {
+    setDocumentDialog({ mode: 'notice', title, message, variant });
+  };
+
+  const askDocumentConfirmation = (title, message) => new Promise((resolve) => {
+    documentDialogResolver.current = resolve;
+    setDocumentDialog({ mode: 'confirm', title, message, variant: 'warning' });
+  });
+
+  const closeDocumentDialog = (confirmed = false) => {
+    setDocumentDialog(null);
+    if (documentDialogResolver.current) {
+      documentDialogResolver.current(confirmed);
+      documentDialogResolver.current = null;
+    }
+  };
   const [storageFiles, setStorageFiles] = useState([]);
   const [backblazeVerifying, setBackblazeVerifying] = useState(false);
   const [backblazeResult, setBackblazeResult] = useState(null);
@@ -816,10 +835,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
         unitId: ''
       });
       // The active documents listener updates the dashboard immediately after the write.
-      alert('Document updated successfully!');
+      showDocumentNotice('Document updated', replacement ? 'The replacement document and its thumbnail are stored and registered successfully.' : 'Document details have been saved successfully.');
     } catch (error) {
       console.error('Error updating document:', error);
-      alert('Failed to update document: ' + error.message + (replacementProgress ? ' If the new object was already uploaded, check storage reconciliation before retrying.' : ''));
+      showDocumentNotice('Document update failed', error.message + (replacementProgress ? ' If the new object was already uploaded, check storage reconciliation before retrying.' : ''), 'error');
     } finally {
       setUpdatingDocument(false);
     }
@@ -967,7 +986,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       await updateDoc(docRefUpdate, { time: 'latest' });
       await recordAdminAuditEvent('document.updated', 'document', document.fullPath, { time: 'latest' });
       setDocuments((items) => items.map((item) => item.fullPath === document.fullPath ? { ...item, time: 'latest' } : item));
-      alert('Document marked as latest!');
+      showDocumentNotice('Document updated', 'This document is now marked as the latest version.');
       loadData();
     } catch (error) {
       console.error('Error updating document:', error);
@@ -981,7 +1000,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       await updateDoc(docRefUpdate, { time: 'normal' });
       await recordAdminAuditEvent('document.updated', 'document', document.fullPath, { time: 'normal' });
       setDocuments((items) => items.map((item) => item.fullPath === document.fullPath ? { ...item, time: 'normal' } : item));
-      alert('Latest status removed!');
+      showDocumentNotice('Document updated', 'The latest-version label has been removed.');
       loadData();
     } catch (error) {
       console.error('Error updating document:', error);
@@ -990,18 +1009,18 @@ const AdminDashboard = ({ user, onViewChange }) => {
   };
 
   const deleteDocument = async (document) => {
-    if (!window.confirm('Are you sure you want to delete this document?')) return;
+    if (!(await askDocumentConfirmation('Delete document?', 'This will permanently remove “' + (document.title || 'this document') + '” from the course catalogue. This action cannot be undone.'))) return;
 
     try {
       const docRefDelete = docRef(db, document.fullPath);
       await deleteDoc(docRefDelete);
       await recordAdminAuditEvent('document.deleted', 'document', document.fullPath, { title: document.title || '' });
       setDocuments((items) => items.filter((item) => item.fullPath !== document.fullPath));
-      alert('Document deleted!');
+      showDocumentNotice('Document deleted', 'The document was successfully removed.');
       loadData();
     } catch (error) {
       console.error('Error deleting document:', error);
-      alert('Failed to delete document');
+      showDocumentNotice('Document deletion failed', error?.message || 'The document could not be deleted. Please try again.', 'error');
     }
   };
 
@@ -2437,6 +2456,26 @@ const AdminDashboard = ({ user, onViewChange }) => {
           </div>
         </div>
       </div>
+      {documentDialog && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm px-4 py-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && documentDialog.mode !== 'confirm') closeDocumentDialog(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="document-dialog-title" className="w-full max-w-md overflow-hidden rounded-2xl border border-blue-200/70 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="h-1.5 bg-gradient-to-r from-blue-700 via-blue-500 to-sky-400" />
+            <div className="p-6 sm:p-7">
+              <div className={`mb-4 flex h-12 w-12 items-center justify-center rounded-xl ${documentDialog.variant === 'error' ? 'bg-red-100 text-red-600 dark:bg-red-950/50 dark:text-red-300' : documentDialog.variant === 'warning' ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300' : 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'}`}>
+                <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d={documentDialog.variant === 'error' ? 'M12 9v4m0 4h.01M10.3 3.9 1.9 18.4A1.8 1.8 0 0 0 3.5 21h17a1.8 1.8 0 0 0 1.6-2.6L13.7 3.9a1.9 1.9 0 0 0-3.4 0Z' : documentDialog.mode === 'confirm' ? 'M12 9v4m0 4h.01M10.3 3.9 1.9 18.4A1.8 1.8 0 0 0 3.5 21h17a1.8 1.8 0 0 0 1.6-2.6L13.7 3.9a1.9 1.9 0 0 0-3.4 0Z' : 'M5 12.5 9.2 17 19 7'} /></svg>
+              </div>
+              <h2 id="document-dialog-title" className="text-lg font-semibold text-slate-900 dark:text-white">{documentDialog.title}</h2>
+              <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-600 dark:text-slate-300">{documentDialog.message}</p>
+              <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                {documentDialog.mode === 'confirm' && <button type="button" onClick={() => closeDocumentDialog(false)} className="rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800">Cancel</button>}
+                <button type="button" autoFocus onClick={() => closeDocumentDialog(documentDialog.mode === 'confirm')} className={`rounded-xl px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition focus:outline-none focus:ring-4 ${documentDialog.variant === 'error' ? 'bg-red-600 hover:bg-red-700 focus:ring-red-200' : documentDialog.mode === 'confirm' ? 'bg-red-600 hover:bg-red-700 focus:ring-red-200' : 'bg-blue-600 hover:bg-blue-700 focus:ring-blue-200'}`}>
+                  {documentDialog.mode === 'confirm' ? 'Delete document' : 'Got it'}
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 };
