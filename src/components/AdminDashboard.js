@@ -1873,7 +1873,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                         </div>
                         <div className="md:col-span-2 rounded-lg border border-dashed border-blue-300 bg-blue-50 p-4">
                           <label className="block text-sm font-medium text-gray-700 mb-2">Replace stored document (optional · max 50 MB)</label>
-                          <input type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={updatingDocument} onChange={(event) => { const selectedFile = event.target.files?.[0] || null; if (selectedFile && selectedFile.size > 30000000) { event.target.value = ''; setReplacementFile(null); setReplacementProgress({ percent: 0, failed: true, phase: 'File exceeds the 50 MB maximum. Choose a smaller file.' }); return; } setReplacementFile(selectedFile); setReplacementProgress(null); }} className="w-full text-sm" />
+                          <input type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={updatingDocument} onChange={(event) => { const selectedFile = event.target.files?.[0] || null; if (selectedFile && selectedFile.size > 50000000) { event.target.value = ''; setReplacementFile(null); setReplacementProgress({ percent: 0, failed: true, phase: 'File exceeds the 50 MB maximum. Choose a smaller file.' }); return; } setReplacementFile(selectedFile); setReplacementProgress(null); }} className="w-full text-sm" />
                           <p className="mt-1 text-xs text-gray-600">Choose a new file to upload through the Storage Regulator. The existing document stays active until the replacement is safely registered.</p>
                           {replacementProgress && <div className="mt-3" role="status" aria-live="polite"><div className="flex justify-between text-xs mb-1"><span>{replacementProgress.phase}</span><strong>{replacementProgress.percent}%</strong></div><div className="h-2 rounded-full bg-gray-200 overflow-hidden"><div className="h-full bg-blue-600 transition-all" style={{ width: `${replacementProgress.percent}%` }} /></div></div>}
                         </div>
@@ -1898,7 +1898,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       </div>
                       <div className="flex gap-4">
                         <button type="submit" disabled={updatingDocument} className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-medium hover:bg-emerald-700 disabled:bg-gray-400 transition-colors shadow-sm">
-                          {updatingDocument ? 'Updating...' : 'Update Document'}
+                          {updatingDocument ? (replacementFile ? 'Uploading & Updating...' : 'Updating...') : (replacementFile ? 'Upload Replacement & Update Document' : 'Update Document Details')}
                         </button>
                         <button type="button" onClick={() => { setEditingDocument(null); setSelectedDocumentId(''); setEditDocForm({ title: '', filePath: '', thumbnailUrl: '', description: '', time: 'normal', status: 'free', courseId: '', semesterId: '', unitId: '' }); }} className="px-6 py-3 bg-gray-200 text-gray-700 rounded-xl font-medium hover:bg-gray-300 transition-colors">Cancel</button>
                       </div>
