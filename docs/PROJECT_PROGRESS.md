@@ -1282,3 +1282,9 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The semester screen was discarding its restored/session snapshot as soon as its subscription effect ran, then showing the blocking loader while the D1 request completed. This caused repeat visits and browser Back/Forward navigation to flash an empty page/spinner despite already having semester data.
 - Preserve the last-known-good semester list while the D1 refresh runs; only show the blocking loader on a cold visit with no cached/restored semester content. Restore navigation snapshots with content as immediately renderable rather than marking them as loading.
 - First-time uncached visits still show the loader and existing timeout/error handling remains intact. No storage or access-control behavior changed.
+
+
+## 2026-12-30 — Admin document replacement
+- Added an optional replacement-file picker to the existing document edit form. Replacement uploads use a new unique object key and the existing authenticated upload endpoint, Storage Regulator allocation, provider write, and D1 `ready` finalization.
+- The existing Firestore document is updated to the new managed storage reference only after the new object is confirmed ready. The old object is then deleted through an authenticated admin endpoint that delegates deletion to the Storage Gateway, which updates provider state and D1 accounting.
+- If old-object deletion fails after the pointer switch, the new document remains active and the old object is retained for reconciliation; the UI logs the cleanup failure rather than falsely reporting the old object was deleted. Existing title/course/unit metadata is preserved.
