@@ -1040,6 +1040,26 @@ export const generateAndSaveDocumentThumbnail = async (doc) => {
   }
 };
 
+// Resolve the authoritative current object key from the Cloudflare D1 storage ledger.
+export const getManagedDocumentStorageObject = async (documentPath) => {
+  try {
+    const currentUser = auth?.currentUser;
+    if (!currentUser) return { success: false, error: 'Sign in is required to resolve managed document storage.' };
+    if (!documentPath) return { success: false, error: 'A document path is required.' };
+    const token = await currentUser.getIdToken();
+    const params = new URLSearchParams({ documentPath });
+    const response = await fetch('/api/admin/storage/document-object?' + params.toString(), {
+      headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' }
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.success !== true || !result.key) return { success: false, error: result.error || 'Current managed storage object was not found.' };
+    return result;
+  } catch (error) {
+    console.error('[STORAGE_RESOLVE] Could not resolve managed document object:', error?.message || error);
+    return { success: false, error: error?.message || 'Unable to resolve current managed storage object.' };
+  }
+};
+
 // Upload an administrator-managed document through the server-side storage regulator.
 export const uploadManagedDocument = async (file, objectKey, documentPath, onProgress = () => {}, options = {}) => {
   try {
