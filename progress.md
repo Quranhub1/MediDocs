@@ -559,3 +559,9 @@
 - Updated thumbnail uploads to retain the explicit source bucket and unique `thumbnails/...` object key while omitting `documentPath` from the storage registration. The thumbnail remains a public managed asset and its returned URL/object metadata are still saved on the source Firestore document.
 - Kept the document-path requirement for normal managed PDF uploads; only the thumbnail asset helper opts into an unlinked public asset. No duplicate protection was disabled and no existing PDF objects or thumbnail objects were deleted.
 - Validation/deployment pending after commit. Re-run the three-thumbnail backfill after the frontend deployment is live; verify each public object and its Firestore thumbnail metadata before declaring completion.
+
+## 2026-12-30 — Allow unlinked public JPEG thumbnail uploads through the server gateway
+- The first thumbnail fix correctly omitted the source PDF's `documentPath`, but the Express `PUT /api/admin/storage/documents` route still required every upload to carry a textbook document path and always forwarded it.
+- Updated server validation to allow a missing document path only for public JPEG assets under the `thumbnails/` key prefix, with an explicit valid bucket selector and image/jpeg content type. All ordinary managed document uploads still require the full eight-segment MediDocs path.
+- The server now forwards `documentPath` to the Cloudflare gateway only when present. The gateway already supports standalone object keys and skips the duplicate-document-path check when no path is supplied; explicit bucket selection keeps the thumbnail in the source PDF's R2 bucket.
+- No existing textbook object, duplicate guard, or storage record was deleted or weakened. Deployment and thumbnail backfill verification remain pending.
