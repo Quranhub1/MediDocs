@@ -3,6 +3,7 @@ import {
   approveUserSubscription,
   uploadThumbnail,
   uploadManagedDocument,
+  deleteManagedDocumentObject,
   listStorageFiles,
   deleteStorageFile,
   createStorageFolder,
@@ -194,6 +195,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
     unitId: ''
   });
   const [updatingDocument, setUpdatingDocument] = useState(false);
+  const [replacementFile, setReplacementFile] = useState(null);
+  const [replacementProgress, setReplacementProgress] = useState(null);
   const [storageFiles, setStorageFiles] = useState([]);
   const [backblazeVerifying, setBackblazeVerifying] = useState(false);
   const [backblazeResult, setBackblazeResult] = useState(null);
@@ -722,27 +725,51 @@ const AdminDashboard = ({ user, onViewChange }) => {
     setUpdatingDocument(true);
     try {
       const docPath = editingDocument.fullPath || `RESOURCES_STUDYPEDIA/${editDocForm.courseId}/semesters/${editDocForm.semesterId}/courseunits/${editDocForm.unitId}/documents/${editingDocument.id}`;
-      await updateDoc(docRef(db, docPath), {
+      const targetRef = docRef(db, docPath);
+      let replacement = null;
+      const previousStorageKey = editingDocument.storageObjectKey || (String(editingDocument.fileUrl || editingDocument.filePath || '').startsWith('medidocs-storage://') ? String(editingDocument.fileUrl || editingDocument.filePath).slice('medidocs-storage://'.length) : '');
+      if (replacementFile) {
+        if (replacementFile.size > 25 * 1024 * 1024) throw new Error('Maximum document upload size is 25 MiB.');
+        const safeName = replacementFile.name.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-160) || 'document';
+        const newKey = `documents/${editDocForm.courseId}/${editDocForm.semesterId}/${editDocForm.unitId}/${Date.now()}_${safeName}`;
+        setReplacementProgress({ percent: 0, phase: 'Uploading replacement document', fileName: replacementFile.name });
+        replacement = await uploadManagedDocument(replacementFile, newKey, docPath, (progress) => setReplacementProgress({ percent: Math.min(95, Math.max(0, Number(progress.percent) || 0)), phase: progress.phase === 'finalizing' ? 'Regulator confirming provider storage and D1 readiness' : 'Uploading replacement', fileName: replacementFile.name }));
+        if (!replacement.success) throw new Error(replacement.error || 'Replacement upload failed.');
+      }
+      const replacementUrl = replacement ? `medidocs-storage://${replacement.key}` : editDocForm.filePath.trim();
+      await updateDoc(targetRef, {
         title: editDocForm.title.trim(),
-        fileUrl: editDocForm.filePath.trim(),
-        filePath: editDocForm.filePath.trim(),
+        fileUrl: replacementUrl,
+        filePath: replacementUrl,
+        ...(replacement ? { documentPath: docPath, fileName: replacementFile.name, mimeType: replacementFile.type || 'application/octet-stream', contentType: replacementFile.type || 'application/octet-stream', requiresAuthenticatedContent: true, storageProvider: replacement.provider, storageBucketId: replacement.bucketId, storageObjectId: replacement.objectId, storageObjectKey: replacement.key, storageUploadState: 'ready' } : {}),
         thumbnailUrl: editDocForm.thumbnailUrl || '',
         description: editDocForm.description || '',
         time: editDocForm.time,
         status: editDocForm.status
       });
-      await recordAdminAuditEvent('document.updated', 'document', docPath, { title: editDocForm.title.trim(), status: editDocForm.status });
+      if (replacement) {
+        setReplacementProgress({ percent: 98, phase: 'New document is active; retiring previous storage object', fileName: replacementFile.name });
+        if (previousStorageKey && previousStorageKey !== replacement.key) {
+          const deletion = await deleteManagedDocumentObject(previousStorageKey, docPath);
+          if (!deletion.success) console.error('[AdminDashboard] Replacement is active, but old object cleanup needs reconciliation:', deletion.error);
+        }
+        setReplacementProgress({ percent: 100, phase: 'Replacement complete · new object active and old object cleanup attempted', fileName: replacementFile.name, complete: true });
+      }
+      await recordAdminAuditEvent(replacement ? 'document.replaced' : 'document.updated', 'document', docPath, { title: editDocForm.title.trim(), status: editDocForm.status, ...(replacement ? { previousStorageKey: previousStorageKey || null, storageProvider: replacement.provider, storageBucketId: replacement.bucketId, storageObjectKey: replacement.key } : {}) });
       setDocuments((items) => items.map((item) => item.id === editingDocument.id && item.fullPath === docPath ? {
         ...item,
         title: editDocForm.title.trim(),
         fileUrl: editDocForm.filePath.trim(),
-        filePath: editDocForm.filePath.trim(),
+        filePath: replacement ? `medidocs-storage://${replacement.key}` : editDocForm.filePath.trim(),
+        ...(replacement ? { fileUrl: `medidocs-storage://${replacement.key}`, storageProvider: replacement.provider, storageBucketId: replacement.bucketId, storageObjectId: replacement.objectId, storageObjectKey: replacement.key, storageUploadState: 'ready', fileName: replacementFile.name, mimeType: replacementFile.type || 'application/octet-stream', contentType: replacementFile.type || 'application/octet-stream', requiresAuthenticatedContent: true } : {}),
         thumbnailUrl: editDocForm.thumbnailUrl || '',
         description: editDocForm.description || '',
         time: editDocForm.time,
         status: editDocForm.status
       } : item));
       setEditingDocument(null);
+      setReplacementFile(null);
+      window.setTimeout(() => setReplacementProgress(null), 5000);
       setEditDocForm({
         title: '',
         filePath: '',
@@ -758,7 +785,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       alert('Document updated successfully!');
     } catch (error) {
       console.error('Error updating document:', error);
-      alert('Failed to update document: ' + error.message);
+      alert('Failed to update document: ' + error.message + (replacementProgress ? ' If the new object was already uploaded, check storage reconciliation before retrying.' : ''));
     } finally {
       setUpdatingDocument(false);
     }
@@ -1791,6 +1818,12 @@ const AdminDashboard = ({ user, onViewChange }) => {
                         <div>
                           <label className="block text-sm font-medium text-gray-700 mb-2">File Path (URL)</label>
                           <input type="text" value={editDocForm.filePath} onChange={(e) => setEditDocForm({ ...editDocForm, filePath: e.target.value })} className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500" required />
+                        </div>
+                        <div className="md:col-span-2 rounded-lg border border-dashed border-blue-300 bg-blue-50 p-4">
+                          <label className="block text-sm font-medium text-gray-700 mb-2">Replace stored document (optional)</label>
+                          <input type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={updatingDocument} onChange={(event) => { setReplacementFile(event.target.files?.[0] || null); setReplacementProgress(null); }} className="w-full text-sm" />
+                          <p className="mt-1 text-xs text-gray-600">Choose a new file to upload through the Storage Regulator. The existing document stays active until the replacement is safely registered.</p>
+                          {replacementProgress && <div className="mt-3" role="status" aria-live="polite"><div className="flex justify-between text-xs mb-1"><span>{replacementProgress.phase}</span><strong>{replacementProgress.percent}%</strong></div><div className="h-2 rounded-full bg-gray-200 overflow-hidden"><div className="h-full bg-blue-600 transition-all" style={{ width: `${replacementProgress.percent}%` }} /></div></div>}
                         </div>
                         <div>
                           <label className="block text-sm font-medium text-gray-700 mb-2">Thumbnail URL</label>
