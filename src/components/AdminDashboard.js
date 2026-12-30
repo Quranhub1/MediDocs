@@ -744,13 +744,13 @@ const AdminDashboard = ({ user, onViewChange }) => {
         setReplacementProgress({ percent: 0, phase: 'Uploading replacement document', fileName: replacementFile.name });
         replacement = await uploadManagedDocument(replacementFile, newKey, docPath, (progress) => setReplacementProgress({ percent: Math.min(95, Math.max(0, Number(progress.percent) || 0)), phase: progress.phase === 'finalizing' ? 'Regulator confirming provider storage and D1 readiness' : 'Uploading replacement', fileName: replacementFile.name }), { replaceKey: previousStorageKey });
         if (!replacement.success) throw new Error(replacement.error || 'Replacement upload failed.');
-        if (replacementFile.type === 'application/pdf' || /\\.pdf$/i.test(replacementFile.name)) {
+        if (replacementFile.type === 'application/pdf' || /\.pdf$/i.test(replacementFile.name)) {
           try {
             setReplacementThumbnailProgress({ percent: 0, phase: 'Rendering the first page of the replacement PDF', fileName: replacementFile.name });
             const generated = await generateThumbnail(replacementFile, { title: editDocForm.title.trim(), courseId: editDocForm.courseId });
             if (!generated.success || !generated.file) throw new Error(generated.error || 'First-page rendering failed.');
             setReplacementThumbnailProgress({ percent: 35, phase: 'First page rendered · preparing thumbnail storage', fileName: replacementFile.name });
-            const thumbnailBase = replacementFile.name.replace(/\\.pdf$/i, '').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-120) || 'document';
+            const thumbnailBase = replacementFile.name.replace(/\.pdf$/i, '').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-120) || 'document';
             const thumbnailKey = 'thumbnails/' + editDocForm.courseId + '/' + editDocForm.semesterId + '/' + editDocForm.unitId + '/' + Date.now() + '_' + thumbnailBase + '_page-1.jpg';
             const managedThumbnail = await uploadManagedThumbnail(generated.file, thumbnailKey, docPath, replacement.bucketId, (progress) => {
               setReplacementThumbnailProgress((current) => ({ ...(current || {}), percent: Math.min(75, 35 + Math.round((Number(progress.percent) || 0) * 0.4)), phase: 'Uploading thumbnail to the same managed storage bucket' }));
@@ -836,7 +836,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (file.size > 50000000) {
       e.target.value = '';
       setNewDoc((current) => ({ ...current, documentFile: null, title: '' }));
-      setUploadProgress({ percent: 0, failed: true, phase: 'File exceeds the 50 MB maximum. Choose a smaller file.' });
+      setUploadProgress({ percent: 0, failed: true, phase: 'File exceeds the 30 MB maximum. Choose a smaller file.' });
       setThumbnailProgress(null);
       return;
     }
