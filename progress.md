@@ -468,3 +468,10 @@
 - The existing automatic thumbnail upload and URL persistence flow remains in place; the generated URL now points to the actual first-page preview rather than a synthetic title card.
 - The source PDF is not modified. The 30,000,000-byte document upload limit and storage-regulator upload path are unchanged.
 - Verification: pending CI and Render deployment checks.
+
+
+## 2026-12-30 — Store PDF first-page thumbnails in MediDocs buckets
+- Removed the Admin upload flow's Cloudinary thumbnail upload. Selecting a PDF now renders page 1 locally and retains the generated JPEG until the document upload starts.
+- After the PDF is accepted by the Storage Gateway, the thumbnail is uploaded as a separate public image object into the exact same registered R2 or Backblaze bucket using the PDF's returned bucket ID. The image object receives its own D1 storage-ledger row and object key; it does not share the private PDF's document lookup slot.
+- The gateway public-asset URL is saved as `thumbnailUrl`, with provider, bucket, object ID, and object key metadata. Render only proxies the bytes and does not persist thumbnail files. The 30,000,000-byte PDF limit remains unchanged.
+- Verification: pending CI, Render deployment, and a real upload confirming both objects land in the same provider bucket.
