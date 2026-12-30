@@ -1052,6 +1052,7 @@ export const uploadManagedDocument = async (file, objectKey, documentPath, onPro
     // Public assets such as thumbnails have their own storage keys and must not
     // be linked as a second managed document object for the source PDF path.
     if (documentPath) params.set('documentPath', documentPath);
+    if (options.replaceKey) params.set('replaceKey', options.replaceKey);
     if (options.bucketId) params.set('bucketId', options.bucketId);
     if (options.visibility === 'public') params.set('visibility', 'public');
     onProgress({ percent: 0, phase: 'uploading' });
