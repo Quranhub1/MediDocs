@@ -972,6 +972,17 @@ export default {
       serviceAuthenticationConfigured:!!env.MEDIDOCS_STORAGE_SECRET,
       credentialVaultConfigured:!!env.MEDIDOCS_STORAGE_VAULT_KEY
     });
+    if(url.pathname==="/v1/admin/document-object"&&request.method==="GET") {
+      const auth=request.headers.get("authorization")||"";
+      if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
+      const documentPath=String(url.searchParams.get("documentPath")||"").trim();
+      const parts=documentPath.split("/");
+      if(parts.length!==8||parts[0]!=="RESOURCES_STUDYPEDIA"||parts[2]!=="semesters"||parts[4]!=="courseunits"||parts[6]!=="documents"||parts.some(part=>!part||part==="."||part===".."||part.includes("\\\\"))) return json({success:false,error:"A valid MediDocs document path is required."},400);
+      try {
+        const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT id,object_key,provider,bucket_id,size_bytes,state,updated_at FROM medidocs_storage_objects WHERE document_path=? AND visibility='private' AND state='ready' ORDER BY updated_at DESC LIMIT 1").bind(documentPath).first();
+        return row?json({success:true,objectId:row.id,key:row.object_key,provider:row.provider,bucketId:row.bucket_id,sizeBytes:Number(row.size_bytes)||0,updatedAt:row.updated_at}):json({success:false,error:"No ready managed storage object is linked to this document."},404);
+      } catch(error) { return json({success:false,error:"Unable to resolve the current managed document object."},503); }
+    }
     if(url.pathname==="/v1/admin/inventory") {
       const auth=request.headers.get("authorization")||"";
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
