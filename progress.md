@@ -1,3 +1,10 @@
+## 2026-12-30 — Investigate uploaded document title metadata
+- Identified the production D1 database `medidocs-production` in Cloudflare account `dc29158804c3f145933cb45202ab5655`.
+- Attempted a read-only schema inspection to locate the uploaded document record and verify the title/name/filename fields. Cloudflare rejected the query because the account had exhausted its daily D1 free-tier row-read allowance.
+- No database rows or document metadata were modified. The exact title entered during the upload remains unverified until D1 reads are available again or the canonical Firestore record can be inspected through an authorized live path.
+- Next: retry the production record lookup after the D1 quota resets, then compare the canonical document record with the public catalogue projection and correct any metadata mismatch.
+
+
 ## 2026-12-30 — Add automatic live administrator catalogue refresh
 - Added an immediate authenticated live catalogue refresh when the Admin Dashboard opens.
 - Added automatic refresh every 30 seconds while the dashboard tab is visible, plus refresh on browser focus and when the tab becomes visible again.
