@@ -28,7 +28,7 @@ import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { useViewLimit } from '../hooks/useViewLimit';
 import PaymentModal from './PaymentModal';
-import { fetchLatestDocuments, fetchTotalResourceCount, subscribeToCourses, subscribeToSemesters, subscribeToCourseUnits, subscribeToDocuments, generateAndSaveDocumentThumbnail, fetchSemesters, fetchCourseUnits, fetchDocuments } from '../services/FirestoreService';
+import { fetchLatestDocuments, fetchTotalResourceCount, subscribeToCourses, subscribeToSemesters, subscribeToCourseUnits, subscribeToDocuments, fetchSemesters, fetchCourseUnits, fetchDocuments } from '../services/FirestoreService';
 import { getDocumentUrl, downloadDocument } from '../utils/documentActions';
 
 const getAnalyticsDocumentId = (doc) => {
@@ -113,10 +113,6 @@ const [statsLoading, setStatsLoading] = useState(true);
   const [showLearningHub, setShowLearningHub] = useState(false);
   const [showStudyGroups, setShowStudyGroups] = useState(false);
   const [loadError, setLoadError] = useState(null);
-  const thumbnailJobsRef = useRef(new Set());
-  const thumbnailGenerationRunningRef = useRef(false);
-  const thumbnailQueuePendingRef = useRef(false);
-  const [thumbnailQueueVersion, setThumbnailQueueVersion] = useState(0);
 
   // Cache one-shot homepage reads and aggregate counts. Real-time course,
   // semester, unit and document subscriptions remain Firestore onSnapshot feeds.
@@ -437,69 +433,8 @@ const [statsLoading, setStatsLoading] = useState(true);
   }, [selectedCourse?.id, selectedSemester?.id, selectedUnit?.id, contentRetryKey]);
 
 
-  // Generate missing thumbnails for visible course-unit cards and homepage carousel items.
-  // Jobs run sequentially to avoid bursts of Cloudinary uploads and backend writes.
-  // Metadata persistence is restricted to administrators on both client and server.
-  useEffect(() => {
-    if (!isAdmin) return;
-    const sourceDocuments = view === 'documents' && selectedUnit?.id
-      ? documents
-      : view === 'home' ? latestDocuments : [];
-    if (sourceDocuments.length === 0) return;
-
-    const documentsNeedingThumbnails = sourceDocuments.filter((item) => {
-      const hasThumbnail = item?.thumbnailUrl || item?.thumbnail || item?.thumbnailURL ||
-        item?.thumbnail_url || item?.previewUrl || item?.coverImageUrl;
-      const jobKey = item?.fullPath || [item?.courseId, item?.semesterId, item?.unitId, item?.id].join('/');
-      return !hasThumbnail && getDocumentUrl(item) && !thumbnailJobsRef.current.has(jobKey);
-    });
-
-    const generateMissingThumbnails = async () => {
-      if (thumbnailGenerationRunningRef.current) {
-        thumbnailQueuePendingRef.current = true;
-        return;
-      }
-      thumbnailGenerationRunningRef.current = true;
-      try {
-        for (const item of documentsNeedingThumbnails) {
-        const jobKey = item?.fullPath || [item?.courseId, item?.semesterId, item?.unitId, item?.id].join('/');
-        thumbnailJobsRef.current.add(jobKey);
-        let thumbnailSaved = false;
-        try {
-          const result = await generateAndSaveDocumentThumbnail(item);
-          if (!result?.success || !result.thumbnailUrl) continue;
-          thumbnailSaved = true;
-
-          const matchesDocument = (candidate) => item.fullPath && candidate?.fullPath
-            ? item.fullPath === candidate.fullPath
-            : candidate?.id === item.id && candidate?.courseId === item.courseId &&
-              candidate?.semesterId === item.semesterId && candidate?.unitId === item.unitId;
-          const withThumbnail = (candidate) => matchesDocument(candidate)
-            ? { ...candidate, thumbnailUrl: result.thumbnailUrl }
-            : candidate;
-
-          setDocuments((current) => current.map(withThumbnail));
-          setLatestDocuments((current) => current.map(withThumbnail));
-          setSelectedDocument((current) => current && matchesDocument(current)
-            ? { ...current, thumbnailUrl: result.thumbnailUrl }
-            : current);
-        } catch (error) {
-          console.warn('[THUMBNAIL] Background document-card generation failed:', error?.message || error);
-        } finally {
-          if (!thumbnailSaved) thumbnailJobsRef.current.delete(jobKey);
-        }
-        }
-      } finally {
-        thumbnailGenerationRunningRef.current = false;
-        if (thumbnailQueuePendingRef.current) {
-          thumbnailQueuePendingRef.current = false;
-          setThumbnailQueueVersion((version) => version + 1);
-        }
-      }
-    };
-
-    void generateMissingThumbnails();
-  }, [view, selectedUnit?.id, documents, latestDocuments, isAdmin, thumbnailQueueVersion]);
+  // Thumbnails are generated during managed admin uploads and read from Cloudflare D1.
+  // Do not generate or persist card previews from the browser through legacy Cloudinary paths.
 
   const hasFullDocumentAccess = isAdmin || isSubscriber;
 
@@ -611,31 +546,6 @@ const [statsLoading, setStatsLoading] = useState(true);
       description: doc?.description || null
     });
     setShowReader(true);
-    // Only administrators may generate and persist missing thumbnails.
-    // Readers can open documents normally without triggering media uploads.
-    if (isAdmin) void generateAndSaveDocumentThumbnail(doc).then((result) => {
-      if (!result?.success || !result.thumbnailUrl) return;
-
-      const matchesDocument = (item) => {
-        if (!item) return false;
-        if (doc.fullPath && item.fullPath) return doc.fullPath === item.fullPath;
-        return item.id === doc.id &&
-          item.courseId === doc.courseId &&
-          item.semesterId === doc.semesterId &&
-          item.unitId === doc.unitId;
-      };
-      const withThumbnail = (item) => matchesDocument(item)
-        ? { ...item, thumbnailUrl: result.thumbnailUrl }
-        : item;
-
-      setLatestDocuments((current) => current.map(withThumbnail));
-      setDocuments((current) => current.map(withThumbnail));
-      setSelectedDocument((current) => current && matchesDocument(current)
-        ? { ...current, thumbnailUrl: result.thumbnailUrl }
-        : current);
-    }).catch((error) => {
-      console.warn('[THUMBNAIL] First-open generation failed:', error?.message || error);
-    });
   };
 
   const handleSearchResultSelect = (item, groupId) => {
