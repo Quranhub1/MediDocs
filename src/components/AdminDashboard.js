@@ -733,7 +733,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
       if (replacementFile) {
         if (replacementFile.size > 50000000) throw new Error('Maximum document upload size is 50 MB.');
         const safeName = replacementFile.name.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-160) || 'document';
-        const newKey = `documents/${editDocForm.courseId}/${editDocForm.semesterId}/${editDocForm.unitId}/${Date.now()}_${safeName}`;
+        // Reuse the existing ledger key for replacements. This updates one object in place,
+        // avoids a second ready object for the same Firestore document path, and preserves bucket accounting.
+        const newKey = previousStorageKey || `documents/${editDocForm.courseId}/${editDocForm.semesterId}/${editDocForm.unitId}/${Date.now()}_${safeName}`;
         setReplacementProgress({ percent: 0, phase: 'Uploading replacement document', fileName: replacementFile.name });
         replacement = await uploadManagedDocument(replacementFile, newKey, docPath, (progress) => setReplacementProgress({ percent: Math.min(95, Math.max(0, Number(progress.percent) || 0)), phase: progress.phase === 'finalizing' ? 'Regulator confirming provider storage and D1 readiness' : 'Uploading replacement', fileName: replacementFile.name }));
         if (!replacement.success) throw new Error(replacement.error || 'Replacement upload failed.');
