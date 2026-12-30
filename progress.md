@@ -542,3 +542,8 @@
 - Added a D1-backed atomic round-robin allocator for new managed document uploads. It initializes from the provider of the most recently uploaded ready private document, then alternates between Cloudflare R2 and Backblaze B2; if the preferred provider cannot accept the upload, the other verified, enabled provider is used as fallback. Since the latest existing document upload is in R2, the next new document is allocated to Backblaze B2.
 - Explicit bucket selection remains authoritative for thumbnails and replacements, keeping a document and its thumbnail in the source bucket and keeping replacements in the existing document bucket.
 - The three target PDF records were verified in production D1 and are currently all in R2. The thumbnail action is implemented but has not yet been executed in an authenticated admin browser session; do not mark the three thumbnails as generated until the action reports success and D1 confirms the three public thumbnail objects.
+
+
+## 2026-12-30 — Fix PDF.js thumbnail cleanup failure
+- Fixed the PDF first-page thumbnail renderer throwing `a.destroy is not a function`. The renderer now retains the PDF.js loading task and calls its supported `destroy()` method; it falls back to `PDFDocumentProxy.cleanup()` only when loading-task destruction is unavailable.
+- This fixes the cleanup-stage failure affecting both new PDF thumbnail generation and the three-textbook backfill. The change is committed to `main`; production thumbnail generation remains pending the frontend deployment and the authenticated admin action.
