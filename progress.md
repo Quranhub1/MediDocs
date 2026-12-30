@@ -494,3 +494,5 @@
 - Follow-up verification corrected the hierarchy order and removed the former semester-first state reference. Selecting an existing document populates the existing editor; saving or cancelling clears the dropdown selection so another document can be selected.
 
 - CI caught a JSX fragment boundary issue in the conditional Add new fields; corrected the fragment so upload fields and submit controls are rendered only for the explicit Add new selection. Also clarified PDF type-check operator precedence flagged by lint.
+
+- Follow-up lint cleanup parenthesized the PDF file-type guard; no change to the 30 MB upload cap or thumbnail rendering behavior.
