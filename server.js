@@ -245,7 +245,7 @@ app.get('/api/admin/storage/document-object', async (req, res) => {
     if (!actor) return;
     const documentPath = String(req.query.documentPath || '').trim();
     const parts = documentPath.split('/');
-    const validPath = parts.length === 8 && parts[0] === 'RESOURCES_STUDYPEDIA' && parts[2] === 'semesters' && parts[4] === 'courseunits' && parts[6] === 'documents' && parts.every((part) => part && part !== '.' && part !== '..' && !part.includes('\\\\'));
+    const validPath = parts.length === 8 && parts[0] === 'RESOURCES_STUDYPEDIA' && parts[2] === 'semesters' && parts[4] === 'courseunits' && parts[6] === 'documents' && parts.every((part) => part && part !== '.' && part !== '..' && !part.includes('\\'));
     if (!validPath) return res.status(400).json({ success: false, error: 'A valid MediDocs document path is required.' });
     const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\\/+$/, '');
     const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '').trim();
