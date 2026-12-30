@@ -1320,3 +1320,10 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Selecting a document now generates a thumbnail immediately, uploads it to the configured Cloudinary image service, previews the uploaded image, and fills the read-only Generated thumbnail URL field automatically. The document cannot be saved until the thumbnail URL is available; generation/upload failures are surfaced in the upload status.
 - Removed the manual thumbnail-file and URL entry workflow from the add-document form. The existing managed document upload path, 30,000,000-byte limit, storage regulator, and D1 registration are unchanged.
 - Verification: pending CI and Render deployment checks.
+
+
+## 2026-12-30 — PDF first-page thumbnail previews
+- Changed PDF thumbnail generation to render page 1 of the selected PDF with the project's bundled PDF.js runtime, then encode the rendered page as a compressed JPEG.
+- The existing automatic thumbnail upload and URL persistence flow remains in place; the generated URL now points to the actual first-page preview rather than a synthetic title card.
+- The source PDF is not modified. The 30,000,000-byte document upload limit and storage-regulator upload path are unchanged.
+- Verification: pending CI and Render deployment checks.
