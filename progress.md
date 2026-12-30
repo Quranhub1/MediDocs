@@ -634,3 +634,9 @@
 - Added an administrator-authenticated Express endpoint backed by a Cloudflare Storage Gateway D1 lookup. Before every replacement, the dashboard now resolves the current ready private object key by the exact Firestore document path and passes that key to the immutable replacement flow.
 - Kept the gateway duplicate guard, immutable object keys, previous-version retention, and bucket accounting intact. If D1 cannot identify one ready linked object, replacement stops with a clear error rather than creating a duplicate.
 - Deployment and real replacement-upload verification pending.
+
+
+## 2026-12-30 — Correct managed-storage lookup route startup syntax
+- Render build succeeded, but runtime startup failed because the newly added gateway URL trailing-slash regular expression was over-escaped in `server.js`. Corrected the expression and the document-path backslash validation.
+- Cloudflare Worker endpoint remains deployed with its original D1, R2, and secret bindings preserved.
+- Redeployment and live replacement upload verification pending.
