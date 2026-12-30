@@ -512,3 +512,9 @@
 - Uploaded the repository's verified `cloudflare/storage-gateway-worker.js` source through the script-content endpoint, preserving existing Worker configuration and bindings. Production Worker version 14 is now deployed at 100% and its deployed source confirms `MAX_BYTES = 30000000`.
 - Frontend and Express limits remain 30,000,000 bytes; Express parser retains 32 MB headroom. New upload and replacement checks reject files above 30,000,000 bytes.
 - This resolves the stale production Worker enforcement that was still returning the 25 MB limit.
+
+
+## 2026-12-30 — Prevent navigation stages from remaining on loading
+- Removed the dependency between the global full-screen loading gate and the latest-documents query. A delayed or stalled homepage resource-index request no longer blocks the entire app or course navigation; the latest-documents section can load independently.
+- Added an 8-second abort timeout to D1 resource-collection reads. If the D1 request stalls, the existing subscription flow now receives the timeout and falls back to the Firebase realtime listener instead of waiting indefinitely before fallback.
+- Existing per-stage semester/unit/document loading timeouts and retry messages remain in place.
