@@ -750,7 +750,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
         fileUrl: replacementUrl,
         filePath: replacementUrl,
         ...(replacement ? { documentPath: docPath, fileName: replacementFile.name, mimeType: replacementFile.type || 'application/octet-stream', contentType: replacementFile.type || 'application/octet-stream', requiresAuthenticatedContent: true, storageProvider: replacement.provider, storageBucketId: replacement.bucketId, storageObjectId: replacement.objectId, storageObjectKey: replacement.key, storageUploadState: 'ready' } : {}),
-        thumbnailUrl: editDocForm.thumbnailUrl || '',
         description: editDocForm.description || '',
         time: editDocForm.time,
         status: editDocForm.status
@@ -770,7 +769,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         fileUrl: replacement ? `medidocs-storage://${replacement.key}` : currentFileReference,
         filePath: replacement ? `medidocs-storage://${replacement.key}` : currentFileReference,
         ...(replacement ? { fileUrl: `medidocs-storage://${replacement.key}`, storageProvider: replacement.provider, storageBucketId: replacement.bucketId, storageObjectId: replacement.objectId, storageObjectKey: replacement.key, storageUploadState: 'ready', fileName: replacementFile.name, mimeType: replacementFile.type || 'application/octet-stream', contentType: replacementFile.type || 'application/octet-stream', requiresAuthenticatedContent: true } : {}),
-        thumbnailUrl: editDocForm.thumbnailUrl || '',
+        thumbnailUrl: item.thumbnailUrl || '',
         description: editDocForm.description || '',
         time: editDocForm.time,
         status: editDocForm.status
@@ -851,7 +850,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
           thumbnailStorageObjectKey: uploaded.key,
           thumbnailStorageVisibility: 'public'
         };
-        await updateDoc(docRef(db, target.documentPath), thumbnailMetadata);
         const catalogueResponse = await fetch('/api/admin/resources/thumbnail-metadata', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
@@ -859,7 +857,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         });
         const catalogueResult = await catalogueResponse.json().catch(() => ({}));
         if (!catalogueResponse.ok || !catalogueResult.success) {
-          throw new Error(target.title + ': thumbnail saved to Firestore and storage, but catalogue sync failed: ' + (catalogueResult.error || 'HTTP ' + catalogueResponse.status));
+          throw new Error(target.title + ': thumbnail is in Cloudflare storage, but Cloudflare D1 catalogue sync failed: ' + (catalogueResult.error || 'HTTP ' + catalogueResponse.status));
         }
         reportProgress(100, 'Thumbnail saved and published to document cards (' + (index + 1) + '/3)');
       }
@@ -998,7 +996,24 @@ const AdminDashboard = ({ user, onViewChange }) => {
       if (managedUpload) {
         setUploadProgress({ percent: 98, phase: 'Linking the verified storage object to the document catalogue', fileName: newDoc.documentFile.name });
         await setDoc(createdDocumentRef, documentData);
-        setUploadProgress({ percent: 100, phase: 'PDF and first-page thumbnail stored in the same bucket · catalogue linked', fileName: newDoc.documentFile.name, complete: true });
+        if (managedThumbnail) {
+          const thumbnailMetadata = {
+            thumbnailUrl: managedThumbnail.publicUrl,
+            thumbnailStorageProvider: managedThumbnail.provider,
+            thumbnailStorageBucketId: managedThumbnail.bucketId,
+            thumbnailStorageObjectId: managedThumbnail.objectId,
+            thumbnailStorageObjectKey: managedThumbnail.key,
+            thumbnailStorageVisibility: 'public'
+          };
+          const catalogueResponse = await fetch('/api/admin/resources/thumbnail-metadata', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await currentUser.getIdToken() },
+            body: JSON.stringify({ documentPath, ...thumbnailMetadata })
+          });
+          const catalogueResult = await catalogueResponse.json().catch(() => ({}));
+          if (!catalogueResponse.ok || !catalogueResult.success) throw new Error('PDF is saved, but Cloudflare D1 thumbnail metadata sync failed: ' + (catalogueResult.error || 'HTTP ' + catalogueResponse.status));
+        }
+        setUploadProgress({ percent: 100, phase: 'PDF and first-page thumbnail stored in the same bucket · Cloudflare catalogue linked', fileName: newDoc.documentFile.name, complete: true });
       } else {
         await addDoc(documentsRef, documentData);
       }
