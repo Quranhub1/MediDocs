@@ -890,7 +890,7 @@ const [statsLoading, setStatsLoading] = useState(true);
                     const documentUrl = getDocumentUrl(doc);
                     return (
                       <article key={doc.id} className="group flex h-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-xl dark:border-gray-700 dark:bg-gray-800">
-                        <div className="relative aspect-[16/10] overflow-hidden bg-gradient-to-br from-emerald-100 via-teal-100 to-cyan-100 dark:from-gray-700 dark:via-gray-800 dark:to-gray-700">
+                        <div className="relative aspect-[3/4] w-full overflow-hidden bg-white dark:bg-gray-900">
                           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-emerald-700 dark:text-emerald-300" aria-hidden="true">
                             <FileText className="h-12 w-12 opacity-80" />
                           </div>
@@ -899,7 +899,7 @@ const [statsLoading, setStatsLoading] = useState(true);
                               src={thumbnail}
                               alt={`${doc.title || 'Study document'} thumbnail`}
                               loading="lazy"
-                              className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                              className="absolute inset-0 h-full w-full object-contain object-center"
                               onError={(event) => { event.currentTarget.style.display = 'none'; }}
                             />
                           )}
