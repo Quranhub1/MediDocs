@@ -310,6 +310,33 @@ app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '
   }
 });
 
+
+
+app.delete('/api/admin/storage/documents', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const key = String(req.query.key || '').trim();
+    const documentPath = String(req.query.documentPath || '').trim();
+    const parts = documentPath.split('/');
+    const validPath = parts.length === 8 && parts[0] === 'RESOURCES_STUDYPEDIA' && parts[2] === 'semesters' && parts[4] === 'courseunits' && parts[6] === 'documents' && parts.every((part) => part && part !== '.' && part !== '..');
+    if (!key || key.length > 1024 || key.startsWith('/') || key.split('/').some((part) => !part || part === '.' || part === '..') || !validPath) return res.status(400).json({ success: false, error: 'A valid storage key and MediDocs document path are required.' });
+    const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\\/+$/, '');
+    const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '').trim();
+    if (!gateway || !secret) return res.status(503).json({ success: false, error: 'Private storage gateway authentication is not configured.' });
+    const target = new URL(gateway + '/v2/object');
+    target.searchParams.set('key', key);
+    const upstream = await fetch(target, { method: 'DELETE', headers: { Authorization: 'Bearer ' + secret }, redirect: 'error', signal: AbortSignal.timeout(60000) });
+    const result = await upstream.json().catch(() => ({}));
+    if (!upstream.ok || result.success !== true) return res.status(upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502).json({ success: false, error: String(result.error || 'Storage gateway deletion failed.').slice(0, 300), reconciliationRequired: result.reconciliationRequired === true });
+    try { await writeAdminAuditLog(actor, 'storage.document.deleted', 'storage_object', result.objectId || key, req, { key, documentPath, sizeBytes: result.sizeBytes || 0 }); } catch (auditError) { console.error('[ADMIN_STORAGE_DELETE] Audit log failed after confirmed deletion:', auditError?.message || auditError); }
+    return res.json({ success: true, deleted: true, objectId: result.objectId, key });
+  } catch (error) {
+    console.error('[ADMIN_STORAGE_DELETE] Request failed:', error?.message || error);
+    return res.status(502).json({ success: false, error: 'Unable to complete storage object deletion.' });
+  }
+});
+
 app.get('/api/admin/audit-logs', async (req, res) => {
   try {
     const actor = await authenticateAdminRequest(req, res);
