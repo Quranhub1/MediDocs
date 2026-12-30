@@ -625,4 +625,5 @@
 - The new object is uploaded into the same registered bucket, with full additional capacity reserved. The D1 finalization batch atomically unlinks the previous object and links the new object only after provider acceptance; Backblaze version IDs are recorded in the existing version ledger.
 - Previous provider objects and their version records are retained and remain accounted for. Automatic name-only deletion is deliberately not attempted; exact-version retirement remains a separate controlled cleanup operation.
 - Updated the Admin Dashboard to stop deleting the old object after replacement and to report the retained-version behavior.
-- Verification pending syntax checks, Cloudflare Worker deployment, Render deployment, and a real replacement upload.
+- Deployment verification: Cloudflare accepted the updated `medidocs-storage-gateway` module and published version `c4ee3a39-63a1-4f59-9b18-6676c7caa577` to 100% traffic; all existing secret, R2, and D1 bindings were confirmed intact. Render service `srv-d6stefia214c73c8co3g` deployed commit `331e7d9fac3cfd4fd66d2dffc371bf4a587ab4da` with status `live`.
+- Remaining verification: perform a real admin replacement upload and confirm the new document opens through the private CDN path. No production replacement upload has been attempted from this session.
