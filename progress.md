@@ -385,3 +385,12 @@
 - Source commits: Worker `f00bde9f451b23aa311a6c2a3c390b64a93f7bdf`; app `18c9e376425e373132a35e89b38aa5aa85b5b749`.
 - CI run `52578976332` was queued at the time of this entry. Do not deploy until CI passes. Once deployed, a fresh CPHA12 request will distinguish a missing Authorization header from an effective secret mismatch without exposing secrets.
 - No secrets, storage credentials, D1 rows, bucket contents, or Firestore rules were changed. Runtime delivery remains unresolved pending CI, deployment, and a fresh authenticated request.
+
+
+## 2026-12-30 — Deploy private-delivery authentication diagnostics
+- GitHub CI run `52578976332` completed successfully: resource projection regression tests, ESLint, production build, and build-output verification all passed.
+- Render production service is live on commit `84f7da5ef041636de0108652c0dd78aa88aa040d` (deploy `dep-dcpv5r8m7kps73bhjv9g`), including the Express-side non-disclosing gateway diagnostic logging.
+- Uploaded production Worker version 12 (`20c9ce9c-89a2-467b-a3c5-6b7553ab0f3e`) and deployed it at 100% traffic (deployment `abe945d9-def5-469b-8132-084cd4055b12`). Verified the active deployment and retained production D1, R2 `medidocs-files`, B2 configuration, and all four existing secret bindings. No secret values were read or changed.
+- A CPHA12 request at 2026-12-30T05:36:17Z still returned the generic 401 with `authDiagnostic: undefined`; it occurred before Worker version 12 was deployed at 05:37:01Z, so it does not exercise the new diagnostic.
+- The user's browser trace at 05:35Z shows Firestore `resource-exhausted` while the non-blocking `recordDocumentView` analytics transaction reads the per-document stats record. `MainContent.handleReadOnline` invokes that function without awaiting it, then independently sets the reader visible; this error is not proof of a blocked viewer or failed PDF byte request.
+- No Firestore rules, storage credentials, D1 rows, bucket contents, or document metadata were changed. Actual post-version-12 CPHA12 delivery remains unverified; inspect the next Render request log for `authDiagnostic` and gateway response status before further changes.
