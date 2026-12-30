@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   approveUserSubscription,
-  uploadThumbnail,
   uploadManagedDocument,
+  uploadManagedThumbnail,
   deleteManagedDocumentObject,
   listStorageFiles,
   deleteStorageFile,
@@ -795,7 +795,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const handleDocumentFileChange = async (e) => {
     const file = e.target.files?.[0] || null;
     if (!file) {
-      setNewDoc((current) => ({ ...current, documentFile: null, thumbnailUrl: '', title: '' }));
+      setNewDoc((current) => ({ ...current, documentFile: null, thumbnailUrl: '', thumbnailFile: null, title: '' }));
       setThumbnailPreview('');
       setThumbnailGenerating(false);
       setUploadProgress(null);
@@ -803,7 +803,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     }
     if (file.size > 30000000) {
       e.target.value = '';
-      setNewDoc((current) => ({ ...current, documentFile: null, thumbnailUrl: '', title: '' }));
+      setNewDoc((current) => ({ ...current, documentFile: null, thumbnailUrl: '', thumbnailFile: null, title: '' }));
       setThumbnailPreview('');
       setThumbnailGenerating(false);
       setUploadProgress({ percent: 0, failed: true, phase: 'File exceeds the 30 MB maximum. Choose a smaller file.' });
@@ -813,19 +813,15 @@ const AdminDashboard = ({ user, onViewChange }) => {
     setNewDoc((current) => ({ ...current, documentFile: file, title: current.title.trim() ? current.title : file.name, thumbnailUrl: '', thumbnailFile: null }));
     setThumbnailPreview('');
     setThumbnailGenerating(true);
-    setUploadProgress({ percent: 0, phase: 'Generating document thumbnail', fileName: file.name });
+    setUploadProgress({ percent: 0, phase: 'Rendering the PDF first page', fileName: file.name });
     try {
       const generated = await generateThumbnail(file, { title: file.name, courseId: newDoc.courseId });
       if (!generated.success || !generated.file) throw new Error(generated.error || 'Thumbnail generation failed.');
+      setNewDoc((current) => current.documentFile === file ? { ...current, thumbnailFile: generated.file, thumbnailUrl: '' } : current);
       setThumbnailPreview(generated.url || '');
-      setUploadProgress({ percent: 0, phase: 'Uploading generated thumbnail', fileName: file.name });
-      const uploaded = await uploadThumbnail(generated.file);
-      if (!uploaded.success || !uploaded.url) throw new Error(uploaded.error || 'Generated thumbnail upload failed.');
-      setNewDoc((current) => current.documentFile === file ? { ...current, thumbnailUrl: uploaded.url, thumbnailFile: null } : current);
-      setThumbnailPreview(uploaded.url);
-      setUploadProgress({ percent: 0, phase: 'Thumbnail generated and URL saved automatically', fileName: file.name });
+      setUploadProgress({ percent: 0, phase: 'First-page preview ready · it will be stored beside the PDF during upload', fileName: file.name });
     } catch (error) {
-      console.error('[AdminDashboard] Automatic thumbnail generation/upload failed:', error);
+      console.error('[AdminDashboard] PDF first-page thumbnail generation failed:', error);
       setUploadProgress({ percent: 0, failed: true, phase: 'Thumbnail generation failed: ' + error.message, fileName: file.name });
     } finally {
       setThumbnailGenerating(false);
@@ -843,8 +839,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
       alert('Choose a document file to upload to MediDocs storage or provide an existing document URL.');
       return;
     }
-    if (newDoc.documentFile && !newDoc.thumbnailUrl) {
-      alert('Wait for the automatic thumbnail generation and upload to finish before saving this document.');
+    if (newDoc.documentFile && !newDoc.thumbnailFile) {
+      alert('Wait for the PDF first-page thumbnail to finish generating before saving this document.');
       return;
     }
 
@@ -855,6 +851,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       const documentPath = createdDocumentRef.path;
       let fileUrl = (newDoc.fileUrl || newDoc.filePath || '').trim();
       let managedUpload = null;
+      let managedThumbnail = null;
 
       if (newDoc.documentFile) {
         if (newDoc.documentFile.size > 30000000) {
@@ -877,6 +874,15 @@ const AdminDashboard = ({ user, onViewChange }) => {
           throw new Error(message || 'Managed storage upload failed.');
         }
         fileUrl = `medidocs-storage://${managedUpload.key}`;
+
+        if (!newDoc.thumbnailFile) throw new Error('The PDF first-page thumbnail is missing.');
+        const thumbnailBase = newDoc.documentFile.name.replace(/\.pdf$/i, '').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-120) || 'document';
+        const thumbnailKey = `thumbnails/${newDoc.courseId}/${newDoc.semesterId}/${newDoc.unitId}/${Date.now()}_${thumbnailBase}_page-1.jpg`;
+        setUploadProgress({ percent: 95, phase: 'Saving the first-page thumbnail to the same storage bucket', fileName: newDoc.documentFile.name });
+        managedThumbnail = await uploadManagedThumbnail(newDoc.thumbnailFile, thumbnailKey, documentPath, managedUpload.bucketId, (progress) => {
+          setUploadProgress((current) => ({ ...(current || {}), percent: Math.min(98, Math.max(95, Number(progress.percent) || 95)), phase: 'Uploading PDF thumbnail to the document storage bucket' }));
+        });
+        if (!managedThumbnail.success || !managedThumbnail.publicUrl) throw new Error(managedThumbnail.error || 'Thumbnail storage upload failed.');
       }
 
       if (!managedUpload) {
@@ -888,7 +894,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         }
       }
 
-      const thumbnailUrl = newDoc.thumbnailUrl || '';
+      const thumbnailUrl = managedThumbnail?.publicUrl || newDoc.thumbnailUrl || '';
 
       const documentData = {
         title: newDoc.title.trim(),
@@ -902,6 +908,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
           requiresAuthenticatedContent: true
         } : {}),
         thumbnailUrl: thumbnailUrl || '',
+        ...(managedThumbnail ? { thumbnailStorageProvider: managedThumbnail.provider, thumbnailStorageBucketId: managedThumbnail.bucketId, thumbnailStorageObjectId: managedThumbnail.objectId, thumbnailStorageObjectKey: managedThumbnail.key, thumbnailStorageVisibility: 'public' } : {}),
         description: newDoc.description.trim(),
         time: newDoc.time,
         status: newDoc.status,
@@ -918,7 +925,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       if (managedUpload) {
         setUploadProgress({ percent: 98, phase: 'Linking the verified storage object to the document catalogue', fileName: newDoc.documentFile.name });
         await setDoc(createdDocumentRef, documentData);
-        setUploadProgress({ percent: 100, phase: 'Upload complete · stored, registered and linked', fileName: newDoc.documentFile.name, complete: true });
+        setUploadProgress({ percent: 100, phase: 'PDF and first-page thumbnail stored in the same bucket · catalogue linked', fileName: newDoc.documentFile.name, complete: true });
       } else {
         await addDoc(documentsRef, documentData);
       }
@@ -1807,12 +1814,12 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           </div>
                         )}
                         {thumbnailPreview && <img src={thumbnailPreview} alt="Automatically generated document thumbnail preview" className="mt-3 h-24 w-36 rounded-lg object-cover border" />}
-                        <p className="text-xs text-gray-500 mt-1">The thumbnail is generated from the selected file and uploaded automatically. Document files are allocated to MediDocs R2 or Backblaze B2 by the storage regulator.</p>
+                        <p className="text-xs text-gray-500 mt-1">The preview is rendered from PDF page 1, then stored in the same R2 or Backblaze bucket selected for the PDF.</p>
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Generated thumbnail URL</label>
                         <input type="url" value={newDoc.thumbnailUrl} readOnly className="w-full px-4 py-2 border border-gray-200 rounded-lg bg-gray-50 text-gray-600" placeholder="Generated automatically after file selection" />
-                        <p className="text-xs text-gray-500 mt-1">This URL is populated automatically after the thumbnail is generated and uploaded.</p>
+                        <p className="text-xs text-gray-500 mt-1">The bucket URL is populated automatically after the PDF and its thumbnail are stored.</p>
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Status</label>
