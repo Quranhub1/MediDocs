@@ -2473,6 +2473,52 @@ app.post('/api/resources/thumbnail', async (req, res) => {
   }
 });
 
+
+
+// Sync administrator-generated preview metadata into the D1 catalogue that serves document cards.
+// Firestore remains the source of the document metadata edit; D1 receives only this whitelisted preview patch.
+app.post('/api/admin/resources/thumbnail-metadata', async (req, res) => {
+  try {
+    const decodedToken = await authenticateAdminRequest(req, res);
+    if (!decodedToken) return;
+    const documentPath = typeof req.body?.documentPath === 'string' ? req.body.documentPath.trim() : '';
+    const thumbnailUrl = typeof req.body?.thumbnailUrl === 'string' ? req.body.thumbnailUrl.trim() : '';
+    const objectKey = typeof req.body?.thumbnailStorageObjectKey === 'string' ? req.body.thumbnailStorageObjectKey.trim() : '';
+    const pathParts = documentPath.split('/');
+    const validPath = pathParts.length === 8 &&
+      pathParts[0] === 'RESOURCES_STUDYPEDIA' &&
+      pathParts[2] === 'semesters' &&
+      pathParts[4] === 'courseunits' &&
+      pathParts[6] === 'documents' &&
+      pathParts.every((part) => part && part !== '.' && part !== '..');
+    let parsedUrl;
+    try { parsedUrl = new URL(thumbnailUrl); } catch { parsedUrl = null; }
+    if (!validPath || !parsedUrl || parsedUrl.protocol !== 'https:' || !objectKey.startsWith('thumbnails/') ||
+        !/^[A-Za-z0-9_-]{1,128}$/.test(String(req.body?.thumbnailStorageBucketId || '')) ||
+        req.body?.thumbnailStorageVisibility !== 'public') {
+      return res.status(400).json({ success: false, error: 'Invalid public thumbnail metadata' });
+    }
+    await d1Client.writeDocument(documentPath, {
+      thumbnailUrl: parsedUrl.toString(),
+      thumbnailStorageProvider: String(req.body?.thumbnailStorageProvider || ''),
+      thumbnailStorageBucketId: String(req.body.thumbnailStorageBucketId),
+      thumbnailStorageObjectId: String(req.body?.thumbnailStorageObjectId || ''),
+      thumbnailStorageObjectKey: objectKey,
+      thumbnailStorageVisibility: 'public'
+    }, true);
+    app.locals.invalidateD1ResourceIndex?.();
+    try {
+      await writeAdminAuditLog(decodedToken, 'document.thumbnail_catalogue_synced', 'document', documentPath, req);
+    } catch (auditError) {
+      console.error('[ADMIN_AUDIT] Thumbnail catalogue sync audit failed:', auditError?.message || auditError);
+    }
+    return res.json({ success: true, documentPath });
+  } catch (error) {
+    console.error('[THUMBNAIL] D1 catalogue sync failed:', error?.message || error);
+    return res.status(500).json({ success: false, error: 'Unable to sync thumbnail metadata to the document catalogue' });
+  }
+});
+
 app.get('/api/resources/count', async (req, res) => {
   if (resourceCountCache.value !== null && Date.now() - resourceCountCache.cachedAt < RESOURCE_COUNT_CACHE_MS) {
     return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true });
