@@ -1,5 +1,5 @@
-const THUMBNAIL_SIZE = 200;
-const THUMBNAIL_QUALITY = 0.8;
+const THUMBNAIL_SIZE = 1200;
+const THUMBNAIL_QUALITY = 0.92;
 
 const COURSE_COLORS = {
   medicine: 'from-emerald-500 to-teal-600',
@@ -174,7 +174,7 @@ export const generatePdfFirstPageThumbnail = async (file) => {
     if (!pdf.numPages) throw new Error('The PDF does not contain any pages.');
     const page = await pdf.getPage(1);
     const baseViewport = page.getViewport({ scale: 1 });
-    const scale = Math.min(1.5, 480 / baseViewport.width);
+    const scale = Math.min(2.5, 1200 / baseViewport.width);
     const viewport = page.getViewport({ scale });
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d', { alpha: false });
@@ -187,7 +187,7 @@ export const generatePdfFirstPageThumbnail = async (file) => {
     await page.render({ canvasContext: context, viewport }).promise;
 
     const blob = await new Promise((resolve, reject) => {
-      canvas.toBlob((value) => value ? resolve(value) : reject(new Error('Could not encode the PDF first-page preview.')), 'image/jpeg', 0.82);
+      canvas.toBlob((value) => value ? resolve(value) : reject(new Error('Could not encode the PDF first-page preview.')), 'image/jpeg', 0.92);
     });
     const safeBaseName = file.name.replace(/\\.pdf$/i, '').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-120) || 'document';
     const thumbnailFile = new File([blob], safeBaseName + '_page-1.jpg', { type: 'image/jpeg', lastModified: Date.now() });
