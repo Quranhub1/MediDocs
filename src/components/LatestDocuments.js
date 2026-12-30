@@ -28,7 +28,12 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
     }
   };
 
-  const getThumbnailUrl = (doc) => doc.thumbnailUrl || doc.thumbnail || null;
+  // The canonical preview URL is published by the Cloudflare D1 catalogue.
+  // Read legacy field aliases for records already migrated into D1.
+  const getThumbnailUrl = (doc) => [
+    doc?.thumbnailUrl, doc?.thumbnail_url, doc?.thumbnailURL,
+    doc?.thumbnail, doc?.previewUrl, doc?.coverImageUrl
+  ].find((value) => typeof value === 'string' && value.trim())?.trim() || null;
 
   const convertToDate = (timestamp) => {
     if (!timestamp) return new Date(0);
