@@ -1036,10 +1036,13 @@ export const uploadManagedDocument = async (file, objectKey, documentPath, onPro
   try {
     const currentUser = auth?.currentUser;
     if (!currentUser) return { success: false, error: 'Sign in is required to upload documents.' };
-    if (!file || !objectKey || !documentPath) return { success: false, error: 'A file, object key, and document path are required.' };
+    if (!file || !objectKey || (!documentPath && !options.allowUnlinkedAsset)) return { success: false, error: 'A file, object key, and document path are required.' };
     if (file.size > 50000000) return { success: false, error: 'Maximum upload size is 50 MB.' };
     const token = await currentUser.getIdToken();
-    const params = new URLSearchParams({ key: objectKey, documentPath });
+    const params = new URLSearchParams({ key: objectKey });
+    // Public assets such as thumbnails have their own storage keys and must not
+    // be linked as a second managed document object for the source PDF path.
+    if (documentPath) params.set('documentPath', documentPath);
     if (options.bucketId) params.set('bucketId', options.bucketId);
     if (options.visibility === 'public') params.set('visibility', 'public');
     onProgress({ percent: 0, phase: 'uploading' });
@@ -1081,10 +1084,16 @@ export const uploadManagedDocument = async (file, objectKey, documentPath, onPro
   }
 };
 
-// Store the generated PDF preview in the same registered provider bucket as its source document.
+// Store a public preview as a separate asset in the source document's provider bucket.
+// It deliberately has no document_path: the PDF already owns that unique relationship.
 export const uploadManagedThumbnail = async (file, objectKey, documentPath, bucketId, onProgress = () => {}) => {
   if (!bucketId) return { success: false, error: 'The source document storage bucket is required for its thumbnail.' };
-  return uploadManagedDocument(file, objectKey, documentPath, onProgress, { bucketId, visibility: 'public' });
+  if (!documentPath) return { success: false, error: 'The source document path is required to locate its storage bucket.' };
+  return uploadManagedDocument(file, objectKey, '', onProgress, {
+    bucketId,
+    visibility: 'public',
+    allowUnlinkedAsset: true
+  });
 };
 
 // Upload document to Firebase Storage
