@@ -78,7 +78,7 @@ const fetchResourceCollection = async (resourcePath) => {
     window.clearTimeout(timeoutId);
   }
 };
-const subscribeToResourceCollection = (resourcePath, onData, onError, normalize = (items) => items) => {
+const subscribeToResourceCollection = (resourcePath, onData, onError, normalize = (items) => items, normalizeFirestore = normalize) => {
   let disposed = false, timer = null, unsubscribe = null;
   const loadD1 = async () => {
     try {
@@ -104,7 +104,7 @@ const subscribeToResourceCollection = (resourcePath, onData, onError, normalize 
       return;
     }
     unsubscribe = onSnapshot(collection(db, resourcePath), (snapshot) => {
-      if (!disposed) onData(normalize(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))));
+      if (!disposed) onData(normalizeFirestore(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))));
     }, (error) => {
       console.error('[REALTIME] Resource collection listener failed:', error);
       if (!disposed && onError) onError(error);
@@ -243,7 +243,16 @@ export const subscribeToDocuments = (courseId, semesterId, unitId, onData, onErr
       createdAtDate: convertTimestamp(data.createdAt)
     })).filter((item) => item.status !== 'deleted');
     onData(documents);
-  }, onError);
+  }, onError, (items) => items.map((item) => ({
+    ...item,
+    thumbnailUrl: [
+      item.thumbnailUrl, item.thumbnail, item.thumbnailURL,
+      item.thumbnail_url, item.previewUrl, item.coverImageUrl
+    ].find((value) => typeof value === 'string' && value.trim())?.trim() || ''
+  })), (items) => items.map((item) => {
+    const { thumbnailUrl, thumbnail, thumbnailURL, thumbnail_url, previewUrl, coverImageUrl, ...document } = item;
+    return { ...document, thumbnailUrl: '' };
+  }));
 };
 
 
