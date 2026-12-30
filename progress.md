@@ -646,3 +646,10 @@
 - Render runtime logs showed the previous startup correction had not actually removed the extra escaping: `server.js` line 250 still contained an invalid regular expression and Node exited with `SyntaxError: Unexpected token ','`.
 - Rewrote the gateway URL normalization expression to the valid `/\\/+$/` JavaScript regex and corrected document-path backslash validation. The change is committed to `main`.
 - The preceding Render deployment is not live; wait for the new commit's deployment and inspect runtime startup logs before testing document replacement.
+
+
+## 2026-12-30 — Remove visible SEO shell content and investigate replacement failure
+- Confirmed the unexpected "Explore health sciences study materials" section was hard-coded in `public/index.html` immediately after the empty React root. Since it was ordinary visible HTML, browsers displayed it while the React bundle was still loading. Removed that visible footer and its CSS from the initial HTML shell; SEO metadata remains in the document head and dedicated SEO routes remain unchanged.
+- Render deployment `dep-dcqgt8tbedkc73fibin0` is live on commit `79bff62f6b471019c5f0ccbc696220848db2ffb1`. The managed-storage lookup endpoint exists in the current Worker source, but production replacement is still not verified. Continue by checking the live Worker version/route and the exact admin request failure before changing replacement logic again.
+- Render application logs also show repeated Firestore `RESOURCE_EXHAUSTED: Quota exceeded` errors from SEO catalogue refresh and activity tracking. This is a separate production issue that may affect data-loading reliability and requires its own query/read-rate investigation.
+- SEO shell fix committed separately; deployment and browser verification pending. Document replacement remains unresolved; no existing storage objects were deleted.
