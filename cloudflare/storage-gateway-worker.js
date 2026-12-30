@@ -537,6 +537,12 @@ async function dynamicObject(request,env,url) {
     ).bind(key).first();
     if(existing?.state==="pending") return json({success:false,error:"This object is already being updated. Retry shortly."},409);
     if(isVersionedS3Provider(existing?.provider)) return json({success:false,error:"Versioned S3 objects cannot be overwritten until prior versions can be safely retired and accounted for."},409);
+    if(documentPath && !existing) {
+      const linked=await env.MEDIDOCS_STORAGE_DB.prepare(
+        "SELECT id,object_key FROM medidocs_storage_objects WHERE document_path=? AND visibility='private' AND state='ready' LIMIT 1"
+      ).bind(documentPath).first();
+      if(linked) return json({success:false,error:"This document already has a managed storage object. Replace the existing object using its current storage key instead of creating another copy.",existingObjectId:linked.id},409);
+    }
     const oldSize=Number(existing?.size_bytes||0);
     const usageDelta=bytes.byteLength-oldSize;
     const reserveBytes=Math.max(0,usageDelta);
@@ -1008,7 +1014,7 @@ export default {
       const documentPath=String(deliveryClaims?.documentPath||url.searchParams.get("documentPath")||"");
       if(!documentPath||documentPath.length>1024||documentPath.split("/").some(part=>!part||part==="."||part===".."||/[\\\\?#]/.test(part))) return json({success:false,error:"A valid document path is required."},400);
       try {
-        const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT id,object_key,updated_at FROM medidocs_storage_objects WHERE document_path=? AND state='ready' AND visibility='private' LIMIT 1").bind(documentPath).first();
+        const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT id,object_key,updated_at FROM medidocs_storage_objects WHERE document_path=? AND state='ready' AND visibility='private' ORDER BY updated_at DESC LIMIT 1").bind(documentPath).first();
         if(!row?.id||!row?.object_key) return json({success:false,error:"Private document is not registered in the storage ledger."},404);
 
         // Express verifies Firebase identity, subscription eligibility, and free-view
