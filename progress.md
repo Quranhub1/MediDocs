@@ -604,3 +604,8 @@
 - Verification pending CI, Render deployment, and a production upload test confirming the separate progress bars and Cloudflare-only card preview path.
 
 - Follow-up cleanup removed the retired client-side preview state and manual thumbnail-file fields; thumbnail rendering now exists only inside the post-upload pipeline.
+
+## 2026-12-30 — Improve document thumbnail clarity and card fit
+- Increased generated thumbnail output to 1200px target width and JPEG quality 0.92; PDF first-page rendering now uses a higher-resolution scale capped at 2.5.
+- Updated course document cards and Latest Documents previews to use full-width portrait frames with centered `object-fit: contain`, preventing first-page content from being cropped while keeping the preview flush to the card edges.
+- Production verification pending deployment and visual review on desktop and mobile.
