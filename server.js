@@ -321,7 +321,7 @@ app.delete('/api/admin/storage/documents', async (req, res) => {
     const parts = documentPath.split('/');
     const validPath = parts.length === 8 && parts[0] === 'RESOURCES_STUDYPEDIA' && parts[2] === 'semesters' && parts[4] === 'courseunits' && parts[6] === 'documents' && parts.every((part) => part && part !== '.' && part !== '..');
     if (!key || key.length > 1024 || key.startsWith('/') || key.split('/').some((part) => !part || part === '.' || part === '..') || !validPath) return res.status(400).json({ success: false, error: 'A valid storage key and MediDocs document path are required.' });
-    const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\\/+$/, '');
+    const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\/+$/, '');
     const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '').trim();
     if (!gateway || !secret) return res.status(503).json({ success: false, error: 'Private storage gateway authentication is not configured.' });
     const target = new URL(gateway + '/v2/object');
