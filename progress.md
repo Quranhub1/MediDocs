@@ -1,3 +1,11 @@
+## 2026-12-30 — Add automatic live administrator catalogue refresh
+- Added an immediate authenticated live catalogue refresh when the Admin Dashboard opens.
+- Added automatic refresh every 30 seconds while the dashboard tab is visible, plus refresh on browser focus and when the tab becomes visible again.
+- Prevented overlapping refresh requests and clear the interval/listeners when the dashboard unmounts.
+- Refreshes use the authenticated no-store admin endpoint; no cached catalogue response is used.
+- Deployment and production behaviour verification pending.
+
+
 ## 2026-12-30 — Remove administrator profile cache
 - Removed the five-minute administrator profile response cache so admin-status/profile reads also reflect the current authenticated account record.
 - Administrator data endpoints now avoid server-side stale response caches; the public catalogue cache remains isolated from authenticated admin catalogue reads.
