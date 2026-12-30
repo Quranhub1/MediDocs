@@ -1334,3 +1334,9 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - The thumbnail is a distinct public image object with its own D1 ledger entry and object key. Its Cloudflare Worker public-asset URL is stored in the catalogue's `thumbnailUrl`; the Firestore document also records thumbnail provider, bucket, object ID, object key, and visibility metadata.
 - Render remains a request proxy only and is not used as thumbnail storage. The existing 30,000,000-byte PDF ceiling remains unchanged.
 - Verification pending CI, production deployment, and a live same-bucket upload check.
+
+
+## 2026-12-30 — Correct document upload hierarchy controls
+- Reordered the Admin Add Document form so Semester is selected first, then Course, then Course Unit, then filename/title and file upload.
+- The semester list is built from the full hierarchy; course choices are filtered to courses containing the chosen semester. The selected course resolves the actual course-scoped semester ID used by Firestore and storage object paths. Dependent selections reset when a parent selection changes, and submission validates the hierarchy pairing.
+- Verification pending CI and production deployment.
