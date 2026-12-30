@@ -1724,11 +1724,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
                   </div>
                 </div>
 
-                <div className="bg-gradient-to-br from-blue-50 via-sky-50 to-white rounded-xl shadow-md p-6 border border-blue-200 ring-1 ring-blue-100">
+                <div className="bg-gradient-to-br from-blue-50 via-sky-50 to-white dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 rounded-xl shadow-md p-6 border border-blue-200 dark:border-slate-700 ring-1 ring-blue-100 dark:ring-slate-800">
                   <h3 className="text-lg font-semibold text-blue-950 mb-2">Add Document Entry</h3>
-                  <p className="text-sm text-gray-500 mb-6">Create a document entry. Uploaded files are sent through the MediDocs storage regulator and registered in D1 before the entry is saved.</p>
+                  <p className="text-sm text-gray-600 dark:text-slate-300 mb-6">Create a document entry. Uploaded files are sent through the MediDocs storage regulator and registered in D1 before the entry is saved.</p>
                   {(uploadProgress || thumbnailProgress) && (
-                    <div className="mb-6 space-y-4 rounded-xl border border-blue-200 bg-white/90 p-4 shadow-sm" role="status" aria-live="polite">
+                    <div className="mb-6 space-y-4 rounded-xl border border-blue-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800 p-4 shadow-sm" role="status" aria-live="polite">
                       {uploadProgress && (
                         <div>
                           <div className="mb-3 flex items-center justify-between gap-3">
@@ -1747,7 +1747,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           <p className={`mt-2 text-xs ${uploadProgress.failed ? 'text-red-600' : 'text-blue-900'}`}>{uploadProgress.phase}</p>
                         </div>
                       )}
-                      {thumbnailProgress && (
+                      {thumbnailProgress && (uploadProgress?.complete || uploadProgress?.failed) && (
                         <div className="border-t border-blue-100 pt-4">
                           <div className="mb-3 flex items-center justify-between gap-3">
                             <div className="min-w-0">
@@ -1770,28 +1770,28 @@ const AdminDashboard = ({ user, onViewChange }) => {
                   <form onSubmit={addDocument} className="space-y-5">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Course *</label>
-                        <select value={newDoc.courseId} onChange={(e) => { setNewDoc((current) => ({ ...current, courseId: e.target.value, semesterId: '', unitId: '' })); setSelectedDocumentId(''); setEditingDocument(null); }} className="w-full px-4 py-2 border border-gray-200 rounded-lg" required>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-slate-200 mb-2">Course *</label>
+                        <select value={newDoc.courseId} onChange={(e) => { setNewDoc((current) => ({ ...current, courseId: e.target.value, semesterId: '', unitId: '' })); setSelectedDocumentId(''); setEditingDocument(null); }} className="w-full px-4 py-2 border border-gray-200 dark:border-slate-600 rounded-lg dark:bg-slate-800 dark:text-slate-100" required>
                           <option value="">Select course</option>
                           {courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}
                         </select>
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Semester *</label>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-slate-200 mb-2">Semester *</label>
                         <select value={newDoc.semesterId} onChange={(e) => { setNewDoc((current) => ({ ...current, semesterId: e.target.value, unitId: '' })); setSelectedDocumentId(''); setEditingDocument(null); }} className="w-full px-4 py-2 border border-gray-200 rounded-lg" disabled={!newDoc.courseId} required>
                           <option value="">Select semester</option>
                           {visibleSemesters.map((semester) => <option key={semester.id} value={semester.id}>{semester.name}</option>)}
                         </select>
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Course Unit *</label>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-slate-200 mb-2">Course Unit *</label>
                         <select value={newDoc.unitId} onChange={(e) => { setNewDoc((current) => ({ ...current, unitId: e.target.value })); setSelectedDocumentId(''); setEditingDocument(null); }} className="w-full px-4 py-2 border border-gray-200 rounded-lg" disabled={!newDoc.semesterId} required>
                           <option value="">Select course unit</option>
                           {visibleUnits.map((unit) => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
                         </select>
                       </div>
                       <div className="md:col-span-2">
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Document *</label>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-slate-200 mb-2">Document *</label>
                         <select value={selectedDocumentId} onChange={(e) => {
                           const value = e.target.value;
                           setSelectedDocumentId(value);
