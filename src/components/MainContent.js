@@ -70,6 +70,8 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [selectedPaymentPlan, setSelectedPaymentPlan] = useState('monthly');
   const [courses, setCourses] = useState([]);
+  const [courseSearch, setCourseSearch] = useState('');
+  const [documentSearch, setDocumentSearch] = useState('');
   const [latestDocuments, setLatestDocuments] = useState([]);
   const [resourceRefreshKey, setResourceRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -387,6 +389,7 @@ const [statsLoading, setStatsLoading] = useState(true);
   }, [selectedCourse?.id, selectedSemester?.id, contentRetryKey]);
 
   const handleUnitClick = (unit) => {
+    setDocumentSearch('');
     setSelectedUnit(unit);
     setDocuments([]);
     setSubLoading(true);
@@ -757,6 +760,17 @@ const [statsLoading, setStatsLoading] = useState(true);
     return <div className="min-h-[60vh] flex items-center justify-center bg-gray-50 dark:bg-dark-bg"><div className="text-center max-w-md mx-auto p-8"><div className="w-20 h-20 mx-auto bg-emerald-100 dark:bg-emerald-900/30 rounded-full flex items-center justify-center mb-6"><svg className="w-10 h-10 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6H6v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg></div><h2 className="text-2xl font-bold text-gray-800 dark:text-dark-text mb-4">Login Required</h2><p className="text-gray-600 dark:text-dark-muted mb-6">Please log in or create an account to access this study feature. You can browse MediDocs, read about the platform, and review our privacy policy without an account.</p><div className="flex gap-4 justify-center"><button onClick={onLoginClick} className="px-6 py-3 bg-emerald-500 text-white rounded-xl font-medium hover:bg-emerald-600 transition-colors">Login</button><button onClick={onRegisterClick} className="px-6 py-3 bg-white text-emerald-600 border-2 border-emerald-500 rounded-xl font-medium hover:bg-emerald-50 transition-colors">Register</button></div></div></div>;
   }
 
+  const normalizedCourseSearch = courseSearch.trim().toLocaleLowerCase();
+  const filteredCourses = normalizedCourseSearch
+    ? courses.filter((course) => [course.name, course.code, course.courseCode, course.courseId, course.description, course.level, course.qualification]
+      .some((value) => String(value || '').toLocaleLowerCase().includes(normalizedCourseSearch)))
+    : courses;
+  const normalizedDocumentSearch = documentSearch.trim().toLocaleLowerCase();
+  const filteredDocuments = normalizedDocumentSearch
+    ? documents.filter((doc) => [doc.title, doc.name, doc.description, doc.fileName, doc.fileType]
+      .some((value) => String(value || '').toLocaleLowerCase().includes(normalizedDocumentSearch)))
+    : documents;
+
   let content;
   switch (view) {
     case 'courses':
@@ -803,7 +817,16 @@ const [statsLoading, setStatsLoading] = useState(true);
                 </div>
               </div>
 
-              <CourseGrid courses={courses} onBrowseClick={handleCourseClick} />
+              <div className="mb-6 mx-auto max-w-3xl">
+                <label htmlFor="course-catalog-search" className="mb-2 block text-sm font-semibold text-gray-700 dark:text-gray-200">Search courses</label>
+                <div className="relative">
+                  <svg className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="11" cy="11" r="7" strokeWidth="2" /><path d="m16 16 4 4" strokeWidth="2" strokeLinecap="round" /></svg>
+                  <input id="course-catalog-search" type="search" value={courseSearch} onChange={(event) => setCourseSearch(event.target.value)} placeholder="Search by course name, code or description..." className="w-full rounded-xl border border-emerald-200 bg-white py-3 pl-12 pr-4 text-gray-900 shadow-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 dark:border-gray-600 dark:bg-gray-800 dark:text-white dark:focus:ring-emerald-900" />
+                  {courseSearch && <button type="button" onClick={() => setCourseSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-gray-700">Clear</button>}
+                </div>
+                <p className="mt-2 text-xs text-gray-500 dark:text-gray-400" aria-live="polite">{filteredCourses.length} {filteredCourses.length === 1 ? 'course' : 'courses'} found</p>
+              </div>
+              <CourseGrid courses={filteredCourses} onBrowseClick={handleCourseClick} emptyMessage={normalizedCourseSearch ? 'No courses match your search. Try another course name or code.' : undefined} />
             </div>
           </div>
         </div>
@@ -836,8 +859,17 @@ const [statsLoading, setStatsLoading] = useState(true);
                   {selectedUnit?.name || 'Documents'}
                 </h2>
                 <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-                  {documents.length} {documents.length === 1 ? 'study resource' : 'study resources'}
+                  {filteredDocuments.length} {filteredDocuments.length === 1 ? 'study resource' : 'study resources'}
                 </p>
+              </div>
+
+              <div className="mb-6 max-w-3xl">
+                <label htmlFor="document-library-search" className="mb-2 block text-sm font-semibold text-gray-700 dark:text-gray-200">Search documents</label>
+                <div className="relative">
+                  <svg className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="11" cy="11" r="7" strokeWidth="2" /><path d="m16 16 4 4" strokeWidth="2" strokeLinecap="round" /></svg>
+                  <input id="document-library-search" type="search" value={documentSearch} onChange={(event) => setDocumentSearch(event.target.value)} placeholder="Search by document title or description..." className="w-full rounded-xl border border-emerald-200 bg-white py-3 pl-12 pr-4 text-gray-900 shadow-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 dark:border-gray-600 dark:bg-gray-800 dark:text-white dark:focus:ring-emerald-900" />
+                  {documentSearch && <button type="button" onClick={() => setDocumentSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-gray-700">Clear</button>}
+                </div>
               </div>
 
               {subLoading ? (
@@ -849,8 +881,8 @@ const [statsLoading, setStatsLoading] = useState(true);
                   <p className="text-amber-800 dark:text-amber-200">{subLoadError}</p>
                   <button type="button" onClick={() => setContentRetryKey((key) => key + 1)} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700">Retry loading documents</button>
                 </div>
-              ) : documents.length > 0 ? (
-                <VirtualizedDocumentGrid items={documents} renderItem={(doc) => {
+              ) : filteredDocuments.length > 0 ? (
+                <VirtualizedDocumentGrid items={filteredDocuments} renderItem={(doc) => {
                     const thumbnail = getDocumentThumbnail(doc);
                     const documentUrl = getDocumentUrl(doc);
                     return (
@@ -910,7 +942,8 @@ const [statsLoading, setStatsLoading] = useState(true);
               ) : (
                 <div className="rounded-2xl border border-dashed border-gray-300 bg-white/70 px-6 py-12 text-center dark:border-gray-700 dark:bg-gray-800/60">
                   <FileText className="mx-auto h-10 w-10 text-gray-400" aria-hidden="true" />
-                  <p className="mt-3 font-semibold text-gray-800 dark:text-gray-200">No documents found for this course unit.</p>
+                  <p className="mt-3 font-semibold text-gray-800 dark:text-gray-200">{normalizedDocumentSearch ? 'No documents match your search.' : 'No documents found for this course unit.'}</p>
+                  {normalizedDocumentSearch && <button type="button" onClick={() => setDocumentSearch('')} className="mt-3 text-sm font-semibold text-emerald-700 underline dark:text-emerald-300">Clear search</button>}
                 </div>
               )}
             </div>
