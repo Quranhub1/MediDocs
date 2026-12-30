@@ -826,7 +826,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     }
     setAddingDoc(true);
     setUploadProgress({ percent: 0, phase: 'Preparing secure upload', fileName: newDoc.documentFile.name });
-    setThumbnailProgress(null);
+    setThumbnailProgress({ percent: 0, phase: 'Queued · thumbnail generation will start automatically after the document is stored', fileName: newDoc.documentFile.name });
     try {
       const selectedSemester = semesters.find((item) => item.courseId === newDoc.courseId && item.id === newDoc.semesterId);
       if (!selectedSemester) throw new Error('The selected semester does not belong to the selected course. Please select it again.');
@@ -921,7 +921,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
       handleTabChange('documents');
       loadData();
     } catch (error) {
-      setUploadProgress((current) => ({ ...(current || {}), phase: 'PDF upload failed · ' + error.message, failed: true }));
+      setUploadProgress((current) => ({ ...(current || {}), phase: 'Document upload or registration failed · ' + error.message, failed: true }));
+      setThumbnailProgress((current) => current?.complete || current?.failed ? current : ({ ...(current || {}), percent: 0, phase: 'Thumbnail generation was not started because document upload/registration did not complete.', failed: true, fileName: newDoc.documentFile?.name || 'Document preview' }));
       console.error('Error adding document:', error);
       alert('Failed to add document: ' + error.message);
     } finally {
