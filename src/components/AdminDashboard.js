@@ -243,7 +243,31 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const RESOURCE_COUNTS_CACHE_KEY = 'medidocs_admin_resource_counts_v1';
 
   const loadData = useCallback(async () => {
-    console.info('[REALTIME] Admin dashboard refresh is listener-driven; no manual reload required.');
+    const response = await fetch('/api/resources/index?limit=10000&refresh=1');
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) throw new Error(result.error || 'The document catalogue could not be refreshed.');
+    const allDocs = Array.isArray(result.data) ? result.data.map((item) => ({ ...item, fullPath: item.fullPath || '' })) : [];
+    const courseMap = new Map((Array.isArray(result.courses) ? result.courses : []).map((item) => [String(item.id), item]));
+    const semesterMap = new Map((Array.isArray(result.semesters) ? result.semesters : []).map((item) => [String(item.courseId) + '/' + String(item.id), item]));
+    const unitMap = new Map((Array.isArray(result.units) ? result.units : []).map((item) => [String(item.courseId) + '/' + String(item.semesterId) + '/' + String(item.id), item]));
+    allDocs.forEach((item) => {
+      const courseId = String(item.courseId || item.course || item.courseName || '');
+      const semesterId = String(item.semesterId || item.semester || item.semesterName || '');
+      const unitId = String(item.unitId || item.unit || item.unitName || '');
+      if (courseId && !courseMap.has(courseId)) courseMap.set(courseId, { id: courseId, name: item.courseName || item.course || courseId });
+      if (courseId && semesterId && !semesterMap.has(courseId + '/' + semesterId)) semesterMap.set(courseId + '/' + semesterId, { id: semesterId, name: item.semesterName || item.semester || semesterId, courseId });
+      if (courseId && semesterId && unitId && !unitMap.has(courseId + '/' + semesterId + '/' + unitId)) unitMap.set(courseId + '/' + semesterId + '/' + unitId, { id: unitId, name: item.unitName || item.unit || unitId, courseId, semesterId });
+    });
+    setDocuments(allDocs);
+    setCourses(Array.from(courseMap.values()));
+    setSemesters(Array.from(semesterMap.values()));
+    setUnits(Array.from(unitMap.values()));
+    setStructureCounts({
+      totalCourses: Number.isFinite(Number(result.totalCourses)) ? Number(result.totalCourses) : null,
+      totalSemesters: Number.isFinite(Number(result.totalSemesters)) ? Number(result.totalSemesters) : null,
+      totalUnits: Number.isFinite(Number(result.totalUnits)) ? Number(result.totalUnits) : null
+    });
+    return allDocs;
   }, []);
 
   useEffect(() => {
@@ -1010,16 +1034,24 @@ const AdminDashboard = ({ user, onViewChange }) => {
 
   const deleteDocument = async (document) => {
     if (!(await askDocumentConfirmation('Delete document?', 'This will permanently remove “' + (document.title || 'this document') + '” from the course catalogue. This action cannot be undone.'))) return;
-
     try {
-      const docRefDelete = docRef(db, document.fullPath);
-      await deleteDoc(docRefDelete);
-      await recordAdminAuditEvent('document.deleted', 'document', document.fullPath, { title: document.title || '' });
+      if (!currentUser || !document.fullPath) throw new Error('A signed-in administrator and a valid document path are required.');
+      const token = await currentUser.getIdToken();
+      const response = await fetch('/api/admin/documents', {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: document.fullPath, title: document.title || document.id || '' })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) throw new Error(result.error || 'The document could not be removed from the catalogue.');
       setDocuments((items) => items.filter((item) => item.fullPath !== document.fullPath));
-      showDocumentNotice('Document deleted', 'The document was successfully removed.');
-      loadData();
+      await loadData();
+      showDocumentNotice('Document deleted', 'The document was removed from Firestore and the Cloudflare catalogue.');
     } catch (error) {
       console.error('Error deleting document:', error);
+      try { await loadData(); } catch (refreshError) {
+        console.warn('[ADMIN_DOCUMENT_DELETE] Catalogue refresh failed:', refreshError?.message || refreshError);
+      }
       showDocumentNotice('Document deletion failed', error?.message || 'The document could not be deleted. Please try again.', 'error');
     }
   };
@@ -1532,6 +1564,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                         <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Thumbnail</th>
                         <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Title</th>
                         <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Course</th>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Semester</th>
                         <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
                         <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Time</th>
                         <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
@@ -1555,6 +1588,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           </td>
                           <td className="px-6 py-4 text-sm text-gray-600">
                             {doc.courseId?.toUpperCase()}
+                          </td>
+                          <td className="px-6 py-4 text-sm text-gray-600">
+                            {doc.semesterName || semesters.find((item) => String(item.courseId) === String(doc.courseId) && String(item.id) === String(doc.semesterId))?.name || doc.semesterId || '—'}
                           </td>
                           <td className="px-6 py-4">
                             <span className={`px-2 py-1 text-xs rounded-full font-medium ${doc.status === 'premium' ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-800'}`}>
