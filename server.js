@@ -239,6 +239,29 @@ app.post('/api/admin/storage/backblaze/verify', async (req, res) => {
   }
 });
 
+app.get('/api/admin/storage/document-object', async (req, res) => {
+  try {
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    const documentPath = String(req.query.documentPath || '').trim();
+    const parts = documentPath.split('/');
+    const validPath = parts.length === 8 && parts[0] === 'RESOURCES_STUDYPEDIA' && parts[2] === 'semesters' && parts[4] === 'courseunits' && parts[6] === 'documents' && parts.every((part) => part && part !== '.' && part !== '..' && !part.includes('\\\\'));
+    if (!validPath) return res.status(400).json({ success: false, error: 'A valid MediDocs document path is required.' });
+    const gateway = String(process.env.MEDIDOCS_STORAGE_GATEWAY_URL || '').trim().replace(/\\/+$/, '');
+    const secret = String(process.env.MEDIDOCS_STORAGE_SECRET || '').trim();
+    if (!gateway || !secret) return res.status(503).json({ success: false, error: 'Private storage gateway authentication is not configured.' });
+    const target = new URL(gateway + '/v1/admin/document-object');
+    target.searchParams.set('documentPath', documentPath);
+    const upstream = await fetch(target, { headers: { Authorization: 'Bearer ' + secret, Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(15000) });
+    const result = await upstream.json().catch(() => ({}));
+    if (!upstream.ok || result.success !== true || !result.key) return res.status(upstream.status === 404 ? 404 : upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502).json({ success: false, error: String(result.error || 'Unable to resolve the current managed storage object.').slice(0, 300) });
+    return res.json(result);
+  } catch (error) {
+    console.error('[ADMIN_STORAGE_RESOLVE] Request failed:', error?.message || error);
+    return res.status(502).json({ success: false, error: 'Unable to resolve the current managed storage object.' });
+  }
+});
+
 app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '52mb' }), async (req, res) => {
   try {
     const actor = await authenticateAdminRequest(req, res);
