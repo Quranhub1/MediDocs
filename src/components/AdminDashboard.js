@@ -731,7 +731,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       let replacement = null;
       const previousStorageKey = editingDocument.storageObjectKey || (String(editingDocument.fileUrl || editingDocument.filePath || '').startsWith('medidocs-storage://') ? String(editingDocument.fileUrl || editingDocument.filePath).slice('medidocs-storage://'.length) : '');
       if (replacementFile) {
-        if (replacementFile.size > 30000000) throw new Error('Maximum document upload size is 30 MB.');
+        if (replacementFile.size > 50000000) throw new Error('Maximum document upload size is 50 MB.');
         const safeName = replacementFile.name.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-160) || 'document';
         const newKey = `documents/${editDocForm.courseId}/${editDocForm.semesterId}/${editDocForm.unitId}/${Date.now()}_${safeName}`;
         setReplacementProgress({ percent: 0, phase: 'Uploading replacement document', fileName: replacementFile.name });
@@ -804,12 +804,12 @@ const AdminDashboard = ({ user, onViewChange }) => {
       setUploadProgress(null);
       return;
     }
-    if (file.size > 30000000) {
+    if (file.size > 50000000) {
       e.target.value = '';
       setNewDoc((current) => ({ ...current, documentFile: null, thumbnailUrl: '', thumbnailFile: null, title: '' }));
       setThumbnailPreview('');
       setThumbnailGenerating(false);
-      setUploadProgress({ percent: 0, failed: true, phase: 'File exceeds the 30 MB maximum. Choose a smaller file.' });
+      setUploadProgress({ percent: 0, failed: true, phase: 'File exceeds the 50 MB maximum. Choose a smaller file.' });
       return;
     }
 
@@ -859,8 +859,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
       let managedThumbnail = null;
 
       if (newDoc.documentFile) {
-        if (newDoc.documentFile.size > 30000000) {
-          throw new Error('Maximum document upload size is 30 MB.');
+        if (newDoc.documentFile.size > 50000000) {
+          throw new Error('Maximum document upload size is 50 MB.');
         }
         const safeFileName = newDoc.documentFile.name.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-160) || 'document';
         const objectKey = `documents/${newDoc.courseId}/${newDoc.semesterId}/${newDoc.unitId}/${Date.now()}_${safeFileName}`;
@@ -1813,7 +1813,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                         <input type="text" value={newDoc.title} onChange={(e) => setNewDoc({ ...newDoc, title: e.target.value })} className="w-full px-4 py-2 border border-gray-200 rounded-lg" placeholder="Automatically filled from selected filename" required />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Upload document to MediDocs storage (max 30 MB)</label>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Upload document to MediDocs storage (max 50 MB)</label>
                         <input ref={fileInputRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={addingDoc} onChange={handleDocumentFileChange} className="w-full text-sm" />
                         {uploadProgress && (
                           <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3" role="status" aria-live="polite">
@@ -1872,8 +1872,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           <input type="text" value={editDocForm.title} onChange={(e) => setEditDocForm({ ...editDocForm, title: e.target.value })} className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500" required />
                         </div>
                         <div className="md:col-span-2 rounded-lg border border-dashed border-blue-300 bg-blue-50 p-4">
-                          <label className="block text-sm font-medium text-gray-700 mb-2">Replace stored document (optional · max 30 MB)</label>
-                          <input type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={updatingDocument} onChange={(event) => { const selectedFile = event.target.files?.[0] || null; if (selectedFile && selectedFile.size > 30000000) { event.target.value = ''; setReplacementFile(null); setReplacementProgress({ percent: 0, failed: true, phase: 'File exceeds the 30 MB maximum. Choose a smaller file.' }); return; } setReplacementFile(selectedFile); setReplacementProgress(null); }} className="w-full text-sm" />
+                          <label className="block text-sm font-medium text-gray-700 mb-2">Replace stored document (optional · max 50 MB)</label>
+                          <input type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={updatingDocument} onChange={(event) => { const selectedFile = event.target.files?.[0] || null; if (selectedFile && selectedFile.size > 30000000) { event.target.value = ''; setReplacementFile(null); setReplacementProgress({ percent: 0, failed: true, phase: 'File exceeds the 50 MB maximum. Choose a smaller file.' }); return; } setReplacementFile(selectedFile); setReplacementProgress(null); }} className="w-full text-sm" />
                           <p className="mt-1 text-xs text-gray-600">Choose a new file to upload through the Storage Regulator. The existing document stays active until the replacement is safely registered.</p>
                           {replacementProgress && <div className="mt-3" role="status" aria-live="polite"><div className="flex justify-between text-xs mb-1"><span>{replacementProgress.phase}</span><strong>{replacementProgress.percent}%</strong></div><div className="h-2 rounded-full bg-gray-200 overflow-hidden"><div className="h-full bg-blue-600 transition-all" style={{ width: `${replacementProgress.percent}%` }} /></div></div>}
                         </div>
