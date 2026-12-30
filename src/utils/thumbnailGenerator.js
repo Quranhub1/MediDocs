@@ -160,7 +160,8 @@ export const generateTextThumbnail = ({ title, courseId, fileType }) => {
 };
 
 export const generatePdfFirstPageThumbnail = async (file) => {
-  if (!file || (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf'))) {
+  const isPdf = Boolean(file && (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')));
+  if (!isPdf) {
     throw new Error('A PDF file is required to generate a first-page preview.');
   }
 
