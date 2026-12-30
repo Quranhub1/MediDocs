@@ -29,7 +29,7 @@ const getButtonClass = (courseId) => {
   return 'bg-blue-500 hover:bg-blue-600 text-white';
 };
 
-const CourseGrid = ({ courses, onBrowseClick }) => {
+const CourseGrid = ({ courses, onBrowseClick, emptyMessage }) => {
   const courseList = Array.isArray(courses) ? courses : [];
   const { streak } = useStudy();
   const activityByCourse = streak?.activityByCourse || {};
@@ -165,8 +165,8 @@ const CourseGrid = ({ courses, onBrowseClick }) => {
         ) : (
           <div className="md-empty-state bg-white dark:bg-dark-card border border-dashed border-gray-200 dark:border-dark-border rounded-2xl p-8 text-center">
             <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-50 dark:bg-emerald-900/20 flex items-center justify-center text-2xl" aria-hidden="true">📚</div>
-            <h3 className="font-bold text-gray-800 dark:text-dark-text mt-4">Courses are being prepared</h3>
-            <p className="text-sm text-gray-500 dark:text-dark-muted mt-1">New learning materials will appear here when they are available.</p>
+            <h3 className="font-bold text-gray-800 dark:text-dark-text mt-4">{emptyMessage ? 'No matching courses' : 'Courses are being prepared'}</h3>
+            <p className="text-sm text-gray-500 dark:text-dark-muted mt-1">{emptyMessage || 'New learning materials will appear here when they are available.'}</p>
           </div>
         )}
       </div>
