@@ -154,6 +154,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [addingDoc, setAddingDoc] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null);
   const [thumbnailPreview, setThumbnailPreview] = useState('');
+  const [thumbnailGenerating, setThumbnailGenerating] = useState(false);
   const fileInputRef = useRef(null);
 
   const [showCourseForm, setShowCourseForm] = useState(false);
@@ -796,6 +797,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!file) {
       setNewDoc((current) => ({ ...current, documentFile: null, thumbnailUrl: '', title: '' }));
       setThumbnailPreview('');
+      setThumbnailGenerating(false);
       setUploadProgress(null);
       return;
     }
@@ -803,12 +805,14 @@ const AdminDashboard = ({ user, onViewChange }) => {
       e.target.value = '';
       setNewDoc((current) => ({ ...current, documentFile: null, thumbnailUrl: '', title: '' }));
       setThumbnailPreview('');
+      setThumbnailGenerating(false);
       setUploadProgress({ percent: 0, failed: true, phase: 'File exceeds the 30 MB maximum. Choose a smaller file.' });
       return;
     }
 
     setNewDoc((current) => ({ ...current, documentFile: file, title: current.title.trim() ? current.title : file.name, thumbnailUrl: '', thumbnailFile: null }));
     setThumbnailPreview('');
+    setThumbnailGenerating(true);
     setUploadProgress({ percent: 0, phase: 'Generating document thumbnail', fileName: file.name });
     try {
       const generated = await generateThumbnail(file, { title: file.name, courseId: newDoc.courseId });
@@ -823,6 +827,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
     } catch (error) {
       console.error('[AdminDashboard] Automatic thumbnail generation/upload failed:', error);
       setUploadProgress({ percent: 0, failed: true, phase: 'Thumbnail generation failed: ' + error.message, fileName: file.name });
+    } finally {
+      setThumbnailGenerating(false);
     }
   };
 
@@ -835,6 +841,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
     }
     if (!newDoc.documentFile && !(newDoc.fileUrl || newDoc.filePath || '').trim()) {
       alert('Choose a document file to upload to MediDocs storage or provide an existing document URL.');
+      return;
+    }
+    if (newDoc.documentFile && !newDoc.thumbnailUrl) {
+      alert('Wait for the automatic thumbnail generation and upload to finish before saving this document.');
       return;
     }
 
@@ -1824,8 +1834,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
-                      <button type="submit" disabled={addingDoc} className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-medium hover:bg-emerald-700 disabled:bg-gray-400">
-                        {addingDoc ? (uploadProgress?.phase || 'Saving Document...') : 'Upload & Add Document'}
+                      <button type="submit" disabled={addingDoc || thumbnailGenerating} className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-medium hover:bg-emerald-700 disabled:bg-gray-400">
+                        {thumbnailGenerating ? 'Generating thumbnail...' : addingDoc ? (uploadProgress?.phase || 'Saving Document...') : 'Upload & Add Document'}
                       </button>
                       {newDoc.documentFile && <span className="text-sm text-gray-600 truncate">{newDoc.documentFile.name}</span>}
                     </div>
