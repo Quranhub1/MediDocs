@@ -764,3 +764,9 @@
 - Limited the Uiverse-inspired starfield background to Courses, Semesters, Course Units, and Documents only; it remains a page background behind cards and controls.
 - Standardized all three star layers to the same 24-second drift duration and direction. The large-star twinkle remains a separate opacity animation and does not change its movement speed.
 - Deployment and visual verification are pending; confirm the latest Render deployment before treating the behavior as live.
+
+
+## 2026-12-30 — Reduce scroll flicker and improve background compositing
+- Optimized the fixed study-page starfield for scrolling by isolating and containing the viewport background, promoting its fixed layer, and disabling expensive per-layer CSS drop-shadow filters that forced costly repaint/compositing during scroll.
+- Preserved the three star layers, their synchronized 24-second drift, and the large-star twinkle; page content and the homepage carousel are unchanged.
+- Source committed to main. Render deployment and real desktop/mobile scroll verification are pending.
