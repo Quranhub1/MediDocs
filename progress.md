@@ -547,3 +547,8 @@
 ## 2026-12-30 — Fix PDF.js thumbnail cleanup failure
 - Fixed the PDF first-page thumbnail renderer throwing `a.destroy is not a function`. The renderer now retains the PDF.js loading task and calls its supported `destroy()` method; it falls back to `PDFDocumentProxy.cleanup()` only when loading-task destruction is unavailable.
 - This fixes the cleanup-stage failure affecting both new PDF thumbnail generation and the three-textbook backfill. The change is committed to `main`; production thumbnail generation remains pending the frontend deployment and the authenticated admin action.
+
+
+## 2026-12-30 — Show percentage progress for textbook thumbnail backfill
+- Added a visible overall percentage and progress bar to the Admin Dashboard's three-textbook thumbnail generation action. Progress advances through PDF retrieval, first-page rendering, thumbnail upload, and Firestore metadata save, aggregated across all three textbooks.
+- The final percentage remains visible after completion or failure so administrators can see the last reached stage. This is stage-based progress (not byte-level network transfer progress).
