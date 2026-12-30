@@ -757,3 +757,10 @@
 - Fixed the starfield stacking so its fixed viewport layer sits above the app shell background but behind all page content; the prior negative z-index could hide it behind the isolated application shell.
 - Increased star size/glow and made all three star layers drift at visibly different speeds and directions, with a faster twinkle cycle for the larger stars. The effect remains a page background, not a card treatment.
 - Reduced-motion preferences slow the movement rather than removing it. Production visibility still requires the latest Render deployment to reach live and a browser visual check.
+
+
+## 2026-12-30 — Restore homepage carousel and scope animated starfield to study pages
+- Restored the original eight-image rotating medical/study background carousel on the homepage (and retained it on other non-study views).
+- Limited the Uiverse-inspired starfield background to Courses, Semesters, Course Units, and Documents only; it remains a page background behind cards and controls.
+- Standardized all three star layers to the same 24-second drift duration and direction. The large-star twinkle remains a separate opacity animation and does not change its movement speed.
+- Deployment and visual verification are pending; confirm the latest Render deployment before treating the behavior as live.
