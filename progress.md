@@ -482,3 +482,11 @@
 - Semester options are loaded from the admin hierarchy. Selecting a semester filters the Course dropdown to courses that actually contain that semester; selecting a course resolves the course-scoped semester ID used in the Firestore document path and storage object key.
 - Changing semester clears the dependent course/unit selections. Changing course clears the unit. Submission validates that the selected semester belongs to the selected course before creating the document path.
 - Verification pending CI and production deployment.
+
+
+## 2026-12-30 — Correct Admin document selector workflow
+- Reordered the document upload hierarchy to Course → Semester → Course Unit → Document.
+- Course selection filters semesters; semester selection filters course units; unit selection filters existing documents in that exact location.
+- The Document dropdown lists existing documents for editing and includes an explicit “Add new document” option. Choosing an existing document opens the metadata/replacement editor; choosing Add new reveals the new-document upload fields and first-page thumbnail workflow.
+- Changing any parent hierarchy selection clears the selected document/editor to prevent stale paths.
+- Verification pending CI and production deployment.
