@@ -250,10 +250,12 @@ app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '
 
     const key = String(req.query.key || '').trim();
     const documentPath = String(req.query.documentPath || '').trim();
+    const bucketId = String(req.query.bucketId || '').trim();
+    const visibility = String(req.query.visibility || 'private').trim().toLowerCase();
     const pathParts = documentPath.split('/');
     const allowedPath = pathParts.length === 8 && pathParts[0] === 'RESOURCES_STUDYPEDIA' && pathParts[2] === 'semesters' && pathParts[4] === 'courseunits' && pathParts[6] === 'documents' && pathParts.every((part) => part && part !== '.' && part !== '..');
-    if (!key || key.length > 1024 || key.startsWith('/') || key.split('/').some((part) => !part || part === '.' || part === '..') || !allowedPath) {
-      return res.status(400).json({ success: false, error: 'A valid storage key and MediDocs document path are required.' });
+    if (!key || key.length > 1024 || key.startsWith('/') || key.split('/').some((part) => !part || part === '.' || part === '..') || !allowedPath || (bucketId && !/^[A-Za-z0-9_-]{1,128}$/.test(bucketId)) || !['private', 'public'].includes(visibility)) {
+      return res.status(400).json({ success: false, error: 'A valid storage key, bucket selector, visibility, and MediDocs document path are required.' });
     }
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).json({ success: false, error: 'The upload body is empty.' });
     if (req.body.length > 30000000) return res.status(413).json({ success: false, error: 'Maximum upload size is 30 MB.' });
@@ -261,7 +263,8 @@ app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '
     const target = new URL(gateway + '/v2/object');
     target.searchParams.set('key', key);
     target.searchParams.set('documentPath', documentPath);
-    target.searchParams.set('visibility', 'private');
+    target.searchParams.set('visibility', visibility);
+    if (bucketId) target.searchParams.set('bucketId', bucketId);
     const upstream = await fetch(target, {
       method: 'PUT',
       headers: {
@@ -302,7 +305,8 @@ app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '
       key: result.key,
       sizeBytes: result.size,
       etag: result.etag || '',
-      version: result.version || ''
+      version: result.version || '',
+      publicUrl: result.publicUrl || ''
     });
   } catch (error) {
     console.error('[ADMIN_STORAGE_UPLOAD] Upload request failed:', error?.message || error);
