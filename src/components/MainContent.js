@@ -690,11 +690,11 @@ const [statsLoading, setStatsLoading] = useState(true);
       content = (
         <div className="relative min-h-screen">
           <BackgroundImages />
-          <div className="relative z-10 bg-gradient-to-br from-blue-50/75 via-sky-50/65 to-white/75 dark:from-slate-950/55 dark:via-blue-950/45 dark:to-slate-900/55 backdrop-blur-[1px] min-h-screen py-8">
+          <div className="relative z-10 bg-slate-950/30 dark:bg-slate-950/45 backdrop-blur-[1px] min-h-screen py-8">
             <div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8">
               <div className="mb-8 text-center">
-                <h1 className="text-3xl md:text-4xl font-bold text-gray-800 dark:text-dark-text">Courses & Study Tools</h1>
-                <p className="mt-2 text-gray-600 dark:text-gray-300">Choose a course, or jump straight into your study tools.</p>
+                <h1 className="text-3xl md:text-4xl font-bold text-white">Courses & Study Tools</h1>
+                <p className="mt-2 text-slate-200">Choose a course, or jump straight into your study tools.</p>
               </div>
 
               <div className="mb-10 rounded-3xl bg-white/90 dark:bg-gray-800/90 p-5 md:p-7 shadow-xl border border-emerald-100 dark:border-gray-700">
@@ -731,13 +731,13 @@ const [statsLoading, setStatsLoading] = useState(true);
               </div>
 
               <div className="mb-6 mx-auto max-w-3xl">
-                <label htmlFor="course-catalog-search" className="mb-2 block text-sm font-semibold text-gray-700 dark:text-gray-200">Search courses</label>
+                <label htmlFor="course-catalog-search" className="mb-2 block text-sm font-semibold text-slate-100">Search courses</label>
                 <div className="relative">
                   <svg className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="11" cy="11" r="7" strokeWidth="2" /><path d="m16 16 4 4" strokeWidth="2" strokeLinecap="round" /></svg>
                   <input id="course-catalog-search" type="search" value={courseSearch} onChange={(event) => setCourseSearch(event.target.value)} placeholder="Search by course name, code or description..." className="w-full rounded-xl border border-emerald-200 bg-white py-3 pl-12 pr-4 text-gray-900 shadow-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 dark:border-gray-600 dark:bg-gray-800 dark:text-white dark:focus:ring-emerald-900" />
                   {courseSearch && <button type="button" onClick={() => setCourseSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-gray-700">Clear</button>}
                 </div>
-                <p className="mt-2 text-xs text-gray-500 dark:text-gray-400" aria-live="polite">{filteredCourses.length} {filteredCourses.length === 1 ? 'course' : 'courses'} found</p>
+                <p className="mt-2 text-xs text-slate-300" aria-live="polite">{filteredCourses.length} {filteredCourses.length === 1 ? 'course' : 'courses'} found</p>
               </div>
               <CourseGrid courses={filteredCourses} onBrowseClick={handleCourseClick} emptyMessage={normalizedCourseSearch ? 'No courses match your search. Try another course name or code.' : undefined} />
             </div>
@@ -746,16 +746,16 @@ const [statsLoading, setStatsLoading] = useState(true);
       );
       break;
     case 'semesters':
-      content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-gradient-to-br from-blue-50/75 via-sky-50/65 to-white/75 dark:from-slate-950/55 dark:via-blue-950/45 dark:to-slate-900/55 backdrop-blur-[1px] min-h-screen py-8"><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={() => { setSelectedCourse(null); setView && setView('courses'); }} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Courses</button><h2 className="text-3xl font-bold text-gray-800 dark:text-dark-text mb-6">{selectedCourse?.name || 'Select a Course'}</h2>{subLoading ? <div className="flex justify-center py-8"><Loader className="text-emerald-500" label="Loading course content" /></div> : subLoadError ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-center dark:border-amber-900 dark:bg-amber-950/30"><p className="text-amber-800 dark:text-amber-200">{subLoadError}</p><button type="button" onClick={() => setSemestersRetryKey((key) => key + 1)} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700">Retry loading semesters</button></div> : <div className="grid grid-cols-1 gap-6">{semesters.map((semester) => <button type="button" key={semester.id} onClick={() => handleSemesterClick(semester)} className="w-full text-left bg-gradient-to-br from-blue-600 via-blue-600 to-sky-500 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-300 focus-visible:ring-offset-2 transition-all duration-300 border border-blue-300"><h3 className="text-2xl font-bold text-white">{semester.name || semester.id}</h3><p className="text-blue-100 text-base mt-2">Click to view course units</p></button>)}{semesters.length === 0 && <p className="text-gray-500">No semesters found for this course.</p>}</div>}</div></div></div>;
+      content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-slate-950/30 dark:bg-slate-950/45 backdrop-blur-[1px] min-h-screen py-8"><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={() => { setSelectedCourse(null); setView && setView('courses'); }} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Courses</button><h2 className="text-3xl font-bold text-white mb-6">{selectedCourse?.name || 'Select a Course'}</h2>{subLoading ? <div className="flex justify-center py-8"><Loader className="text-emerald-500" label="Loading course content" /></div> : subLoadError ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-center dark:border-amber-900 dark:bg-amber-950/30"><p className="text-amber-800 dark:text-amber-200">{subLoadError}</p><button type="button" onClick={() => setSemestersRetryKey((key) => key + 1)} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700">Retry loading semesters</button></div> : <div className="grid grid-cols-1 gap-6">{semesters.map((semester) => <button type="button" key={semester.id} onClick={() => handleSemesterClick(semester)} className="w-full text-left bg-gradient-to-br from-blue-600 via-blue-600 to-sky-500 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-300 focus-visible:ring-offset-2 transition-all duration-300 border border-blue-300"><h3 className="text-2xl font-bold text-white">{semester.name || semester.id}</h3><p className="text-blue-100 text-base mt-2">Click to view course units</p></button>)}{semesters.length === 0 && <p className="text-gray-500">No semesters found for this course.</p>}</div>}</div></div></div>;
       break;
     case 'courseunits':
-      content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-gradient-to-br from-blue-50/75 via-sky-50/65 to-white/75 dark:from-slate-950/55 dark:via-blue-950/45 dark:to-slate-900/55 backdrop-blur-[1px] min-h-screen py-8"><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={goBack} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Semesters</button><h2 className="text-3xl font-bold text-gray-800 dark:text-dark-text mb-6">{selectedSemester?.name || 'Select a Semester'}</h2>{subLoading ? <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500"></div></div> : subLoadError ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-center dark:border-amber-900 dark:bg-amber-950/30"><p className="text-amber-800 dark:text-amber-200">{subLoadError}</p><button type="button" onClick={() => setContentRetryKey((key) => key + 1)} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700">Retry loading course units</button></div> : <div className="grid grid-cols-1 gap-6">{courseUnits.map((unit) => <button type="button" key={unit.id} onClick={() => handleUnitClick(unit)} className="w-full text-left bg-gradient-to-br from-blue-600 via-blue-600 to-sky-500 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-300 focus-visible:ring-offset-2 transition-all duration-300 border border-blue-300"><h3 className="text-2xl font-bold text-white">{unit.name || unit.id}</h3><p className="text-blue-100 text-base mt-2">Click to view documents</p></button>)}{courseUnits.length === 0 && <p className="text-gray-500">No course units found for this semester.</p>}</div>}</div></div></div>;
+      content = <div className="relative min-h-screen"><BackgroundImages /><div className="relative z-10 bg-slate-950/30 dark:bg-slate-950/45 backdrop-blur-[1px] min-h-screen py-8"><div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8"><button onClick={goBack} className="mb-6 flex items-center text-emerald-600 hover:text-emerald-700"><svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>Back to Semesters</button><h2 className="text-3xl font-bold text-gray-800 dark:text-dark-text mb-6">{selectedSemester?.name || 'Select a Semester'}</h2>{subLoading ? <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500"></div></div> : subLoadError ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-center dark:border-amber-900 dark:bg-amber-950/30"><p className="text-amber-800 dark:text-amber-200">{subLoadError}</p><button type="button" onClick={() => setContentRetryKey((key) => key + 1)} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700">Retry loading course units</button></div> : <div className="grid grid-cols-1 gap-6">{courseUnits.map((unit) => <button type="button" key={unit.id} onClick={() => handleUnitClick(unit)} className="w-full text-left bg-gradient-to-br from-blue-600 via-blue-600 to-sky-500 p-8 md:p-10 rounded-2xl shadow-lg hover:shadow-2xl hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-300 focus-visible:ring-offset-2 transition-all duration-300 border border-blue-300"><h3 className="text-2xl font-bold text-white">{unit.name || unit.id}</h3><p className="text-blue-100 text-base mt-2">Click to view documents</p></button>)}{courseUnits.length === 0 && <p className="text-gray-500">No course units found for this semester.</p>}</div>}</div></div></div>;
       break;
     case 'documents':
       content = (
         <div className="relative min-h-screen">
           <BackgroundImages />
-          <div className="relative z-10 min-h-screen bg-slate-50/30 py-8 backdrop-blur-[1px] dark:bg-slate-950/30">
+          <div className="relative z-10 min-h-screen bg-slate-950/35 py-8 backdrop-blur-[1px] dark:bg-slate-950/50">
             <div className="mx-auto max-w-7xl px-4 md:px-6 lg:px-8">
               <button type="button" onClick={goBack} className="mb-6 inline-flex items-center text-emerald-700 transition hover:text-emerald-800 dark:text-emerald-400">
                 <svg className="mr-2 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -765,13 +765,13 @@ const [statsLoading, setStatsLoading] = useState(true);
               </button>
 
               <div className="mb-7">
-                <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-400">
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-200">
                   {selectedCourse?.name || 'Course materials'}
                 </p>
-                <h2 className="mt-2 text-3xl font-extrabold text-gray-900 dark:text-dark-text">
+                <h2 className="mt-2 text-3xl font-extrabold text-white">
                   {selectedUnit?.name || 'Documents'}
                 </h2>
-                <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
+                <p className="mt-2 text-sm text-slate-300">
                   {filteredDocuments.length} {filteredDocuments.length === 1 ? 'study resource' : 'study resources'}
                 </p>
               </div>
