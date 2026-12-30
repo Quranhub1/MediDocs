@@ -250,6 +250,7 @@ app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '
 
     const key = String(req.query.key || '').trim();
     const documentPath = String(req.query.documentPath || '').trim();
+    const replaceKey = String(req.query.replaceKey || '').trim();
     const bucketId = String(req.query.bucketId || '').trim();
     const visibility = String(req.query.visibility || 'private').trim().toLowerCase();
     const pathParts = documentPath.split('/');
@@ -259,7 +260,7 @@ app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '
     const allowedPublicThumbnail = visibility === 'public' && Boolean(bucketId) &&
       key.startsWith('thumbnails/') && /\.jpe?g$/i.test(key) &&
       String(req.headers['content-type'] || '').toLowerCase().startsWith('image/jpeg');
-    if (!key || key.length > 1024 || key.startsWith('/') || key.split('/').some((part) => !part || part === '.' || part === '..') || (!allowedPath && !allowedPublicThumbnail) || (bucketId && !/^[A-Za-z0-9_-]{1,128}$/.test(bucketId)) || !['private', 'public'].includes(visibility)) {
+    if (!key || key.length > 1024 || key.startsWith('/') || key.split('/').some((part) => !part || part === '.' || part === '..') || (replaceKey && (!allowedPath || replaceKey.length > 1024 || replaceKey.startsWith('/') || replaceKey === key || replaceKey.split('/').some((part) => !part || part === '.' || part === '..'))) || (!allowedPath && !allowedPublicThumbnail) || (bucketId && !/^[A-Za-z0-9_-]{1,128}$/.test(bucketId)) || !['private', 'public'].includes(visibility)) {
       return res.status(400).json({ success: false, error: 'A valid storage key, bucket selector, visibility, and MediDocs document path are required.' });
     }
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).json({ success: false, error: 'The upload body is empty.' });
@@ -268,6 +269,7 @@ app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '
     const target = new URL(gateway + '/v2/object');
     target.searchParams.set('key', key);
     if (documentPath) target.searchParams.set('documentPath', documentPath);
+    if (replaceKey) target.searchParams.set('replaceKey', replaceKey);
     target.searchParams.set('visibility', visibility);
     if (bucketId) target.searchParams.set('bucketId', bucketId);
     const upstream = await fetch(target, {
