@@ -417,3 +417,9 @@
 - Replaced the browser `fetch` upload with `XMLHttpRequest` upload progress events. The dashboard now reports real client-to-server transfer progress up to 95%, holds at 95% while the regulator confirms provider storage and D1 finalization, advances to 98% while the document catalogue entry is linked, and shows 100% only after that link is saved.
 - Added accessible progress/status UI, disabled file replacement while saving, and explicit failure state. No storage credentials, allocation rules, retrieval behavior, or bucket configuration changed.
 - Current existing upload limit remains 25 MiB per file; larger-file/multipart support is a separate required enhancement before uploading files above that limit.
+
+
+## 2026-12-30 — Restore instant semester navigation
+- The semester screen was discarding its restored/session snapshot as soon as its subscription effect ran, then showing the blocking loader while the D1 request completed. This caused repeat visits and browser Back/Forward navigation to flash an empty page/spinner despite already having semester data.
+- Preserve the last-known-good semester list while the D1 refresh runs; only show the blocking loader on a cold visit with no cached/restored semester content. Restore navigation snapshots with content as immediately renderable rather than marking them as loading.
+- First-time uncached visits still show the loader and existing timeout/error handling remains intact. No storage or access-control behavior changed.
