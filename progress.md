@@ -602,3 +602,5 @@
 - Thumbnail metadata is written only through the authenticated Cloudflare D1 catalogue endpoint. The thumbnail object is stored under its own public thumbnails/ key in the source PDF's bucket; no Firestore thumbnail URL or metadata write is performed.
 - Thumbnail generation failures are reported independently and do not roll back or hide a successfully uploaded PDF/document record. Automatic first-page previews are generated for PDF files; other accepted file types complete upload without a PDF preview.
 - Verification pending CI, Render deployment, and a production upload test confirming the separate progress bars and Cloudflare-only card preview path.
+
+- Follow-up cleanup removed the retired client-side preview state and manual thumbnail-file fields; thumbnail rendering now exists only inside the post-upload pipeline.
