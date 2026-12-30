@@ -671,3 +671,10 @@
 - Restyled custom application elements including the AI assistant button/glow, section eyebrow labels, course-card focus treatment, scrollbar, footer orbs/contact gradient, and global accent animations in blue.
 - Kept the palette semantic: red/error and amber/warning styles were not globally recoloured. Review success-state contrast during visual QA because legacy components may use emerald classes for both brand accents and success feedback.
 - Source changes committed to `main`; production build, desktop/mobile visual regression, and accessibility contrast checks are pending.
+
+
+## 2026-12-30 — Correct admin dark-mode upload contrast and sequential thumbnail progress
+- Fixed the Add Document Entry panel so its light-blue gradient becomes a dark slate surface in dark mode, with readable helper text, labels, status panel, and form controls. Added explicit dark-mode borders and field surfaces to avoid pale text on a white panel.
+- Changed thumbnail progress visibility: its queued state is retained internally during document upload, but the thumbnail-generation panel is revealed only when document upload reaches 100% (or fails), making it the immediate next visible stage rather than a second queued indicator competing with upload progress.
+- Recoloured the shared site header/navigation emerald and teal brand treatments to blue/sky blue, including active navigation, logo mark, menu hover, and primary header actions.
+- Changes committed to `main`. Production build/deployment and browser verification remain pending.
