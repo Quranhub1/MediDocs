@@ -664,3 +664,10 @@
 - Follow-up: thumbnail status is now visible from the moment an upload starts as a queued stage, and explicitly reports when thumbnail generation could not start because document upload/registration failed.
 
 - Follow-up percentage UI: made the document upload percentage a prominent large numeric indicator beside the filename, with a thicker progress bar. Thumbnail generation now has its own equally prominent percentage indicator and progress bar. Both values are rounded and displayed independently.
+
+
+## 2026-12-30 — Establish a site-wide blue brand palette
+- Added MediDocs blue brand tokens and a global compatibility layer that remaps existing emerald/teal Tailwind utility accents (backgrounds, text, borders, rings, decorations, and gradients) to coordinated blue shades without requiring a risky mass edit of every component.
+- Restyled custom application elements including the AI assistant button/glow, section eyebrow labels, course-card focus treatment, scrollbar, footer orbs/contact gradient, and global accent animations in blue.
+- Kept the palette semantic: red/error and amber/warning styles were not globally recoloured. Review success-state contrast during visual QA because legacy components may use emerald classes for both brand accents and success feedback.
+- Source changes committed to `main`; production build, desktop/mobile visual regression, and accessibility contrast checks are pending.
