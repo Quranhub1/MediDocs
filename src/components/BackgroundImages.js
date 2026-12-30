@@ -38,7 +38,7 @@ const BackgroundImages = () => {
 
   return (
     <div
-      className="absolute inset-0 z-0 overflow-hidden bg-gradient-to-br from-emerald-950 via-teal-900 to-cyan-950"
+      className="absolute inset-0 z-0 overflow-hidden bg-gradient-to-br from-blue-100 via-sky-100 to-indigo-100 dark:from-slate-950 dark:via-blue-950 dark:to-slate-900"
       aria-hidden="true"
     >
       {BACKGROUND_IMAGES.map((src, index) => (
@@ -53,11 +53,11 @@ const BackgroundImages = () => {
           className="absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ease-in-out"
           style={{
             opacity: index === currentImageIndex ? 1 : 0,
-            filter: 'brightness(0.48) saturate(1.05)'
+            filter: 'brightness(0.78) saturate(0.92)'
           }}
         />
       ))}
-      <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/20 to-black/45" />
+      <div className="absolute inset-0 bg-gradient-to-t from-blue-950/25 via-blue-900/10 to-sky-50/15 dark:from-slate-950/45 dark:via-blue-950/25 dark:to-slate-950/30" />
     </div>
   );
 };
