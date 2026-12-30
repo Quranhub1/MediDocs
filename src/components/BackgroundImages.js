@@ -1,65 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 
-const BACKGROUND_IMAGES = [
-  'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?q=80&w=1600&auto=format&fit=crop',
-  'https://images.pexels.com/photos/30902100/pexels-photo-30902100.jpeg?auto=compress&cs=tinysrgb&w=1600',
-  'https://images.unsplash.com/photo-1758691461973-553db5285280?auto=format&fit=crop&w=1600&q=80',
-  'https://images.unsplash.com/photo-1758691463569-66de91d76452?auto=format&fit=crop&w=1600&q=80',
-  'https://images.unsplash.com/photo-1666886573440-16ac24f89e31?auto=format&fit=crop&w=1600&q=80',
-  'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?q=80&w=1600&auto=format&fit=crop',
-  'https://images.unsplash.com/photo-1758691462620-9018c602ed3e?auto=format&fit=crop&w=1600&q=80',
-  'https://images.unsplash.com/photo-1758691462667-f2fb90a067ff?auto=format&fit=crop&w=1600&q=80'
-];
-
-const BackgroundImages = () => {
-  const [currentImageIndex, setCurrentImageIndex] = useState(0);
-
-  // Preload the full carousel so each five-second transition can display an
-  // already-fetched image rather than exposing the fallback between slides.
-  useEffect(() => {
-    const preloadedImages = BACKGROUND_IMAGES.map((src) => {
-      const image = new Image();
-      image.src = src;
-      return image;
-    });
-
-    const intervalId = window.setInterval(() => {
-      setCurrentImageIndex((index) => (index + 1) % BACKGROUND_IMAGES.length);
-    }, 5000);
-
-    return () => {
-      window.clearInterval(intervalId);
-      preloadedImages.forEach((image) => {
-        image.onload = null;
-        image.onerror = null;
-      });
-    };
-  }, []);
-
-  return (
-    <div
-      className="absolute inset-0 z-0 overflow-hidden bg-gradient-to-br from-blue-100 via-sky-100 to-indigo-100 dark:from-slate-950 dark:via-blue-950 dark:to-slate-900"
-      aria-hidden="true"
-    >
-      {BACKGROUND_IMAGES.map((src, index) => (
-        <img
-          key={src}
-          src={src}
-          alt=""
-          aria-hidden="true"
-          draggable="false"
-          decoding="async"
-          fetchPriority={index === 0 ? 'high' : 'auto'}
-          className="absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ease-in-out"
-          style={{
-            opacity: index === currentImageIndex ? 1 : 0,
-            filter: 'brightness(0.78) saturate(0.92)'
-          }}
-        />
-      ))}
-      <div className="absolute inset-0 bg-gradient-to-t from-blue-950/25 via-blue-900/10 to-sky-50/15 dark:from-slate-950/45 dark:via-blue-950/25 dark:to-slate-950/30" />
-    </div>
-  );
-};
+// CSS-only adaptation of the Uiverse starfield card background. Keeping this
+// component image-free avoids network requests and lets the stars sit behind
+// every course, semester, course-unit, and document view.
+const BackgroundImages = () => (
+  <div className="medidocs-starfield" aria-hidden="true">
+    <div className="medidocs-stars medidocs-stars-small" />
+    <div className="medidocs-stars medidocs-stars-medium" />
+    <div className="medidocs-stars medidocs-stars-large" />
+    <div className="medidocs-nebula" />
+  </div>
+);
 
 export default BackgroundImages;
