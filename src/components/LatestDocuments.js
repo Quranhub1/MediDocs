@@ -163,9 +163,9 @@ const LatestDocuments = ({ documents, user, userProfile, onViewChange, onReadDoc
                 return (
                   <div key={doc.id || index} className="w-full shrink-0" aria-hidden={index !== currentIndex}>
                     <div className="bg-white rounded-2xl shadow-lg hover:shadow-2xl transition-all duration-500 border border-gray-100 overflow-hidden mx-auto max-w-3xl">
-                      <div className="relative h-48 bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50 overflow-hidden">
+                      <div className="relative aspect-[3/4] w-full max-h-[460px] bg-white overflow-hidden">
                         {getThumbnailUrl(doc) ? (
-                          <DynamicImage src={getThumbnailUrl(doc)} alt={doc.title || 'Study document thumbnail'} className="w-full h-full" imageStyle={{ objectFit: 'cover' }} />
+                          <DynamicImage src={getThumbnailUrl(doc)} alt={doc.title || 'Study document thumbnail'} className="w-full h-full" imageStyle={{ objectFit: 'contain', objectPosition: 'center', width: '100%', height: '100%' }} />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-emerald-100 to-teal-100">
                             <span className="text-6xl">{getFileTypeIcon(doc.filePath)}</span>
