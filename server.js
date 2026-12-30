@@ -2413,70 +2413,16 @@ function scheduleFeaturedDocumentRotation() {
   setInterval(() => { void rotateFeaturedDocuments(); }, FEATURED_ROTATION_CHECK_MS);
 }
 
-// Persist generated document thumbnails without granting clients general resource-write access.
-// Persist generated document thumbnails only for authenticated administrators.
+// The legacy Cloudinary/Firestore thumbnail endpoint is intentionally retired.
+// All document previews must be registered in Cloudflare D1 and served from the
+// Storage Gateway's public R2/B2 thumbnail objects.
 app.post('/api/resources/thumbnail', async (req, res) => {
-  try {
-    if (!adminAuth || !adminDb || !global.FirestoreFieldValue) {
-      return res.status(503).json({ success: false, error: 'Thumbnail metadata service is not configured' });
-    }
-    const decodedToken = await authenticateAdminRequest(req, res);
-    if (!decodedToken) return;
-
-    const documentPath = typeof req.body?.documentPath === 'string' ? req.body.documentPath.trim() : '';
-    const thumbnailUrl = typeof req.body?.thumbnailUrl === 'string' ? req.body.thumbnailUrl.trim() : '';
-    const pathParts = documentPath.split('/');
-    const validPath = pathParts.length === 8 &&
-      pathParts[0] === 'RESOURCES_STUDYPEDIA' &&
-      pathParts[2] === 'semesters' &&
-      pathParts[4] === 'courseunits' &&
-      pathParts[6] === 'documents' &&
-      pathParts.every((part) => part && part !== '.' && part !== '..');
-    if (!validPath) return res.status(400).json({ success: false, error: 'Invalid document path' });
-
-    let parsedUrl;
-    try { parsedUrl = new URL(thumbnailUrl); } catch {
-      return res.status(400).json({ success: false, error: 'Invalid thumbnail URL' });
-    }
-    if (parsedUrl.protocol !== 'https:' || parsedUrl.hostname !== 'res.cloudinary.com') {
-      return res.status(400).json({ success: false, error: 'Thumbnail must be a secure Cloudinary URL' });
-    }
-
-    const documentRef = adminDb.doc(documentPath);
-    const result = await adminDb.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(documentRef);
-      if (!snapshot.exists) return { missing: true };
-      const existing = snapshot.data() || {};
-      const existingThumbnail = [
-        existing.thumbnailUrl, existing.thumbnail, existing.thumbnailURL,
-        existing.thumbnail_url, existing.previewUrl, existing.coverImageUrl
-      ].find((value) => typeof value === 'string' && value.trim());
-      if (existingThumbnail) return { skipped: true, thumbnailUrl: existingThumbnail.trim() };
-      transaction.update(documentRef, {
-        thumbnailUrl: parsedUrl.toString(),
-        thumbnailUpdatedAt: global.FirestoreFieldValue.serverTimestamp()
-      });
-      return { thumbnailUrl: parsedUrl.toString() };
-    });
-    if (result.missing) return res.status(404).json({ success: false, error: 'Document not found' });
-    if (!result.skipped) {
-      try {
-        await writeAdminAuditLog(decodedToken, 'document.thumbnail_generated', 'document', documentPath, req);
-      } catch (auditError) {
-        console.error('[ADMIN_AUDIT] Thumbnail saved but audit log failed:', auditError?.message || auditError);
-      }
-    }
-    return res.json({ success: true, thumbnailUrl: result.thumbnailUrl, skipped: Boolean(result.skipped) });
-  } catch (error) {
-    console.error('[THUMBNAIL] Metadata persistence failed:', error?.message || error);
-    return res.status(500).json({ success: false, error: 'Unable to save document thumbnail metadata' });
-  }
+  return res.status(410).json({
+    success: false,
+    error: 'Legacy Firestore thumbnail persistence is disabled. Use the Cloudflare thumbnail catalogue endpoint.'
+  });
 });
 
-
-
-// Store thumbnail metadata exclusively in Cloudflare D1. The image bytes live in the
-// Storage Gateway's public R2/B2 object; Firestore is not read or written by this route.
 app.post('/api/admin/resources/thumbnail-metadata', async (req, res) => {
   try {
     const decodedToken = await authenticateAdminRequest(req, res);
