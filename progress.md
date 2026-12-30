@@ -744,3 +744,10 @@
 - Reverted the temporary starfield card classes and their card-specific CSS. Restored the original card surfaces.
 - Changed the starfield layer to a fixed viewport background so it remains behind the page content while scrolling. Existing translucent page overlays and z-index layering keep the background behind content.
 - Render deployment and visual verification are pending.
+
+
+## 2026-12-30 — Make the starfield visible across the full app
+- Moved the starfield out of individual course/semester/document views and mounted one shared background at the application shell.
+- Removed the opaque application-shell background that was hiding the fixed starfield; isolated the app shell and placed the starfield behind all page content.
+- Increased star visibility and animation speed while keeping the effect behind cards and controls.
+- Verified the previous deployment was live; this correction is committed separately and requires a fresh deployment before visual verification.
