@@ -770,6 +770,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         status: editDocForm.status
       } : item));
       setEditingDocument(null);
+      setSelectedDocumentId('');
       setReplacementFile(null);
       window.setTimeout(() => setReplacementProgress(null), 5000);
       setEditDocForm({
@@ -960,7 +961,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
         semesterId: '',
         unitId: ''
       });
-      setSelectedSemesterName('');
       setSelectedDocumentId('');
       setThumbnailPreview('');
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -1923,7 +1923,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                         <button type="submit" disabled={updatingDocument} className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-medium hover:bg-emerald-700 disabled:bg-gray-400 transition-colors shadow-sm">
                           {updatingDocument ? 'Updating...' : 'Update Document'}
                         </button>
-                        <button type="button" onClick={() => { setEditingDocument(null); setEditDocForm({ title: '', filePath: '', thumbnailUrl: '', description: '', time: 'normal', status: 'free', courseId: '', semesterId: '', unitId: '' }); }} className="px-6 py-3 bg-gray-200 text-gray-700 rounded-xl font-medium hover:bg-gray-300 transition-colors">Cancel</button>
+                        <button type="button" onClick={() => { setEditingDocument(null); setSelectedDocumentId(''); setEditDocForm({ title: '', filePath: '', thumbnailUrl: '', description: '', time: 'normal', status: 'free', courseId: '', semesterId: '', unitId: '' }); }} className="px-6 py-3 bg-gray-200 text-gray-700 rounded-xl font-medium hover:bg-gray-300 transition-colors">Cancel</button>
                       </div>
                     </form>
                   ) : (
