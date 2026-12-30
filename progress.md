@@ -1,3 +1,9 @@
+## 2026-12-30 — Remove administrator profile cache
+- Removed the five-minute administrator profile response cache so admin-status/profile reads also reflect the current authenticated account record.
+- Administrator data endpoints now avoid server-side stale response caches; the public catalogue cache remains isolated from authenticated admin catalogue reads.
+- Production deployment and authenticated workflow verification pending.
+
+
 ## 2026-12-30 — Remove stale cached data from administrator catalogue and reports
 - Confirmed the public resource-index endpoint ignored the dashboard's `refresh=1` parameter and served a six-hour in-memory snapshot. This was the reason an administrator could delete a record successfully while continuing to see it in the dashboard.
 - Added an authenticated `GET /api/admin/resources/index` endpoint that rebuilds the catalogue directly from the current Firestore hierarchy on every request, sends no-store headers, and returns an explicit service error instead of a stale cached snapshot when the live read fails.
