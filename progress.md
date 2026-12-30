@@ -617,3 +617,12 @@
 - Updated Latest Documents to recognize canonical Cloudflare `thumbnailUrl` plus legacy field aliases returned by the migrated catalogue.
 - Existing documents without a D1 thumbnail record still require a managed backfill; this change does not rewrite or delete existing thumbnail objects.
 - Verification: source-level changes committed; CI and production deployment checks pending.
+
+
+## 2026-12-30 — Make managed document replacement version-safe
+- Replaced in-place object-key reuse with a unique immutable storage key for every replacement upload.
+- Added an explicit `replaceKey` handoff through the authenticated Express upload route into the Cloudflare storage gateway. The gateway verifies that the previous ready object is linked to the requested document and that its bucket is not under inventory.
+- The new object is uploaded into the same registered bucket, with full additional capacity reserved. The D1 finalization batch atomically unlinks the previous object and links the new object only after provider acceptance; Backblaze version IDs are recorded in the existing version ledger.
+- Previous provider objects and their version records are retained and remain accounted for. Automatic name-only deletion is deliberately not attempted; exact-version retirement remains a separate controlled cleanup operation.
+- Updated the Admin Dashboard to stop deleting the old object after replacement and to report the retained-version behavior.
+- Verification pending syntax checks, Cloudflare Worker deployment, Render deployment, and a real replacement upload.
