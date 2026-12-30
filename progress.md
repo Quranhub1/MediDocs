@@ -446,3 +446,10 @@
 - Follow-up UI hardening: the replacement-file picker now also rejects files above 30 MiB immediately, clears the selection, and displays the size-limit error before the administrator submits the edit form.
 
 - Precision adjustment: the enforced threshold is exactly 30,000,000 bytes (decimal 30 MB), not 30 MiB; user-facing labels and server error messages use 30 MB.
+
+
+## 2026-12-30 — Course and document search
+- Added a course catalogue search field above the course cards. It filters course name, course codes, description, level and qualification locally as the user types, with a live result count and clear action.
+- Added a document search field above the selected unit's document list. It filters title, name, description, filename and file type locally, with a clear action and a distinct no-match state.
+- Search operates on the currently loaded data and does not create additional Firestore reads or alter the existing course/document navigation or access controls.
+- Verification: pending CI and production deployment checks.
