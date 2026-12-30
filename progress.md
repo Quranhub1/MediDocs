@@ -594,3 +594,11 @@
 - The Admin Dashboard backfill and new managed-upload paths now publish preview metadata to D1 only; thumbnail bytes remain public objects in the same R2/B2 bucket as their source PDFs.
 
 - Follow-up lint hardening: Firestore fallback thumbnail aliases are explicitly blanked without unused destructured bindings; this keeps the fallback catalogue usable while preventing it from supplying preview URLs.
+
+
+## 2026-12-30 — Move PDF thumbnail generation into the document upload workflow
+- Removed the standalone three-textbook thumbnail backfill button from the Admin Dashboard; thumbnails are now part of normal PDF uploads rather than a separate recurring maintenance action.
+- File selection no longer renders a thumbnail. After the administrator clicks Upload, the PDF is uploaded to its assigned provider bucket and the document record is registered first. A separate thumbnail progress bar then tracks first-page rendering, thumbnail upload to the same bucket, and publication of thumbnail metadata to Cloudflare D1.
+- Thumbnail metadata is written only through the authenticated Cloudflare D1 catalogue endpoint. The thumbnail object is stored under its own public thumbnails/ key in the source PDF's bucket; no Firestore thumbnail URL or metadata write is performed.
+- Thumbnail generation failures are reported independently and do not roll back or hide a successfully uploaded PDF/document record. Automatic first-page previews are generated for PDF files; other accepted file types complete upload without a PDF preview.
+- Verification pending CI, Render deployment, and a production upload test confirming the separate progress bars and Cloudflare-only card preview path.
