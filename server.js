@@ -2475,8 +2475,8 @@ app.post('/api/resources/thumbnail', async (req, res) => {
 
 
 
-// Sync administrator-generated preview metadata into the D1 catalogue that serves document cards.
-// Firestore remains the source of the document metadata edit; D1 receives only this whitelisted preview patch.
+// Store thumbnail metadata exclusively in Cloudflare D1. The image bytes live in the
+// Storage Gateway's public R2/B2 object; Firestore is not read or written by this route.
 app.post('/api/admin/resources/thumbnail-metadata', async (req, res) => {
   try {
     const decodedToken = await authenticateAdminRequest(req, res);
