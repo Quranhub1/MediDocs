@@ -578,3 +578,11 @@
 - Added a server-side administrator-only metadata sync endpoint that accepts only a validated MediDocs document path and a public `thumbnails/` asset reference, then merges the whitelisted thumbnail fields into the corresponding D1 document record through the authenticated D1 Worker write route.
 - Added D1 client write support and invalidation of the cached homepage resource index after a successful sync. The backfill now updates Firestore and D1 before reporting each textbook complete.
 - Existing PDF storage objects and thumbnail object keys are not changed by the catalogue sync. Production deployment and a rerun of the three-thumbnail backfill are required before the cards will display the previews.
+
+
+## 2026-12-30 — Make Cloudflare the sole thumbnail metadata catalogue
+- Removed the Firestore `updateDoc()` call from the three-textbook thumbnail backfill. The backfill now uploads each JPEG to its source provider bucket and writes the URL plus provider/bucket/object metadata directly to Cloudflare D1.
+- New managed PDF uploads now publish their generated thumbnail metadata directly to D1 after the PDF document record is created. Thumbnail URL and storage metadata are no longer included in the Firestore document payload.
+- Existing-document edits no longer overwrite thumbnail metadata in Firestore; the currently loaded catalogue thumbnail is preserved in the admin UI state.
+- Updated the backend endpoint documentation to make the Cloudflare-only responsibility explicit. Document-card reads continue to use the D1 resource catalogue; image delivery continues through the public Storage Gateway URL backed by the same source bucket.
+- The previous Firestore thumbnail values are not automatically deleted; they are ignored by this workflow and are no longer written or used as the thumbnail source. Production deployment is pending.
