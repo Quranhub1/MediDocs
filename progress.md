@@ -1,3 +1,12 @@
+## 2026-12-30 — Remove stale cached data from administrator catalogue and reports
+- Confirmed the public resource-index endpoint ignored the dashboard's `refresh=1` parameter and served a six-hour in-memory snapshot. This was the reason an administrator could delete a record successfully while continuing to see it in the dashboard.
+- Added an authenticated `GET /api/admin/resources/index` endpoint that rebuilds the catalogue directly from the current Firestore hierarchy on every request, sends no-store headers, and returns an explicit service error instead of a stale cached snapshot when the live read fails.
+- Changed Admin Dashboard initial catalogue loading and manual/post-mutation refreshes to use the authenticated live endpoint with browser caching disabled. Removed the 30-minute polling loop that repeatedly fetched the public cached index.
+- Removed ten-minute in-memory caching and stale-data fallback from the administrator daily report and expiring-subscription endpoints. User and payment management remain backed by Firestore realtime listeners.
+- Public catalogue/SEO caching remains separate from authenticated administrator reads to avoid unnecessary public Firestore scans. Authorization-profile caching is not used as a source of administrative catalogue, user, payment, or report data.
+- Validation and Render deployment are pending; the production admin workflows have not yet been end-to-end tested.
+
+
 ## 2026-12-30 — Repair administrator document deletion and show semester in document list
 - Replaced the client-only Firestore delete with an authenticated server-side administrator endpoint that deletes the canonical Firestore document and its Cloudflare D1 catalogue mirror.
 - Added D1 deletion support and invalidate the server-side resource index cache after the mirror is removed, so deleted documents do not reappear from stale catalogue results.
