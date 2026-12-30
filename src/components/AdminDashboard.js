@@ -738,7 +738,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
         replacement = await uploadManagedDocument(replacementFile, newKey, docPath, (progress) => setReplacementProgress({ percent: Math.min(95, Math.max(0, Number(progress.percent) || 0)), phase: progress.phase === 'finalizing' ? 'Regulator confirming provider storage and D1 readiness' : 'Uploading replacement', fileName: replacementFile.name }));
         if (!replacement.success) throw new Error(replacement.error || 'Replacement upload failed.');
       }
-      const replacementUrl = replacement ? `medidocs-storage://${replacement.key}` : editDocForm.filePath.trim();
+      const currentFileReference = editingDocument.fileUrl || editingDocument.filePath || editingDocument.url || '';
+      const replacementUrl = replacement ? `medidocs-storage://${replacement.key}` : currentFileReference;
       await updateDoc(targetRef, {
         title: editDocForm.title.trim(),
         fileUrl: replacementUrl,
@@ -761,8 +762,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
       setDocuments((items) => items.map((item) => item.id === editingDocument.id && item.fullPath === docPath ? {
         ...item,
         title: editDocForm.title.trim(),
-        fileUrl: editDocForm.filePath.trim(),
-        filePath: replacement ? `medidocs-storage://${replacement.key}` : editDocForm.filePath.trim(),
+        fileUrl: replacement ? `medidocs-storage://${replacement.key}` : currentFileReference,
+        filePath: replacement ? `medidocs-storage://${replacement.key}` : currentFileReference,
         ...(replacement ? { fileUrl: `medidocs-storage://${replacement.key}`, storageProvider: replacement.provider, storageBucketId: replacement.bucketId, storageObjectId: replacement.objectId, storageObjectKey: replacement.key, storageUploadState: 'ready', fileName: replacementFile.name, mimeType: replacementFile.type || 'application/octet-stream', contentType: replacementFile.type || 'application/octet-stream', requiresAuthenticatedContent: true } : {}),
         thumbnailUrl: editDocForm.thumbnailUrl || '',
         description: editDocForm.description || '',
@@ -837,8 +838,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
       alert('Please provide a title and select Course, Semester, and Unit');
       return;
     }
-    if (!newDoc.documentFile && !(newDoc.fileUrl || newDoc.filePath || '').trim()) {
-      alert('Choose a document file to upload to MediDocs storage or provide an existing document URL.');
+    if (!newDoc.documentFile) {
+      alert('Choose the document file to upload. Its storage path and URLs are generated automatically.');
       return;
     }
     if (newDoc.documentFile && !newDoc.thumbnailFile) {
@@ -853,7 +854,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       const documentsRef = collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${newDoc.unitId}/documents`);
       const createdDocumentRef = docRef(documentsRef);
       const documentPath = createdDocumentRef.path;
-      let fileUrl = (newDoc.fileUrl || newDoc.filePath || '').trim();
+      let fileUrl = '';
       let managedUpload = null;
       let managedThumbnail = null;
 
@@ -889,16 +890,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         if (!managedThumbnail.success || !managedThumbnail.publicUrl) throw new Error(managedThumbnail.error || 'Thumbnail storage upload failed.');
       }
 
-      if (!managedUpload) {
-        try {
-          const parsed = new URL(fileUrl);
-          if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error();
-        } catch {
-          throw new Error('Document URL must be a valid http(s) URL');
-        }
-      }
-
-      const thumbnailUrl = managedThumbnail?.publicUrl || newDoc.thumbnailUrl || '';
+      const thumbnailUrl = managedThumbnail?.publicUrl || '';
 
       const documentData = {
         title: newDoc.title.trim(),
@@ -1821,10 +1813,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
                         <input type="text" value={newDoc.title} onChange={(e) => setNewDoc({ ...newDoc, title: e.target.value })} className="w-full px-4 py-2 border border-gray-200 rounded-lg" placeholder="Automatically filled from selected filename" required />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Document URL</label>
-                        <input type="url" value={newDoc.fileUrl || newDoc.filePath} onChange={(e) => setNewDoc({ ...newDoc, fileUrl: e.target.value, filePath: e.target.value })} className="w-full px-4 py-2 border border-gray-200 rounded-lg" placeholder="https://..." />
-                      </div>
-                      <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Upload document to MediDocs storage (max 30 MB)</label>
                         <input ref={fileInputRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={addingDoc} onChange={handleDocumentFileChange} className="w-full text-sm" />
                         {uploadProgress && (
@@ -1843,9 +1831,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
                         <p className="text-xs text-gray-500 mt-1">The preview is rendered from PDF page 1, then stored in the same R2 or Backblaze bucket selected for the PDF.</p>
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Generated thumbnail URL</label>
-                        <input type="url" value={newDoc.thumbnailUrl} readOnly className="w-full px-4 py-2 border border-gray-200 rounded-lg bg-gray-50 text-gray-600" placeholder="Generated automatically after file selection" />
-                        <p className="text-xs text-gray-500 mt-1">The bucket URL is populated automatically after the PDF and its thumbnail are stored.</p>
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Status</label>
@@ -1886,19 +1871,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
                           <label className="block text-sm font-medium text-gray-700 mb-2">Title</label>
                           <input type="text" value={editDocForm.title} onChange={(e) => setEditDocForm({ ...editDocForm, title: e.target.value })} className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500" required />
                         </div>
-                        <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-2">File Path (URL)</label>
-                          <input type="text" value={editDocForm.filePath} onChange={(e) => setEditDocForm({ ...editDocForm, filePath: e.target.value })} className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500" required />
-                        </div>
                         <div className="md:col-span-2 rounded-lg border border-dashed border-blue-300 bg-blue-50 p-4">
                           <label className="block text-sm font-medium text-gray-700 mb-2">Replace stored document (optional · max 30 MB)</label>
                           <input type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={updatingDocument} onChange={(event) => { const selectedFile = event.target.files?.[0] || null; if (selectedFile && selectedFile.size > 30000000) { event.target.value = ''; setReplacementFile(null); setReplacementProgress({ percent: 0, failed: true, phase: 'File exceeds the 30 MB maximum. Choose a smaller file.' }); return; } setReplacementFile(selectedFile); setReplacementProgress(null); }} className="w-full text-sm" />
                           <p className="mt-1 text-xs text-gray-600">Choose a new file to upload through the Storage Regulator. The existing document stays active until the replacement is safely registered.</p>
                           {replacementProgress && <div className="mt-3" role="status" aria-live="polite"><div className="flex justify-between text-xs mb-1"><span>{replacementProgress.phase}</span><strong>{replacementProgress.percent}%</strong></div><div className="h-2 rounded-full bg-gray-200 overflow-hidden"><div className="h-full bg-blue-600 transition-all" style={{ width: `${replacementProgress.percent}%` }} /></div></div>}
-                        </div>
-                        <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-2">Thumbnail URL</label>
-                          <input type="text" value={editDocForm.thumbnailUrl} onChange={(e) => setEditDocForm({ ...editDocForm, thumbnailUrl: e.target.value })} className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500" />
                         </div>
                         <div>
                           <label className="block text-sm font-medium text-gray-700 mb-2">Status</label>
