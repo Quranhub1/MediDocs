@@ -256,7 +256,7 @@ app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '
       return res.status(400).json({ success: false, error: 'A valid storage key and MediDocs document path are required.' });
     }
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).json({ success: false, error: 'The upload body is empty.' });
-    if (req.body.length > 31457280) return res.status(413).json({ success: false, error: 'Maximum upload size is 30 MiB.' });
+    if (req.body.length > 30000000) return res.status(413).json({ success: false, error: 'Maximum upload size is 30 MB.' });
 
     const target = new URL(gateway + '/v2/object');
     target.searchParams.set('key', key);
