@@ -90,6 +90,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.success) throw new Error(data.error || ('Request failed with status ' + response.status));
       setSeedCompleted(true);
+      await loadData();
       try {
         localStorage.setItem('medidocs_placeholder_seeding_completed_v1', 'true');
       } catch {}
@@ -277,38 +278,16 @@ const AdminDashboard = ({ user, onViewChange }) => {
 
   useEffect(() => {
     if (!isAdmin || !db || !currentUser) return undefined;
-
     let mounted = true;
-    let refreshing = false;
-    const refreshLiveAdminCatalogue = async () => {
-      if (!mounted || refreshing || document.visibilityState !== 'visible') return;
-      refreshing = true;
-      try {
-        await loadData();
-      } catch (error) {
-        if (mounted) console.error('[ADMIN LIVE REFRESH] Catalogue refresh failed:', error?.message || error);
-      } finally {
-        refreshing = false;
-      }
-    };
 
-    // Load immediately, then refresh from the live authenticated endpoint
-    // every 30 seconds while the admin dashboard is visible. Refresh again
-    // when the tab regains focus; do not overlap requests in slow networks.
-    refreshLiveAdminCatalogue();
-    const refreshTimer = window.setInterval(refreshLiveAdminCatalogue, 30 * 1000);
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') refreshLiveAdminCatalogue();
-    };
-    window.addEventListener('focus', refreshLiveAdminCatalogue);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
+    // One initial load only. Subsequent catalogue refreshes are triggered by
+    // successful record mutations (create, update, upload, or delete), never
+    // by a timer, tab focus, or visibility polling.
+    loadData().catch((error) => {
+      if (mounted) console.error('[ADMIN LIVE LOAD] Initial catalogue load failed:', error?.message || error);
+    });
 
-    return () => {
-      mounted = false;
-      window.clearInterval(refreshTimer);
-      window.removeEventListener('focus', refreshLiveAdminCatalogue);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
+    return () => { mounted = false; };
   }, [isAdmin, db, currentUser, loadData]);
 
   // User and payment collections are expensive, full-collection realtime
@@ -525,6 +504,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         createdAt: serverTimestamp()
       });
       await recordAdminAuditEvent('course.created', 'course', createdCourse.id, { name: newCourseName.trim() });
+      await loadData();
       setNewCourseName('');
       setShowCourseForm(false);
       // Realtime listeners update courses immediately after the write.
@@ -546,6 +526,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         createdAt: serverTimestamp()
       });
       await recordAdminAuditEvent('semester.created', 'semester', createdSemester.id, { courseId: newDoc.courseId, name: newSemesterName.trim() });
+      await loadData();
       setNewSemesterName('');
       setShowSemesterForm(false);
       // Realtime listeners update semesters immediately after the write.
@@ -567,6 +548,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         createdAt: serverTimestamp()
       });
       await recordAdminAuditEvent('unit.created', 'unit', createdUnit.id, { courseId: newDoc.courseId, semesterId: newDoc.semesterId, name: newUnitName.trim() });
+      await loadData();
       setNewUnitName('');
       setShowUnitForm(false);
       // Realtime listeners update units immediately after the write.
@@ -587,6 +569,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         name: editCourseName.trim()
       });
       await recordAdminAuditEvent('course.updated', 'course', editingCourse.id, { name: editCourseName.trim() });
+      await loadData();
       setCourses((items) => items.map((item) => item.id === editingCourse.id ? { ...item, name: editCourseName.trim() } : item));
       setEditingCourse(null);
       setEditCourseName('');
@@ -625,6 +608,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       setUnits((items) => items.filter((item) => item.courseId !== courseId));
       setDocuments((items) => items.filter((item) => item.courseId !== courseId));
       if (newDoc.courseId === courseId) setNewDoc((item) => ({ ...item, courseId: '', semesterId: '', unitId: '' }));
+      await loadData();
       alert('Course "' + courseName + '" and all nested Firestore content were deleted successfully.');
     } catch (error) {
       console.error('Error deleting course hierarchy:', error);
@@ -640,6 +624,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${editingSemester.id}`), {
         name: editSemesterName.trim()
       });
+      await loadData();
       setSemesters((items) => items.map((item) => item.id === editingSemester.id && item.courseId === newDoc.courseId ? { ...item, name: editSemesterName.trim() } : item));
       setEditingSemester(null);
       setEditSemesterName('');
@@ -662,6 +647,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         await deleteDoc(unit.ref);
       }
       await deleteDoc(docRef(db, semesterPath));
+      await loadData();
       setSemesters((items) => items.filter((item) => !(item.id === semesterId && item.courseId === courseId)));
       setUnits((items) => items.filter((item) => !(item.semesterId === semesterId && item.courseId === courseId)));
       setDocuments((items) => items.filter((item) => !(item.semesterId === semesterId && item.courseId === courseId)));
@@ -680,6 +666,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${editingUnit.id}`), {
         name: editUnitName.trim()
       });
+      await loadData();
       setUnits((items) => items.map((item) => item.id === editingUnit.id && item.courseId === newDoc.courseId && item.semesterId === newDoc.semesterId ? { ...item, name: editUnitName.trim() } : item));
       setEditingUnit(null);
       setEditUnitName('');
@@ -698,6 +685,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       const unitPath = `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits/${unitId}`;
       await deleteCollectionInBatches(`${unitPath}/documents`);
       await deleteDoc(docRef(db, unitPath));
+      await loadData();
       setUnits((items) => items.filter((item) => item.id !== unitId));
       setDocuments((items) => items.filter((item) => item.unitId !== unitId || item.semesterId !== semesterId || item.courseId !== courseId));
       alert('Course unit and its documents deleted successfully!');
@@ -776,6 +764,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         setReplacementProgress({ percent: 100, phase: 'Replacement complete · new object active; previous versions retained and accounted for', fileName: replacementFile.name, complete: true });
       }
       await recordAdminAuditEvent(replacement ? 'document.replaced' : 'document.updated', 'document', docPath, { title: editDocForm.title.trim(), status: editDocForm.status, ...(replacement ? { previousStorageKey: previousStorageKey || null, storageProvider: replacement.provider, storageBucketId: replacement.bucketId, storageObjectKey: replacement.key } : {}) });
+      await loadData();
       setDocuments((items) => items.map((item) => item.id === editingDocument.id && item.fullPath === docPath ? {
         ...item,
         title: editDocForm.title.trim(),
