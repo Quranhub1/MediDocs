@@ -709,3 +709,10 @@
 - Added blue-themed, responsive dialog styling with dark-mode surfaces, clear success/error/warning states, and explicit cancel/delete controls for destructive confirmation.
 - Document delete confirmation now uses the in-app modal; document operation outcomes no longer depend on browser-native popup styling.
 - Changes committed to `main`; build and live browser verification pending.
+
+
+## 2026-12-30 — Brighten course and semester card backdrops
+- Kept the existing rotating medical/study image carousel behind course, semester, and course-unit views, but removed the heavy near-black overlay that made the backdrop appear black.
+- Increased image brightness and replaced black overlays with translucent blue/sky-blue overlays; tuned the page surfaces to translucent blue in light mode and slate/blue in dark mode so the image treatment remains visible without reducing card readability.
+- Restyled semester and course-unit selection cards with the MediDocs blue palette.
+- Source changes committed to `main`; Render build and live visual verification pending.
