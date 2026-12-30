@@ -755,7 +755,7 @@ const [statsLoading, setStatsLoading] = useState(true);
       content = (
         <div className="relative min-h-screen">
           <BackgroundImages />
-          <div className="relative z-10 min-h-screen bg-gradient-to-br from-emerald-50 to-teal-50 py-8 dark:from-gray-900 dark:to-gray-800">
+          <div className="relative z-10 min-h-screen bg-slate-50/30 py-8 backdrop-blur-[1px] dark:bg-slate-950/30">
             <div className="mx-auto max-w-7xl px-4 md:px-6 lg:px-8">
               <button type="button" onClick={goBack} className="mb-6 inline-flex items-center text-emerald-700 transition hover:text-emerald-800 dark:text-emerald-400">
                 <svg className="mr-2 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
