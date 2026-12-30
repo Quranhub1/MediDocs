@@ -700,3 +700,5 @@
 - Non-PDF replacements explicitly show that PDF first-page generation is not applicable.
 - Corrected replacement file validation to 30,000,000 bytes and fixed PDF extension detection.
 - Source changes committed; deployment and live replacement test pending. Note: the storage gateway's managed-object mapping is updated during managed document upload; the UI/document-record success path is deliberately delayed until thumbnail completion.
+
+- Deployment verification: Render deployment `dep-dcqhab0m7kps739fa160` reached `live` on commit `90c4719c6d2eb6a95ad332607460a86f21405298`. Re-fetched `src/components/AdminDashboard.js` from `main` and verified the replacement path includes PDF first-page generation, managed thumbnail upload, Cloudflare D1 metadata publication, a dedicated thumbnail progress UI, 30 MB validation, and ordering that places the Firestore document update and success alert after thumbnail storage/metadata completion. A real authenticated replacement upload has not yet been executed, so runtime end-to-end success remains unverified.
