@@ -156,6 +156,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [uploadProgress, setUploadProgress] = useState(null);
   const [thumbnailPreview, setThumbnailPreview] = useState('');
   const [thumbnailGenerating, setThumbnailGenerating] = useState(false);
+  const [thumbnailBackfillLoading, setThumbnailBackfillLoading] = useState(false);
+  const [thumbnailBackfillMessage, setThumbnailBackfillMessage] = useState('');
   const fileInputRef = useRef(null);
 
   const [showCourseForm, setShowCourseForm] = useState(false);
@@ -794,6 +796,58 @@ const AdminDashboard = ({ user, onViewChange }) => {
       alert('Failed to update document: ' + error.message + (replacementProgress ? ' If the new object was already uploaded, check storage reconciliation before retrying.' : ''));
     } finally {
       setUpdatingDocument(false);
+    }
+  };
+
+  const backfillRecentTextbookThumbnails = async () => {
+    if (!currentUser) {
+      setThumbnailBackfillMessage('Sign in with an administrator account before generating thumbnails.');
+      return;
+    }
+    const targets = [
+      { title: 'ANATOMY AND PHYSIOLOGY.LR', fileName: 'AnatomyAndPhysiology-LR.pdf', documentPath: 'RESOURCES_STUDYPEDIA/CERTIFICATE PHARMACY/semesters/CPHA1:2/courseunits/unit1/documents/Case_Studies', objectId: 'Case_Studies' },
+      { title: 'ESSENTIALS OF ANATOMY AND PHYSIOLOGY', fileName: 'Essentials_of_Anatomy_and_Physiology.pdf', documentPath: 'RESOURCES_STUDYPEDIA/CERTIFICATE PHARMACY/semesters/CPHA1:2/courseunits/unit1/documents/Past_Paper_2023', objectId: 'Past_Paper_2023' },
+      { title: 'PRINCIPLES OF ANATOMY AND PHYSIOLOGY', fileName: 'Principles_of_anatomy_physiology.pdf', documentPath: 'RESOURCES_STUDYPEDIA/CERTIFICATE PHARMACY/semesters/CPHA1:2/courseunits/unit1/documents/Diagrams_and_Charts', objectId: 'Diagrams_and_Charts' }
+    ];
+    const sourceBucketId = 'r2-primary-bucket';
+    setThumbnailBackfillLoading(true);
+    setThumbnailBackfillMessage('Preparing first-page thumbnails for 3 textbooks…');
+    try {
+      const token = await currentUser.getIdToken();
+      for (let index = 0; index < targets.length; index += 1) {
+        const target = targets[index];
+        setThumbnailBackfillMessage('Rendering ' + (index + 1) + '/3: ' + target.title);
+        const params = new URLSearchParams({ documentPath: target.documentPath });
+        const response = await fetch('/api/document/content?' + params.toString(), {
+          headers: { Authorization: 'Bearer ' + token, Accept: 'application/pdf' }
+        });
+        if (!response.ok) {
+          const errorPayload = await response.json().catch(() => ({}));
+          throw new Error(target.title + ': PDF retrieval failed (HTTP ' + response.status + '): ' + (errorPayload.error || 'unknown error'));
+        }
+        const pdfBlob = await response.blob();
+        if (!pdfBlob.size || pdfBlob.size > 50000000) throw new Error(target.title + ': retrieved PDF is empty or exceeds 50 MB.');
+        const pdfFile = new File([pdfBlob], target.fileName, { type: 'application/pdf' });
+        const generated = await generateThumbnail(pdfFile, { title: target.title, courseId: 'CERTIFICATE PHARMACY' });
+        if (!generated.success || !generated.file) throw new Error(target.title + ': ' + (generated.error || 'first-page rendering failed.'));
+        const thumbnailKey = 'thumbnails/CERTIFICATE PHARMACY/CPHA1:2/unit1/' + target.objectId + '_page-1.jpg';
+        const uploaded = await uploadManagedThumbnail(generated.file, thumbnailKey, target.documentPath, sourceBucketId);
+        if (!uploaded.success || !uploaded.publicUrl) throw new Error(target.title + ': thumbnail storage failed: ' + (uploaded.error || 'public CDN URL missing.'));
+        await updateDoc(docRef(db, target.documentPath), {
+          thumbnailUrl: uploaded.publicUrl,
+          thumbnailStorageProvider: uploaded.provider,
+          thumbnailStorageBucketId: uploaded.bucketId,
+          thumbnailStorageObjectId: uploaded.objectId,
+          thumbnailStorageObjectKey: uploaded.key,
+          thumbnailStorageVisibility: 'public'
+        });
+        setThumbnailBackfillMessage('Generated and saved ' + (index + 1) + '/3 thumbnails.');
+      }
+      setThumbnailBackfillMessage('Completed: generated and saved first-page thumbnails for all 3 textbooks.');
+    } catch (error) {
+      setThumbnailBackfillMessage((error && error.message) || 'Thumbnail backfill failed.');
+    } finally {
+      setThumbnailBackfillLoading(false);
     }
   };
 
@@ -1762,6 +1816,19 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       </form>
                     )}
                   </div>
+                </div>
+
+                <div className="bg-white rounded-xl shadow-md p-5 border border-blue-100 mb-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                      <h3 className="text-base font-semibold text-gray-900">Backfill textbook thumbnails</h3>
+                      <p className="text-sm text-gray-500">Render the actual first page of the three recently uploaded Certificate Pharmacy textbooks and store each preview in the same R2 bucket as its source PDF.</p>
+                    </div>
+                    <button type="button" onClick={backfillRecentTextbookThumbnails} disabled={thumbnailBackfillLoading} className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium disabled:opacity-50">
+                      {thumbnailBackfillLoading ? 'Generating thumbnails…' : 'Generate 3 thumbnails'}
+                    </button>
+                  </div>
+                  {thumbnailBackfillMessage && <p className="mt-3 text-sm text-gray-700" role="status">{thumbnailBackfillMessage}</p>}
                 </div>
 
                 <div className="bg-white rounded-xl shadow-md p-6 border border-emerald-100">
