@@ -543,7 +543,9 @@ async function dynamicObject(request,env,url) {
   const key=validKey(url.searchParams.get("key"));
   if(!key) return json({success:false,error:"A valid object key is required."},400);
   const documentPath=String(url.searchParams.get("documentPath")||"").trim();
+  const replaceKey=validKey(url.searchParams.get("replaceKey"));
   if(documentPath && (documentPath.length>1024 || !documentPath.startsWith("RESOURCES_STUDYPEDIA/") || documentPath.split("/").some(part=>!part || part==="." || part===".."))) return json({success:false,error:"A valid MediDocs document path is required."},400);
+  if(url.searchParams.has("replaceKey") && (!replaceKey || !documentPath || replaceKey===key)) return json({success:false,error:"A valid, different prior object key and document path are required for replacement."},400);
   if(request.method==="PUT") {
     const length=Number(request.headers.get("content-length")||0);
     if(length>MAX_BYTES) return json({success:false,error:"Maximum upload size is 50 MB."},413);
@@ -554,21 +556,30 @@ async function dynamicObject(request,env,url) {
       "SELECT id,provider,account_id,bucket_id,size_bytes,state,updated_at FROM medidocs_storage_objects WHERE object_key=? LIMIT 1"
     ).bind(key).first();
     if(existing?.state==="pending") return json({success:false,error:"This object is already being updated. Retry shortly."},409);
-    if(isVersionedS3Provider(existing?.provider)) return json({success:false,error:"Versioned S3 objects cannot be overwritten until prior versions can be safely retired and accounted for."},409);
-    if(documentPath && !existing) {
+    if(existing) return json({success:false,error:"Storage object keys are immutable. Use a new unique key for every replacement."},409);
+    let previous=null;
+    if(replaceKey) {
+      previous=await env.MEDIDOCS_STORAGE_DB.prepare(
+        "SELECT id,provider,account_id,bucket_id,size_bytes,state,visibility,document_path FROM medidocs_storage_objects WHERE object_key=? LIMIT 1"
+      ).bind(replaceKey).first();
+      if(!previous || previous.state!=="ready" || previous.visibility!=="private" || previous.document_path!==documentPath) return json({success:false,error:"The previous document object is not ready or is not linked to this document. Refresh the document before replacing it."},409);
+      const bucketState=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT inventory_scan_id FROM medidocs_storage_buckets WHERE id=?").bind(previous.bucket_id).first();
+      if(bucketState?.inventory_scan_id) return json({success:false,error:"Storage inventory is running for this bucket. Retry replacement after it completes."},409);
+    }
+    if(documentPath && !previous) {
       const linked=await env.MEDIDOCS_STORAGE_DB.prepare(
         "SELECT id,object_key FROM medidocs_storage_objects WHERE document_path=? AND visibility='private' AND state='ready' LIMIT 1"
       ).bind(documentPath).first();
-      if(linked) return json({success:false,error:"This document already has a managed storage object. Replace the existing object using its current storage key instead of creating another copy.",existingObjectId:linked.id},409);
+      if(linked) return json({success:false,error:"This document already has a managed storage object. Refresh its current storage key before replacing it.",existingObjectId:linked.id},409);
     }
-    const oldSize=Number(existing?.size_bytes||0);
-    const usageDelta=bytes.byteLength-oldSize;
-    const reserveBytes=Math.max(0,usageDelta);
-    const buckets=await selectBuckets(env,reserveBytes,existing?.bucket_id||url.searchParams.get("bucketId"));
+    const oldSize=0;
+    const usageDelta=bytes.byteLength;
+    const reserveBytes=bytes.byteLength;
+    const buckets=await selectBuckets(env,reserveBytes,previous?.bucket_id||url.searchParams.get("bucketId"));
     if(!buckets.length) return json({success:false,error:"No enabled registered bucket has sufficient free capacity for this upload."},507);
 
     const attempts=[];
-    const objectId=existing?.id||makeId();
+    const objectId=makeId();
     let locked=false;
     for(const bucket of buckets) {
       let began;
@@ -625,29 +636,36 @@ async function dynamicObject(request,env,url) {
         uploaded=true;
 
         const now=new Date().toISOString();
-        const finalizeStatements=[
+        const finalizeStatements=[];
+        if(previous) finalizeStatements.push(
           env.MEDIDOCS_STORAGE_DB.prepare(
-            "UPDATE medidocs_storage_objects SET provider=?,account_id=?,bucket_id=?,size_bytes=?,content_type=?,etag=?,visibility=?,document_path=COALESCE(?,document_path),state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE object_key=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)"
+            "UPDATE medidocs_storage_objects SET document_path=NULL,updated_at=? WHERE id=? AND object_key=? AND document_path=? AND state='ready' AND bucket_id=? AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=? AND inventory_scan_id IS NULL)"
+          ).bind(now,previous.id,replaceKey,documentPath,previous.bucket_id,previous.bucket_id)
+        );
+        finalizeStatements.push(
+          env.MEDIDOCS_STORAGE_DB.prepare(
+            "UPDATE medidocs_storage_objects SET provider=?,account_id=?,bucket_id=?,size_bytes=?,content_type=?,etag=?,visibility=?,document_path=?,state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE object_key=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)"+(previous?" AND changes()=1":"")
           ).bind(bucket.provider,bucket.account_id,bucket.id,bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",result.etag,url.searchParams.get("visibility")==="public"?"public":"private",documentPath||null,now,key,bucket.id),
           env.MEDIDOCS_STORAGE_DB.prepare(
             "UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=? AND changes()=1"
           ).bind(reserveBytes,usageDelta,now,bucket.id),
           env.MEDIDOCS_STORAGE_DB.prepare(
             "INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1"
-          ).bind(makeId(),existing?"object.overwritten":"object.uploaded",bucket.account_id,bucket.id,objectId,usageDelta,JSON.stringify({key,previousSizeBytes:oldSize,newSizeBytes:bytes.byteLength}),now)
-        ];
+          ).bind(makeId(),previous?"object.replaced":(existing?"object.overwritten":"object.uploaded"),bucket.account_id,bucket.id,objectId,usageDelta,JSON.stringify({key,previousKey:replaceKey||null,previousObjectId:previous?.id||null,previousSizeBytes:oldSize,newSizeBytes:bytes.byteLength,previousObjectRetained:Boolean(previous)}),now)
+        );
         if(isVersionedS3Provider(bucket.provider)) finalizeStatements.push(
           env.MEDIDOCS_STORAGE_DB.prepare(
             "INSERT INTO medidocs_storage_object_versions(id,bucket_id,object_id,object_key,provider_version_id,size_bytes,etag,is_latest,is_delete_marker,last_modified,state,created_at,updated_at) SELECT ?,?,?,?,?,?,?,1,0,NULL,'ready',?,? WHERE changes()=1"
           ).bind(makeId(),bucket.id,objectId,key,result.providerVersionId,bytes.byteLength,result.etag||null,now,now)
         );
         const finalized=await env.MEDIDOCS_STORAGE_DB.batch(finalizeStatements);
-        if(Number(finalized?.[0]?.meta?.changes||0)!==1||Number(finalized?.[1]?.meta?.changes||0)!==1||(isVersionedS3Provider(bucket.provider)&&Number(finalized?.[3]?.meta?.changes||0)!==1)) return json({success:false,error:"The provider accepted the upload, but another operation changed its pending state or version-ledger finalization. Recheck this object before retrying.",objectId,reconciliationRequired:true},503);
+        const offset=previous?1:0;
+        if((previous&&Number(finalized?.[0]?.meta?.changes||0)!==1)||Number(finalized?.[offset]?.meta?.changes||0)!==1||Number(finalized?.[offset+1]?.meta?.changes||0)!==1||(isVersionedS3Provider(bucket.provider)&&Number(finalized?.[offset+3]?.meta?.changes||0)!==1)) return json({success:false,error:"The provider accepted the upload, but document replacement or version-ledger finalization was not fully committed. The object remains under reconciliation; do not retry with a different key.",objectId,reconciliationRequired:true},503);
         const isPublic=url.searchParams.get("visibility")==="public";
         const assetUrl=new URL("/v2/public-assets",url.origin);
         assetUrl.searchParams.set("key",key);
         assetUrl.searchParams.set("v",now);
-        return json({success:true,provider:bucket.provider,accountId:bucket.account_id,bucketId:bucket.id,key,size:bytes.byteLength,etag:result.etag,...(result.providerVersionId?{providerVersionId:result.providerVersionId}:{}),objectId,overwritten:Boolean(existing),version:now,...(isPublic?{publicUrl:assetUrl.toString()}: {})},existing?200:201);
+        return json({success:true,provider:bucket.provider,accountId:bucket.account_id,bucketId:bucket.id,key,size:bytes.byteLength,etag:result.etag,...(result.providerVersionId?{providerVersionId:result.providerVersionId}:{}),objectId,overwritten:false,replaced:Boolean(previous),previousObjectId:previous?.id||null,previousObjectRetained:Boolean(previous),version:now,...(isPublic?{publicUrl:assetUrl.toString()}: {})},201);
       } catch(error) {
         // If the provider accepted the object but D1 failed, leave the pending
         // record and reservation intact for reconciliation rather than lying
