@@ -791,15 +791,38 @@ const AdminDashboard = ({ user, onViewChange }) => {
     }
   };
 
-  const handleThumbnailChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      setNewDoc({ ...newDoc, thumbnailFile: file });
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setThumbnailPreview(reader.result);
-      };
-      reader.readAsDataURL(file);
+  const handleDocumentFileChange = async (e) => {
+    const file = e.target.files?.[0] || null;
+    if (!file) {
+      setNewDoc((current) => ({ ...current, documentFile: null, thumbnailUrl: '', title: '' }));
+      setThumbnailPreview('');
+      setUploadProgress(null);
+      return;
+    }
+    if (file.size > 30000000) {
+      e.target.value = '';
+      setNewDoc((current) => ({ ...current, documentFile: null, thumbnailUrl: '', title: '' }));
+      setThumbnailPreview('');
+      setUploadProgress({ percent: 0, failed: true, phase: 'File exceeds the 30 MB maximum. Choose a smaller file.' });
+      return;
+    }
+
+    setNewDoc((current) => ({ ...current, documentFile: file, title: current.title.trim() ? current.title : file.name, thumbnailUrl: '', thumbnailFile: null }));
+    setThumbnailPreview('');
+    setUploadProgress({ percent: 0, phase: 'Generating document thumbnail', fileName: file.name });
+    try {
+      const generated = await generateThumbnail(file, { title: file.name, courseId: newDoc.courseId });
+      if (!generated.success || !generated.file) throw new Error(generated.error || 'Thumbnail generation failed.');
+      setThumbnailPreview(generated.url || '');
+      setUploadProgress({ percent: 0, phase: 'Uploading generated thumbnail', fileName: file.name });
+      const uploaded = await uploadThumbnail(generated.file);
+      if (!uploaded.success || !uploaded.url) throw new Error(uploaded.error || 'Generated thumbnail upload failed.');
+      setNewDoc((current) => current.documentFile === file ? { ...current, thumbnailUrl: uploaded.url, thumbnailFile: null } : current);
+      setThumbnailPreview(uploaded.url);
+      setUploadProgress({ percent: 0, phase: 'Thumbnail generated and URL saved automatically', fileName: file.name });
+    } catch (error) {
+      console.error('[AdminDashboard] Automatic thumbnail generation/upload failed:', error);
+      setUploadProgress({ percent: 0, failed: true, phase: 'Thumbnail generation failed: ' + error.message, fileName: file.name });
     }
   };
 
@@ -855,24 +878,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         }
       }
 
-      let thumbnailUrl = newDoc.thumbnailUrl;
-      if (newDoc.thumbnailFile) {
-        const uploadResult = await uploadThumbnail(newDoc.thumbnailFile);
-        if (uploadResult.success) thumbnailUrl = uploadResult.url;
-      } else if (!thumbnailUrl && newDoc.documentFile) {
-        try {
-          const thumbResult = await generateThumbnail(newDoc.documentFile, {
-            title: newDoc.title.trim(),
-            courseId: newDoc.courseId,
-          });
-          if (thumbResult.success && thumbResult.file) {
-            const uploadResult = await uploadThumbnail(thumbResult.file);
-            if (uploadResult.success) thumbnailUrl = uploadResult.url;
-          }
-        } catch (thumbError) {
-          console.warn('[AdminDashboard] Auto-thumbnail generation failed:', thumbError);
-        }
-      }
+      const thumbnailUrl = newDoc.thumbnailUrl || '';
 
       const documentData = {
         title: newDoc.title.trim(),
@@ -1747,8 +1753,29 @@ const AdminDashboard = ({ user, onViewChange }) => {
                   <form onSubmit={addDocument} className="space-y-5">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Title *</label>
-                        <input type="text" value={newDoc.title} onChange={(e) => setNewDoc({ ...newDoc, title: e.target.value })} className="w-full px-4 py-2 border border-gray-200 rounded-lg" placeholder="e.g. Anatomy Lecture Notes" required />
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Course *</label>
+                        <select value={newDoc.courseId} onChange={(e) => setNewDoc((current) => ({ ...current, courseId: e.target.value, semesterId: '', unitId: '' }))} className="w-full px-4 py-2 border border-gray-200 rounded-lg" required>
+                          <option value="">Select course</option>
+                          {courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Semester *</label>
+                        <select value={newDoc.semesterId} onChange={(e) => setNewDoc((current) => ({ ...current, semesterId: e.target.value, unitId: '' }))} className="w-full px-4 py-2 border border-gray-200 rounded-lg" disabled={!newDoc.courseId} required>
+                          <option value="">Select semester</option>
+                          {visibleSemesters.map((semester) => <option key={semester.id} value={semester.id}>{semester.name}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Course Unit *</label>
+                        <select value={newDoc.unitId} onChange={(e) => setNewDoc((current) => ({ ...current, unitId: e.target.value }))} className="w-full px-4 py-2 border border-gray-200 rounded-lg" disabled={!newDoc.semesterId} required>
+                          <option value="">Select course unit</option>
+                          {visibleUnits.map((unit) => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Filename / Document title *</label>
+                        <input type="text" value={newDoc.title} onChange={(e) => setNewDoc({ ...newDoc, title: e.target.value })} className="w-full px-4 py-2 border border-gray-200 rounded-lg" placeholder="Automatically filled from selected filename" required />
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Document URL</label>
@@ -1756,7 +1783,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Upload document to MediDocs storage (max 30 MB)</label>
-                        <input ref={fileInputRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={addingDoc} onChange={(e) => { const selectedFile = e.target.files?.[0] || null; if (selectedFile && selectedFile.size > 30000000) { e.target.value = ''; setNewDoc({ ...newDoc, documentFile: null }); setUploadProgress({ percent: 0, failed: true, phase: 'File exceeds the 30 MB maximum. Choose a smaller file.' }); return; } setNewDoc({ ...newDoc, documentFile: selectedFile }); setUploadProgress(null); }} className="w-full text-sm" />
+                        <input ref={fileInputRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={addingDoc} onChange={handleDocumentFileChange} className="w-full text-sm" />
                         {uploadProgress && (
                           <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3" role="status" aria-live="polite">
                             <div className="mb-2 flex items-center justify-between gap-3 text-xs">
@@ -1769,14 +1796,13 @@ const AdminDashboard = ({ user, onViewChange }) => {
                             <p className={`mt-2 text-xs ${uploadProgress.failed ? "text-red-600" : "text-gray-600"}`}>{uploadProgress.phase}</p>
                           </div>
                         )}
-                        <label className="block mt-3 text-sm font-medium text-gray-700">Optional thumbnail image</label>
-                        <input type="file" accept="image/*" onChange={handleThumbnailChange} className="w-full text-sm mt-1" />
-                        {thumbnailPreview && <img src={thumbnailPreview} alt="Thumbnail preview" className="mt-2 h-24 w-36 rounded-lg object-cover border" />}
-                        <p className="text-xs text-gray-500 mt-1">Uploaded files are allocated automatically to medidocs-files (Cloudflare R2) or medidocs-archive (Backblaze B2). Provider and bucket details are saved with the document.</p>
+                        {thumbnailPreview && <img src={thumbnailPreview} alt="Automatically generated document thumbnail preview" className="mt-3 h-24 w-36 rounded-lg object-cover border" />}
+                        <p className="text-xs text-gray-500 mt-1">The thumbnail is generated from the selected file and uploaded automatically. Document files are allocated to MediDocs R2 or Backblaze B2 by the storage regulator.</p>
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Thumbnail URL</label>
-                        <input type="url" value={newDoc.thumbnailUrl} onChange={(e) => setNewDoc({ ...newDoc, thumbnailUrl: e.target.value })} className="w-full px-4 py-2 border border-gray-200 rounded-lg" placeholder="Optional https://..." />
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Generated thumbnail URL</label>
+                        <input type="url" value={newDoc.thumbnailUrl} readOnly className="w-full px-4 py-2 border border-gray-200 rounded-lg bg-gray-50 text-gray-600" placeholder="Generated automatically after file selection" />
+                        <p className="text-xs text-gray-500 mt-1">This URL is populated automatically after the thumbnail is generated and uploaded.</p>
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Status</label>
