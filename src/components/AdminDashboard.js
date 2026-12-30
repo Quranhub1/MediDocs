@@ -965,8 +965,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
         if (!managedThumbnail.success || !managedThumbnail.publicUrl) throw new Error(managedThumbnail.error || 'Thumbnail storage upload failed.');
       }
 
-      const thumbnailUrl = managedThumbnail?.publicUrl || '';
-
       const documentData = {
         title: newDoc.title.trim(),
         fileUrl,
@@ -978,8 +976,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
           contentType: newDoc.documentFile.type || 'application/octet-stream',
           requiresAuthenticatedContent: true
         } : {}),
-        thumbnailUrl: thumbnailUrl || '',
-        ...(managedThumbnail ? { thumbnailStorageProvider: managedThumbnail.provider, thumbnailStorageBucketId: managedThumbnail.bucketId, thumbnailStorageObjectId: managedThumbnail.objectId, thumbnailStorageObjectKey: managedThumbnail.key, thumbnailStorageVisibility: 'public' } : {}),
         description: newDoc.description.trim(),
         time: newDoc.time,
         status: newDoc.status,
