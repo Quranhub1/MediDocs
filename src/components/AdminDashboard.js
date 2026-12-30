@@ -843,15 +843,25 @@ const AdminDashboard = ({ user, onViewChange }) => {
         const uploaded = await uploadManagedThumbnail(generated.file, thumbnailKey, target.documentPath, sourceBucketId);
         if (!uploaded.success || !uploaded.publicUrl) throw new Error(target.title + ': thumbnail storage failed: ' + (uploaded.error || 'public CDN URL missing.'));
         reportProgress(90, 'Thumbnail uploaded; saving document metadata');
-        await updateDoc(docRef(db, target.documentPath), {
+        const thumbnailMetadata = {
           thumbnailUrl: uploaded.publicUrl,
           thumbnailStorageProvider: uploaded.provider,
           thumbnailStorageBucketId: uploaded.bucketId,
           thumbnailStorageObjectId: uploaded.objectId,
           thumbnailStorageObjectKey: uploaded.key,
           thumbnailStorageVisibility: 'public'
+        };
+        await updateDoc(docRef(db, target.documentPath), thumbnailMetadata);
+        const catalogueResponse = await fetch('/api/admin/resources/thumbnail-metadata', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify({ documentPath: target.documentPath, ...thumbnailMetadata })
         });
-        reportProgress(100, 'Thumbnail saved (' + (index + 1) + '/3)');
+        const catalogueResult = await catalogueResponse.json().catch(() => ({}));
+        if (!catalogueResponse.ok || !catalogueResult.success) {
+          throw new Error(target.title + ': thumbnail saved to Firestore and storage, but catalogue sync failed: ' + (catalogueResult.error || 'HTTP ' + catalogueResponse.status));
+        }
+        reportProgress(100, 'Thumbnail saved and published to document cards (' + (index + 1) + '/3)');
       }
       setThumbnailBackfillPercent(100);
       setThumbnailBackfillMessage('Completed: generated and saved first-page thumbnails for all 3 textbooks (100%).');
