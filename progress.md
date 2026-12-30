@@ -528,3 +528,10 @@
 - GitHub Actions CI run 1296 was triggered by the repository updates and was still in progress at the time of this entry; final build/lint verification is pending.
 
 - Follow-up fix: corrected the document replacement file-picker's stale 30,000,000-byte check to 50,000,000 bytes. This check had been silently clearing selected files above 30 MB, allowing the metadata-only update path to report “Document updated successfully” without uploading a replacement. Updated the submit label to distinguish metadata-only edits from replacement uploads.
+
+
+## 2026-12-30 — Remove duplicate textbook object and prevent duplicate document storage
+- Deleted the older duplicate R2 object for PRINCIPLES OF ANATOMY AND PHYSIOLOGY from `medidocs-files`, removed its D1 storage-ledger row, and reduced the registered bucket usage by exactly 43,858,267 bytes. The newer object remains as the single ready private object for the Firestore document path.
+- Changed admin document replacement to reuse the existing managed storage object key, updating the object in place rather than uploading a second timestamped key and then deleting the old one.
+- Added a Storage Gateway guard that rejects a new private object key when a ready private object is already registered for the same document path. Public thumbnail objects remain allowed. Added deterministic newest-updated selection to private document delivery as a defensive fallback.
+- D1 audit check after cleanup found no remaining document paths with multiple ready private objects. A database uniqueness constraint and production deployment verification remain to be applied before marking this protection fully live.
