@@ -203,12 +203,30 @@ async function registerAccount(request,env) {
   return json({success:true,account:{id,provider,label,status:"paused"},bucket:{id:bucketId,bucketName,capacityBytes:capacity}},201);
 }
 async function selectBuckets(env, bytes, requestedBucketId) {
-  const query=requestedBucketId
-    ? "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND ((a.provider='cloudflare-r2' AND b.bucket_name='medidocs-files') OR (a.provider='backblaze-b2' AND b.bucket_name='medidocs-archive')) AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes"
-    : "SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE ((a.provider='cloudflare-r2' AND b.bucket_name='medidocs-files') OR (a.provider='backblaze-b2' AND b.bucket_name='medidocs-archive')) AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes ORDER BY b.priority,a.priority,b.used_bytes*1.0/MAX(b.capacity_bytes,1),b.created_at";
-  const stmt=env.MEDIDOCS_STORAGE_DB.prepare(query);
-  const result=requestedBucketId ? await stmt.bind(requestedBucketId,bytes).all() : await stmt.bind(bytes).all();
-  return result.results || [];
+  const base="SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id ";
+  if(requestedBucketId) {
+    const result=await env.MEDIDOCS_STORAGE_DB.prepare(
+      base+"WHERE b.id=? AND ((a.provider='cloudflare-r2' AND b.bucket_name='medidocs-files') OR (a.provider='backblaze-b2' AND b.bucket_name='medidocs-archive')) AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes"
+    ).bind(requestedBucketId,bytes).all();
+    return result.results||[];
+  }
+  // Atomically alternate preferred provider for each new object. Replacements
+  // and thumbnails pass an explicit bucketId and stay beside their source PDF.
+  await env.MEDIDOCS_STORAGE_DB.prepare(
+    "CREATE TABLE IF NOT EXISTS medidocs_storage_allocator (id TEXT PRIMARY KEY, next_provider TEXT NOT NULL CHECK(next_provider IN ('cloudflare-r2','backblaze-b2')), updated_at TEXT NOT NULL)"
+  ).run();
+  const now=new Date().toISOString();
+  await env.MEDIDOCS_STORAGE_DB.prepare(
+    "INSERT OR IGNORE INTO medidocs_storage_allocator(id,next_provider,updated_at) VALUES('primary','cloudflare-r2',?)"
+  ).bind(now).run();
+  const allocation=await env.MEDIDOCS_STORAGE_DB.prepare(
+    "UPDATE medidocs_storage_allocator SET next_provider=CASE WHEN next_provider='cloudflare-r2' THEN 'backblaze-b2' ELSE 'cloudflare-r2' END,updated_at=? WHERE id='primary' RETURNING next_provider"
+  ).bind(now).first();
+  const preferredProvider=allocation?.next_provider==='backblaze-b2'?'cloudflare-r2':'backblaze-b2';
+  const result=await env.MEDIDOCS_STORAGE_DB.prepare(
+    base+"WHERE ((a.provider='cloudflare-r2' AND b.bucket_name='medidocs-files') OR (a.provider='backblaze-b2' AND b.bucket_name='medidocs-archive')) AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes ORDER BY CASE WHEN a.provider=? THEN 0 ELSE 1 END,b.priority,a.priority,b.used_bytes*1.0/MAX(b.capacity_bytes,1),b.created_at"
+  ).bind(bytes,preferredProvider).all();
+  return result.results||[];
 }
 async function rollbackPendingUpload(env,existing,bucket,key,objectId,reservedBytes,previousUpdatedAt) {
   const now=new Date().toISOString();
