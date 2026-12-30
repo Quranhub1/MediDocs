@@ -716,3 +716,9 @@
 - Increased image brightness and replaced black overlays with translucent blue/sky-blue overlays; tuned the page surfaces to translucent blue in light mode and slate/blue in dark mode so the image treatment remains visible without reducing card readability.
 - Restyled semester and course-unit selection cards with the MediDocs blue palette.
 - Source changes committed to `main`; Render build and live visual verification pending.
+
+
+## 2026-12-30 — Document library carousel background and dialog polish
+- Replaced the document-library page's opaque emerald/teal and dark-gray background with a lightly translucent neutral layer, allowing the shared rotating medical/study image carousel to remain visible in both light and dark themes.
+- Refined the centred document-management dialog with clearer status hierarchy, distinct success/warning/error treatments, improved spacing and typography, stronger modal depth, and a close control for non-destructive notices. Confirmation dialogs still require an explicit choice.
+- No document records, storage objects, or credentials were changed. Runtime visual verification is pending deployment.
