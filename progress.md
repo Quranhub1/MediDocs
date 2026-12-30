@@ -571,3 +571,10 @@
 - User confirmed the Admin Dashboard backfill completed successfully at 100% and generated/saved first-page thumbnails for all three targeted Certificate Pharmacy textbooks: ANATOMY AND PHYSIOLOGY.LR, ESSENTIALS OF ANATOMY AND PHYSIOLOGY, and PRINCIPLES OF ANATOMY AND PHYSIOLOGY.
 - The thumbnail upload path uses standalone public JPEG assets under the `thumbnails/` key prefix, explicitly targets each source PDF's R2 bucket, and stores the returned thumbnail URL and storage metadata on the corresponding Firestore document.
 - This completion status is based on the administrator's successful 100% UI report. A separate D1 audit of all three thumbnail object rows and Firestore metadata has not yet been performed.
+
+
+## 2026-12-30 — Publish generated thumbnails to the D1 document catalogue
+- Traced why generated thumbnails did not appear on document cards: the backfill saved `thumbnailUrl` and storage metadata to Firestore, but production document cards read the migrated Cloudflare D1 catalogue first. The D1 document rows therefore remained without the thumbnail fields.
+- Added a server-side administrator-only metadata sync endpoint that accepts only a validated MediDocs document path and a public `thumbnails/` asset reference, then merges the whitelisted thumbnail fields into the corresponding D1 document record through the authenticated D1 Worker write route.
+- Added D1 client write support and invalidation of the cached homepage resource index after a successful sync. The backfill now updates Firestore and D1 before reporting each textbook complete.
+- Existing PDF storage objects and thumbnail object keys are not changed by the catalogue sync. Production deployment and a rerun of the three-thumbnail backfill are required before the cards will display the previews.
