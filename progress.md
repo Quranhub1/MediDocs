@@ -565,3 +565,9 @@
 - Updated server validation to allow a missing document path only for public JPEG assets under the `thumbnails/` key prefix, with an explicit valid bucket selector and image/jpeg content type. All ordinary managed document uploads still require the full eight-segment MediDocs path.
 - The server now forwards `documentPath` to the Cloudflare gateway only when present. The gateway already supports standalone object keys and skips the duplicate-document-path check when no path is supplied; explicit bucket selection keeps the thumbnail in the source PDF's R2 bucket.
 - No existing textbook object, duplicate guard, or storage record was deleted or weakened. Deployment and thumbnail backfill verification remain pending.
+
+
+## 2026-12-30 — Three-textbook first-page thumbnail backfill completed
+- User confirmed the Admin Dashboard backfill completed successfully at 100% and generated/saved first-page thumbnails for all three targeted Certificate Pharmacy textbooks: ANATOMY AND PHYSIOLOGY.LR, ESSENTIALS OF ANATOMY AND PHYSIOLOGY, and PRINCIPLES OF ANATOMY AND PHYSIOLOGY.
+- The thumbnail upload path uses standalone public JPEG assets under the `thumbnails/` key prefix, explicitly targets each source PDF's R2 bucket, and stores the returned thumbnail URL and storage metadata on the corresponding Firestore document.
+- This completion status is based on the administrator's successful 100% UI report. A separate D1 audit of all three thumbnail object rows and Firestore metadata has not yet been performed.
