@@ -807,3 +807,9 @@
 - Added post-mutation refreshes for course, semester, course-unit, document create/update/replacement/delete, and placeholder-seeding operations. User and payment collections continue to update through their existing Firestore realtime listeners rather than polling.
 - Refresh requests continue to use the authenticated `/api/admin/resources/index` endpoint with browser caching disabled. Failed mutations do not trigger a success refresh.
 - Source committed to `main`; Render deployment and production verification pending.
+
+
+## 2026-12-30 — Correct uploaded document title display
+- Strengthened the upload path to validate and persist the trimmed administrator-entered title as both canonical `title` and compatible `name` metadata. Document edits now keep those fields aligned, and the title input uses a functional state update.
+- Public document cards no longer fall back to exposing Firestore document IDs as titles; they use the stored title/name or original uploaded filename, and show a neutral fallback if all title metadata is missing.
+- Source changes committed to `main`; Render deployment and production verification pending.
