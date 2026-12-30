@@ -692,3 +692,11 @@
 - Added a blue upload icon tile, higher-contrast heading/helper copy, styled file chooser, and a distinct blue progress surface/bar.
 - Corrected the replacement uploader's visible and client-side file-size limit from 50 MB to the previously requested 30 MB (30,000,000 bytes).
 - Changes committed to `main`; production build and live visual verification pending.
+
+
+## 2026-12-30 — Run replacement thumbnail generation before success
+- Extended the stored-document replacement workflow to generate a first-page thumbnail immediately after the replacement PDF is uploaded, display a separate thumbnail progress panel/bar in the same replacement section, upload the preview to the replacement object's managed storage bucket, and publish its metadata to Cloudflare D1.
+- The Firestore document update, local document-list update, audit success event, and user-facing `Document updated successfully` confirmation now occur only after the PDF thumbnail has completed storage and D1 metadata publication. Thumbnail failure stops the success path and is shown in the replacement section.
+- Non-PDF replacements explicitly show that PDF first-page generation is not applicable.
+- Corrected replacement file validation to 30,000,000 bytes and fixed PDF extension detection.
+- Source changes committed; deployment and live replacement test pending. Note: the storage gateway's managed-object mapping is updated during managed document upload; the UI/document-record success path is deliberately delayed until thumbnail completion.
