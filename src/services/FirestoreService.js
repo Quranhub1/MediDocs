@@ -61,14 +61,22 @@ const convertTimestamp = (timestamp) => {
 
 const fetchResourceCollection = async (resourcePath) => {
   const params = new URLSearchParams({ path: resourcePath, limit: '1000', schema: '2' });
-  const response = await fetch('/api/resources/collection?' + params.toString(), {
-    headers: { Accept: 'application/json' }, cache: 'no-store'
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || !result.success || !Array.isArray(result.data)) {
-    throw new Error(result.error || 'D1 resource collection is unavailable');
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch('/api/resources/collection?' + params.toString(), {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success || !Array.isArray(result.data)) {
+      throw new Error(result.error || 'D1 resource collection is unavailable');
+    }
+    return result;
+  } finally {
+    window.clearTimeout(timeoutId);
   }
-  return result;
 };
 const subscribeToResourceCollection = (resourcePath, onData, onError, normalize = (items) => items) => {
   let disposed = false, timer = null, unsubscribe = null;
