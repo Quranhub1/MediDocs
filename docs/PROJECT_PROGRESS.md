@@ -1301,3 +1301,5 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Render's raw-body parser allows a small parsing headroom (32 MB), while the explicit endpoint check remains the authoritative 30 MiB maximum.
 - No multipart upload support or higher upload allowance was introduced. Existing storage provider selection, D1 finalization, and document replacement behavior remain unchanged.
 - Verification: pending GitHub Actions and Render deployment checks for the commit produced by this change.
+
+- Follow-up UI hardening: the replacement-file picker now also rejects files above 30 MiB immediately, clears the selection, and displays the size-limit error before the administrator submits the edit form.
