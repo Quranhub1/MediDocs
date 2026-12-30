@@ -170,7 +170,10 @@ const [statsLoading, setStatsLoading] = useState(true);
 
   useEffect(() => {
     if (latestDocumentsQuery.isPending) {
-      setLoading(true);
+      // Latest-document discovery is non-blocking. A slow resource index must
+      // never replace the entire app with a full-screen spinner or block
+      // course, semester, unit, and document navigation.
+      setLoading(false);
       setLoadError(null);
       return;
     }
