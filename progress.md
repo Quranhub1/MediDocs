@@ -685,3 +685,10 @@
 - After rendering completes, the bar switches to measured percentage progress for thumbnail upload to Cloudflare storage, then advances through Cloudflare D1 metadata publication to 100%.
 - Restyled the thumbnail progress indicator in blue/sky blue to match the site theme; errors remain red and completed status remains distinguishable.
 - Source and CSS changes committed; deployment and live upload verification pending.
+
+
+## 2026-12-30 — Restyle stored-document replacement panel
+- Replaced the pale/white replacement-file panel with a blue/sky-blue gradient in light mode and slate-blue surfaces in dark mode.
+- Added a blue upload icon tile, higher-contrast heading/helper copy, styled file chooser, and a distinct blue progress surface/bar.
+- Corrected the replacement uploader's visible and client-side file-size limit from 50 MB to the previously requested 30 MB (30,000,000 bytes).
+- Changes committed to `main`; production build and live visual verification pending.
