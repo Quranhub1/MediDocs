@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   approveUserSubscription,
   uploadManagedDocument,
+  getManagedDocumentStorageObject,
   uploadManagedThumbnail,
   deleteManagedDocumentObject,
   listStorageFiles,
@@ -726,8 +727,13 @@ const AdminDashboard = ({ user, onViewChange }) => {
       const docPath = editingDocument.fullPath || `RESOURCES_STUDYPEDIA/${editDocForm.courseId}/semesters/${editDocForm.semesterId}/courseunits/${editDocForm.unitId}/documents/${editingDocument.id}`;
       const targetRef = docRef(db, docPath);
       let replacement = null;
-      const previousStorageKey = editingDocument.storageObjectKey || (String(editingDocument.fileUrl || editingDocument.filePath || '').startsWith('medidocs-storage://') ? String(editingDocument.fileUrl || editingDocument.filePath).slice('medidocs-storage://'.length) : '');
+      let previousStorageKey = editingDocument.storageObjectKey || (String(editingDocument.fileUrl || editingDocument.filePath || '').startsWith('medidocs-storage://') ? String(editingDocument.fileUrl || editingDocument.filePath).slice('medidocs-storage://'.length) : '');
       if (replacementFile) {
+        // The public resource catalogue intentionally strips private storage metadata.
+        // Resolve the authoritative key from Cloudflare D1 instead of trusting a stale catalogue copy.
+        const currentObject = await getManagedDocumentStorageObject(docPath);
+        if (!currentObject.success || !currentObject.key) throw new Error(currentObject.error || 'Could not resolve the current managed storage key. Refresh the document list and try again.');
+        previousStorageKey = currentObject.key;
         if (replacementFile.size > 50000000) throw new Error('Maximum document upload size is 50 MB.');
         const safeName = replacementFile.name.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-160) || 'document';
         // Every replacement receives a new immutable key. The gateway atomically
