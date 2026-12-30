@@ -151,7 +151,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     semesterId: '',
     unitId: ''
   });
-  const [selectedSemesterName, setSelectedSemesterName] = useState('');
+  const [selectedDocumentId, setSelectedDocumentId] = useState('');
   const [addingDoc, setAddingDoc] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null);
   const [thumbnailPreview, setThumbnailPreview] = useState('');
@@ -832,7 +832,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const addDocument = async (e) => {
     e.preventDefault();
 
-    if (!selectedSemesterName || !newDoc.title.trim() || !newDoc.courseId || !newDoc.semesterId || !newDoc.unitId) {
+    if (!newDoc.title.trim() || !newDoc.courseId || !newDoc.semesterId || !newDoc.unitId) {
       alert('Please provide a title and select Course, Semester, and Unit');
       return;
     }
@@ -848,7 +848,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     setAddingDoc(true);
     try {
       const selectedSemester = semesters.find((item) => item.courseId === newDoc.courseId && item.id === newDoc.semesterId);
-      if (!selectedSemester || String(selectedSemester.name || selectedSemester.id || '').trim() !== selectedSemesterName) throw new Error('The selected semester and course do not match. Please select them again.');
+      if (!selectedSemester) throw new Error('The selected semester does not belong to the selected course. Please select it again.');
       const documentsRef = collection(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${newDoc.unitId}/documents`);
       const createdDocumentRef = docRef(documentsRef);
       const documentPath = createdDocumentRef.path;
@@ -961,6 +961,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         unitId: ''
       });
       setSelectedSemesterName('');
+      setSelectedDocumentId('');
       setThumbnailPreview('');
       if (fileInputRef.current) fileInputRef.current.value = '';
       window.setTimeout(() => setUploadProgress(null), 5000);
@@ -1180,21 +1181,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
     approvedAmount: payments.filter(p => String(p.status || '').toLowerCase() === 'approved').reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
   };
 
-  // The upload form starts with a semester choice, then limits courses to those
-  // that actually contain that semester. Resolve the real semester document ID
-  // after the course is selected because semester IDs are scoped to a course.
-  const semesterChoices = Array.from(new Map(semesters.map((item) => {
-    const name = String(item.name || item.id || '').trim();
-    return [name, { value: name, label: name }];
-  }).filter(([name]) => Boolean(name))).values());
-  const visibleCourses = selectedSemesterName
-    ? courses.filter((course) => semesters.some((semester) =>
-      semester.courseId === course.id && String(semester.name || semester.id || '').trim() === selectedSemesterName
-    ))
-    : [];
-  const visibleUnits = units.filter((item) =>
-    item.courseId === newDoc.courseId && item.semesterId === newDoc.semesterId
-  );
+  // Cascade the catalogue by Course -> Semester -> Unit -> Document.
+  const visibleSemesters = semesters.filter((item) => item.courseId === newDoc.courseId);
+  const visibleUnits = units.filter((item) => item.courseId === newDoc.courseId && item.semesterId === newDoc.semesterId);
+  const visibleUnitDocuments = documents.filter((item) => String(item.courseId || '') === String(newDoc.courseId) && String(item.semesterId || '') === String(newDoc.semesterId) && String(item.unitId || '') === String(newDoc.unitId)).sort((x, y) => String(x.title || x.id).localeCompare(String(y.title || y.id)));
+
 
   if (!isAdmin) {
     return (
@@ -1785,46 +1776,46 @@ const AdminDashboard = ({ user, onViewChange }) => {
                   <form onSubmit={addDocument} className="space-y-5">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Semester *</label>
-                        <select
-                          value={selectedSemesterName}
-                          onChange={(e) => {
-                            setSelectedSemesterName(e.target.value);
-                            setNewDoc((current) => ({ ...current, courseId: '', semesterId: '', unitId: '' }));
-                          }}
-                          className="w-full px-4 py-2 border border-gray-200 rounded-lg"
-                          required
-                        >
-                          <option value="">Select semester</option>
-                          {semesterChoices.map((semester) => <option key={semester.value} value={semester.value}>{semester.label}</option>)}
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Course *</label>
+                        <select value={newDoc.courseId} onChange={(e) => { setNewDoc((current) => ({ ...current, courseId: e.target.value, semesterId: '', unitId: '' })); setSelectedDocumentId(''); setEditingDocument(null); }} className="w-full px-4 py-2 border border-gray-200 rounded-lg" required>
+                          <option value="">Select course</option>
+                          {courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}
                         </select>
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Course *</label>
-                        <select
-                          value={newDoc.courseId}
-                          onChange={(e) => {
-                            const courseId = e.target.value;
-                            const semester = semesters.find((item) =>
-                              item.courseId === courseId && String(item.name || item.id || '').trim() === selectedSemesterName
-                            );
-                            setNewDoc((current) => ({ ...current, courseId, semesterId: semester?.id || '', unitId: '' }));
-                          }}
-                          className="w-full px-4 py-2 border border-gray-200 rounded-lg"
-                          disabled={!selectedSemesterName}
-                          required
-                        >
-                          <option value="">Select course</option>
-                          {visibleCourses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Semester *</label>
+                        <select value={newDoc.semesterId} onChange={(e) => { setNewDoc((current) => ({ ...current, semesterId: e.target.value, unitId: '' })); setSelectedDocumentId(''); setEditingDocument(null); }} className="w-full px-4 py-2 border border-gray-200 rounded-lg" disabled={!newDoc.courseId} required>
+                          <option value="">Select semester</option>
+                          {visibleSemesters.map((semester) => <option key={semester.id} value={semester.id}>{semester.name}</option>)}
                         </select>
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Course Unit *</label>
-                        <select value={newDoc.unitId} onChange={(e) => setNewDoc((current) => ({ ...current, unitId: e.target.value }))} className="w-full px-4 py-2 border border-gray-200 rounded-lg" disabled={!newDoc.semesterId} required>
+                        <select value={newDoc.unitId} onChange={(e) => { setNewDoc((current) => ({ ...current, unitId: e.target.value })); setSelectedDocumentId(''); setEditingDocument(null); }} className="w-full px-4 py-2 border border-gray-200 rounded-lg" disabled={!newDoc.semesterId} required>
                           <option value="">Select course unit</option>
                           {visibleUnits.map((unit) => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
                         </select>
                       </div>
+                      <div className="md:col-span-2">
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Document *</label>
+                        <select value={selectedDocumentId} onChange={(e) => {
+                          const value = e.target.value;
+                          setSelectedDocumentId(value);
+                          if (value === '__add_new__') { setEditingDocument(null); setReplacementFile(null); setEditDocForm({ title: '', filePath: '', thumbnailUrl: '', description: '', time: 'normal', status: 'free', courseId: newDoc.courseId, semesterId: newDoc.semesterId, unitId: newDoc.unitId }); return; }
+                          if (!value) { setEditingDocument(null); return; }
+                          const selected = visibleUnitDocuments.find((item) => (item.fullPath || item.id) === value);
+                          if (!selected) return;
+                          setEditingDocument(selected); setReplacementFile(null); setReplacementProgress(null);
+                          setEditDocForm({ title: selected.title || '', filePath: selected.fileUrl || selected.filePath || selected.url || '', thumbnailUrl: selected.thumbnailUrl || '', description: selected.description || '', time: selected.time || 'normal', status: selected.status || 'free', courseId: selected.courseId || newDoc.courseId, semesterId: selected.semesterId || newDoc.semesterId, unitId: selected.unitId || newDoc.unitId });
+                        }} className="w-full px-4 py-2 border border-gray-200 rounded-lg" disabled={!newDoc.unitId}>
+                          <option value="">Select document to edit or add new</option>
+                          {visibleUnitDocuments.map((item) => <option key={item.fullPath || item.id} value={item.fullPath || item.id}>{item.title || item.fileName || item.id}</option>)}
+                          <option value="__add_new__">＋ Add new document</option>
+                        </select>
+                        <p className="mt-1 text-xs text-gray-500">Choose an existing document to edit it, or select “Add new document” to upload another file in this course unit.</p>
+                      </div>
+                      {selectedDocumentId === '__add_new__' && (
+                        <>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Filename / Document title *</label>
                         <input type="text" value={newDoc.title} onChange={(e) => setNewDoc({ ...newDoc, title: e.target.value })} className="w-full px-4 py-2 border border-gray-200 rounded-lg" placeholder="Automatically filled from selected filename" required />
@@ -1880,6 +1871,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
                         {thumbnailGenerating ? 'Generating thumbnail...' : addingDoc ? (uploadProgress?.phase || 'Saving Document...') : 'Upload & Add Document'}
                       </button>
                       {newDoc.documentFile && <span className="text-sm text-gray-600 truncate">{newDoc.documentFile.name}</span>}
+                        </>
+                      )}
                     </div>
                   </form>
                 </div>
