@@ -609,3 +609,11 @@
 - Increased generated thumbnail output to 1200px target width and JPEG quality 0.92; PDF first-page rendering now uses a higher-resolution scale capped at 2.5.
 - Updated course document cards and Latest Documents previews to use full-width portrait frames with centered `object-fit: contain`, preventing first-page content from being cropped while keeping the preview flush to the card edges.
 - Production verification pending deployment and visual review on desktop and mobile.
+
+
+## 2026-12-30 — Remove legacy browser-side thumbnail generation
+- Removed the administrator-only background and first-open thumbnail generation paths from `MainContent.js`. Those paths used the older Cloudinary upload and `/api/resources/thumbnail` metadata route, which conflicted with the managed Cloudflare storage pipeline.
+- Document previews are now generated during managed admin uploads, stored in the same registered storage bucket as the source PDF, and published to the Cloudflare D1 catalogue. Normal document browsing no longer starts hidden thumbnail uploads.
+- Updated Latest Documents to recognize canonical Cloudflare `thumbnailUrl` plus legacy field aliases returned by the migrated catalogue.
+- Existing documents without a D1 thumbnail record still require a managed backfill; this change does not rewrite or delete existing thumbnail objects.
+- Verification: source-level changes committed; CI and production deployment checks pending.
