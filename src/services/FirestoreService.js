@@ -1024,7 +1024,7 @@ export const generateAndSaveDocumentThumbnail = async (doc) => {
 };
 
 // Upload an administrator-managed document through the server-side storage regulator.
-export const uploadManagedDocument = async (file, objectKey, documentPath) => {
+export const uploadManagedDocument = async (file, objectKey, documentPath, onProgress = () => {}) => {
   try {
     const currentUser = auth?.currentUser;
     if (!currentUser) return { success: false, error: 'Sign in is required to upload documents.' };
@@ -1032,23 +1032,39 @@ export const uploadManagedDocument = async (file, objectKey, documentPath) => {
     if (file.size > 25 * 1024 * 1024) return { success: false, error: 'Maximum upload size is 25 MiB.' };
     const token = await currentUser.getIdToken();
     const params = new URLSearchParams({ key: objectKey, documentPath });
-    const response = await fetch('/api/admin/storage/documents?' + params.toString(), {
-      method: 'PUT',
-      headers: {
-        Authorization: 'Bearer ' + token,
-        'Content-Type': file.type || 'application/octet-stream'
-      },
-      body: file
+    onProgress({ percent: 0, phase: 'uploading' });
+    const result = await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', '/api/admin/storage/documents?' + params.toString());
+      xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+      xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+      xhr.upload.addEventListener('progress', (event) => {
+        if (!event.lengthComputable || !event.total) return;
+        // Reserve the final 5% for provider acceptance and the regulator's D1 commit.
+        const percent = Math.min(95, Math.round((event.loaded / event.total) * 95));
+        onProgress({ percent, loaded: event.loaded, total: event.total, phase: 'uploading' });
+      });
+      xhr.upload.addEventListener('load', () => onProgress({ percent: 95, phase: 'finalizing' }));
+      xhr.addEventListener('load', () => {
+        let payload = {};
+        try { payload = JSON.parse(xhr.responseText || '{}'); } catch {}
+        if (xhr.status < 200 || xhr.status >= 300 || payload.success !== true) {
+          resolve({
+            success: false,
+            error: payload.error || 'Storage upload failed (HTTP ' + xhr.status + ').',
+            reconciliationRequired: payload.reconciliationRequired === true
+          });
+          return;
+        }
+        resolve({ success: true, ...payload });
+      });
+      xhr.addEventListener('error', () => reject(new Error('Network error during document upload. Check the connection before retrying.')));
+      xhr.addEventListener('abort', () => reject(new Error('Document upload was cancelled.')));
+      xhr.addEventListener('timeout', () => reject(new Error('Document upload timed out.')));
+      xhr.timeout = 180000;
+      xhr.send(file);
     });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok || result.success !== true) {
-      return {
-        success: false,
-        error: result.error || 'Storage upload failed (HTTP ' + response.status + ').',
-        reconciliationRequired: result.reconciliationRequired === true
-      };
-    }
-    return { success: true, ...result };
+    return result;
   } catch (error) {
     console.error('[STORAGE_UPLOAD] Managed document upload failed:', error?.message || error);
     return { success: false, error: error?.message || 'Managed document upload failed.' };
