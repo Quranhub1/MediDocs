@@ -1754,15 +1754,15 @@ const AdminDashboard = ({ user, onViewChange }) => {
                               <p className="text-sm font-bold text-blue-950">2. Thumbnail generation</p>
                               <p className="truncate text-xs text-violet-800">{thumbnailProgress.fileName || 'Document preview'}</p>
                             </div>
-                            <div className={`shrink-0 rounded-xl px-3 py-2 text-center ${thumbnailProgress.failed ? 'bg-red-100 text-red-700' : thumbnailProgress.complete ? 'bg-emerald-100 text-emerald-800' : 'bg-violet-100 text-violet-800'}`}>
-                              <span className="block text-2xl font-extrabold leading-none tabular-nums">{Math.round(Number(thumbnailProgress.percent) || 0)}%</span>
-                              <span className="mt-1 block text-[10px] font-semibold uppercase tracking-wide">Generated</span>
+                            <div className={`shrink-0 rounded-xl px-3 py-2 text-center ${thumbnailProgress.failed ? 'bg-red-100 text-red-700' : thumbnailProgress.complete ? 'bg-blue-100 text-blue-800' : 'bg-sky-100 text-sky-800'}`}>
+                              <span className="block text-2xl font-extrabold leading-none tabular-nums">{thumbnailProgress.phase?.startsWith('Rendering') ? '…' : Math.round(Number(thumbnailProgress.percent) || 0) + '%'}</span>
+                              <span className="mt-1 block text-[10px] font-semibold uppercase tracking-wide">{thumbnailProgress.phase?.startsWith('Rendering') ? 'Rendering' : 'Generated'}</span>
                             </div>
                           </div>
-                          <div className="h-3 w-full overflow-hidden rounded-full bg-violet-100">
-                            <div className={`h-full rounded-full transition-all duration-200 ${thumbnailProgress.failed ? 'bg-red-500' : thumbnailProgress.complete ? 'bg-emerald-500' : 'bg-violet-600'}`} style={{ width: thumbnailProgress.percent + '%' }} />
+                          <div className="h-3 w-full overflow-hidden rounded-full bg-blue-100 dark:bg-slate-700" role="progressbar" aria-label="Thumbnail generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={thumbnailProgress.phase?.startsWith('Rendering') ? undefined : Math.round(Number(thumbnailProgress.percent) || 0)}>
+                            <div className={`h-full rounded-full ${thumbnailProgress.failed ? 'bg-red-500' : thumbnailProgress.complete ? 'bg-blue-600' : 'bg-sky-500'} ${thumbnailProgress.phase?.startsWith('Rendering') ? 'thumbnail-progress-indeterminate' : 'transition-all duration-300'}`} style={thumbnailProgress.phase?.startsWith('Rendering') ? undefined : { width: thumbnailProgress.percent + '%' }} />
                           </div>
-                          <p className={`mt-2 text-xs ${thumbnailProgress.failed ? 'text-red-600' : 'text-violet-900'}`}>{thumbnailProgress.phase}</p>
+                          <p className={`mt-2 text-xs ${thumbnailProgress.failed ? 'text-red-600' : 'text-blue-800 dark:text-sky-200'}`}>{thumbnailProgress.phase}</p>
                         </div>
                       )}
                     </div>
