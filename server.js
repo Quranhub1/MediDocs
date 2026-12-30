@@ -1435,14 +1435,20 @@ app.get('/api/document/content', async (req, res) => {
       }
     }
 
-    const accessResult = await adminDb.runTransaction(async (transaction) => {
+    // Managed documents already registered in D1 do not need a duplicate
+    // Firestore document read. Configured administrators also do not need a
+    // Firestore profile/free-view transaction, so D1-backed admin delivery
+    // remains available during Firestore quota exhaustion.
+    const accessResult = isAdmin && d1DocumentData
+      ? { documentData: d1DocumentData }
+      : await adminDb.runTransaction(async (transaction) => {
       const [documentSnapshot, userSnapshot, accessSnapshot] = await Promise.all([
-        transaction.get(documentRef),
+        d1DocumentData ? Promise.resolve(null) : transaction.get(documentRef),
         isAdmin ? Promise.resolve(null) : transaction.get(userRef),
         isAdmin ? Promise.resolve(null) : transaction.get(accessRef)
       ]);
 
-      const documentData = documentSnapshot.exists ? (documentSnapshot.data() || {}) : d1DocumentData;
+      const documentData = d1DocumentData || (documentSnapshot?.exists ? (documentSnapshot.data() || {}) : null);
       if (!documentData) return { errorStatus: 404, error: 'This document is no longer available.' };
       if (String(documentData.status || '').toLowerCase() === 'deleted') {
         return { errorStatus: 404, error: 'This document is no longer available.' };
