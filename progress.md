@@ -1,3 +1,10 @@
+## 2026-12-30 — Repair administrator document deletion and show semester in document list
+- Replaced the client-only Firestore delete with an authenticated server-side administrator endpoint that deletes the canonical Firestore document and its Cloudflare D1 catalogue mirror.
+- Added D1 deletion support and invalidate the server-side resource index cache after the mirror is removed, so deleted documents do not reappear from stale catalogue results.
+- Made the Admin Dashboard refresh function perform a real forced resource-index refresh instead of logging that refresh is listener-driven while doing nothing.
+- Added a Semester column to the Admin Dashboard Documents table, resolving the semester name from the loaded course/semester hierarchy with document metadata and ID fallbacks.
+- Validation and Render deployment are pending; no production document was deleted as part of this code change.
+
 # MediDocs Progress
 
 ## 2026-12-29 — iDrive E2 storage registration audit
