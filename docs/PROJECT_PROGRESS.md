@@ -1346,3 +1346,5 @@ Storage hardening is being developed on `feature/storage-hardening`, in the exis
 - Admin document selection now follows Course → Semester → Course Unit → Document. Each dropdown depends on the previous selection and changing a parent clears dependent selections.
 - The Document dropdown lists existing documents in the selected course unit for editing and includes “Add new document”. Existing selection opens the current edit/replacement form; Add new reveals upload fields and PDF first-page thumbnail generation/storage.
 - Verification pending CI and production deployment.
+
+- Follow-up verification corrected the hierarchy order and removed the former semester-first state reference. Selecting an existing document populates the existing editor; saving or cancelling clears the dropdown selection so another document can be selected.
