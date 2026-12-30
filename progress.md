@@ -730,3 +730,10 @@
 - Changed the course/semester/course-unit page overlays to translucent dark surfaces and updated key headings/helper labels for readable contrast over the starfield. The document library now uses a matching translucent navy overlay.
 - Existing course and semester cards, document cards, navigation, and data-loading behavior are unchanged.
 - Source changes committed to main. Render deployment and desktop/mobile visual verification remain pending.
+
+
+## 2026-12-30 — Correct Uiverse starfield on actual study cards
+- Follow-up inspection found the previous live change placed the starfield behind the page containers, while course cards, semester/course-unit cards, and document cards retained opaque backgrounds. This made the requested effect difficult to see.
+- Applied a reusable animated starfield surface directly to each course card in `CourseGrid`, to semester and course-unit selection cards, and to document cards. Kept card content and controls above the star layer and adjusted document preview panes to a dark translucent surface.
+- Added responsive CSS-only star layers with reduced-motion support; no external image requests or storage changes.
+- Render deployment and visual verification are pending. Do not mark the change live until the new commit is confirmed deployed.
