@@ -901,3 +901,10 @@
 - Created a separate backup/resume task for 2027-01-01 at 04:00 Africa/Kampala. It checks the 03:00 run outcome and resumes only from verified checkpoints, avoiding duplicate imports or writes.
 - Paused the two unrelated active monitoring tasks (SMIS button-layout review and payment-engine weekly tracking) at the user's direction to free automation capacity. They can be re-enabled later if needed.
 - Both migration tasks retain the safety boundary: preserve D1 as rollback, keep R2/B2 and Firebase unchanged, and do not deploy unverified code, switch production traffic, or delete D1 without separate approval.
+
+
+## 2026-12-31 — Reduce first-load delay when opening course semesters
+- Traced the course-to-semesters loading path. The resource collection client could wait up to eight seconds for the D1 collection endpoint before attaching its Firebase fallback listener, while the semester view had a twelve-second loading timeout. On a cold visit this left too little time for the fallback's initial snapshot and made the semester screen appear stuck.
+- Reduced the bounded D1 collection request timeout to 3.5 seconds so an unavailable/slow D1 request reaches the existing Firebase fallback sooner. Reduced the semester view's maximum loader window to 10 seconds so the user receives a retryable error state rather than an extended spinner if neither source responds.
+- Kept D1 as the preferred catalogue source, preserved Firebase fallback behavior and the per-course semester cache, and made no database, storage, authentication, or migration changes.
+- Automated build/runtime verification is pending the repository CI and deployment. A real first-visit browser test is still required to confirm semester population against production data.
