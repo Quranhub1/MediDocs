@@ -964,3 +964,9 @@
 - **No application code, Firestore rules, credentials, database records, R2/B2 objects, or production configuration were changed as part of this audit.** Findings are static-review observations; confirm runtime configuration and reproduce rule behavior in an emulator before treating configuration exposure or exploitability as production-confirmed.
 - Recommended order: (1) repair study-group authorization rules with emulator tests, (2) remove the `REACT_APP_*` secret naming hazard and verify/rotate the deployed AI key, (3) resolve the six lint warnings so CI can execute the production build, (4) add abuse controls for public contact submissions, and (5) harden the resource index stale-cache and query strategy.
 
+## Scroll performance refinement — 2026-12-31
+- Investigated the global scroll styles and decorative background animations after reports of continued scroll jank.
+- Found the global stylesheet enabled smooth scrolling and continuously animated three large starfield box-shadow layers (including transform/twinkle animations) on a fixed viewport background. Footer ambient orbs also used continuous blur and transform animations.
+- Updated `src/index.css` to retain native browser scrolling, stop the starfield's continuous compositing animations while preserving its static visual appearance, disable expensive footer-orb blur/animation, and remove unnecessary persistent compositing hints from long-list surfaces.
+- Commit: `6e0d87d9b00b007ee95309138623fb36744836af`.
+- Verification status: source change committed; production build/deployment and real-device scroll testing are still required. Do not mark the issue fully resolved until tested on mobile and desktop.
