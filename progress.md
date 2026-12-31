@@ -943,3 +943,11 @@
 - Made latest-document discovery non-blocking from the first render. It no longer briefly replaces the entire application with a full-screen loading screen; the route remains available while this secondary homepage resource query resolves.
 - Preserved the existing route shell, course/semester state, and real-time catalogue subscriptions. No database, authentication, R2/B2, or storage behavior was changed.
 - Automated CI/build and production deployment checks are pending. Verify navigation on both desktop and mobile after the latest deployment, especially Home ↔ Courses and Courses → Semesters → Course Units → Documents.
+
+
+## 2026-12-31 — Fix course-to-semesters catalogue request fan-out
+- Traced the repeated course-unit errors to the homepage hierarchy-statistics query: it enumerated every course, fetched every semester, then fetched every semester's course units concurrently merely to populate optional counters. This created a large request fan-out that competed with the selected course's semester request.
+- Disabled that eager hierarchy traversal. Existing cached statistics may still be displayed, but optional semester/unit counters no longer trigger catalogue reads during normal navigation.
+- Replaced the 3.5-second collection request abort with a 15-second bounded timeout. Added browser-memory caching and in-flight request deduplication per collection so route remounts reuse the same result and concurrent callers do not duplicate requests. A previously successful collection remains available during a temporary API failure.
+- Added a bounded five-minute server-side cache and request coalescing for authoritative collection reads. If D1 temporarily fails, the server can return its last successful collection snapshot; it never falls back to Firestore.
+- The supplied console output also confirms the current D1-backed catalogue endpoint is unavailable. These changes reduce duplicate reads and preserve warm snapshots, but a cold browser with no cached collection still requires the authoritative database endpoint to respond. Production deployment and a cold-session navigation test remain pending.
