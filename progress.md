@@ -820,3 +820,13 @@
 - Strengthened the upload path to validate and persist the trimmed administrator-entered title as both canonical `title` and compatible `name` metadata. Document edits now keep those fields aligned, and the title input uses a functional state update.
 - Public document cards no longer fall back to exposing Firestore document IDs as titles; they use the stored title/name or original uploaded filename, and show a neutral fallback if all title metadata is missing.
 - Source changes committed to `main`; Render deployment and production verification pending.
+
+## 2026-12-31 — Database replacement decision: retain R2/B2, evaluate Turso
+- Recorded the project decision to retain Cloudflare R2 and Backblaze B2 for document/object storage while replacing Cloudflare D1 as MediDocs' application catalogue database.
+- Recorded the historical reason supplied by the project owner for leaving Firestore: its free-tier read allowance was not considered sufficient for the expected MediDocs student-reading workload. This is the project's stated operational history; it does not imply Firestore has no free quota.
+- Target capacity: at least 10 students should be able to use MediDocs and read study resources throughout a full day without exhausting the database's free read/write allowance.
+- Initial preferred database candidate: Turso/libSQL. Its published Free plan currently lists 5 GB storage, 500 million rows read per month, and 10 million rows written per month. These allowances appear comfortably above the stated 10-student target, subject to validating real query patterns, account eligibility, regional latency, connection reliability, and any plan/overage conditions.
+- Architecture principle: PDF/document bytes and thumbnails remain in R2/B2; the database stores catalogue metadata and operational records. Reading PDF pages or byte ranges from object storage must not trigger repeated database queries.
+- No database migration, schema change, credential change, or production data movement has been performed in this decision-recording step. D1 remains the current database until a migration plan, compatibility audit, backup/export, staging test, and production cutover/rollback plan are approved and verified.
+- Next: inventory all D1 query/write call sites and schemas, map required collections and indexes to Turso, benchmark representative catalogue/admin workloads, then prepare a staging-only migration and compare actual usage against the 10-student full-day target.
+- Pricing reference checked 2026-12-31: https://turso.tech/pricing
