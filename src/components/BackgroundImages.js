@@ -11,8 +11,8 @@ const BACKGROUND_IMAGES = [
   'https://images.unsplash.com/photo-1758691462667-f2fb90a067ff?auto=format&fit=crop&w=1600&q=80'
 ];
 
-const StarfieldBackground = () => (
-  <div className="medidocs-starfield" aria-hidden="true">
+const StarfieldBackground = ({ visible }) => (
+  <div className={`medidocs-starfield${visible ? '' : ' md-background-hidden'}`} aria-hidden="true">
     <div className="medidocs-stars medidocs-stars-small" />
     <div className="medidocs-stars medidocs-stars-medium" />
     <div className="medidocs-stars medidocs-stars-large" />
@@ -20,7 +20,7 @@ const StarfieldBackground = () => (
   </div>
 );
 
-const ImageCarouselBackground = () => {
+const ImageCarouselBackground = ({ visible }) => {
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
   useEffect(() => {
@@ -42,7 +42,7 @@ const ImageCarouselBackground = () => {
   }, []);
 
   return (
-    <div className="medidocs-carousel-bg absolute inset-0 z-0 overflow-hidden bg-gradient-to-br from-blue-100 via-sky-100 to-indigo-100 dark:from-slate-950 dark:via-blue-950 dark:to-slate-900" aria-hidden="true">
+    <div className={`medidocs-carousel-bg absolute inset-0 z-0 overflow-hidden bg-gradient-to-br from-blue-100 via-sky-100 to-indigo-100 dark:from-slate-950 dark:via-blue-950 dark:to-slate-900${visible ? '' : ' md-background-hidden'}`} aria-hidden="true">
       {BACKGROUND_IMAGES.map((src, index) => (
         <img
           key={src}
@@ -65,7 +65,11 @@ const ImageCarouselBackground = () => {
 };
 
 const BackgroundImages = ({ variant = 'carousel' }) => (
-  variant === 'starfield' ? <StarfieldBackground /> : <ImageCarouselBackground />
+  <>
+    {/* Keep both layers mounted so route changes never restart the background. */}
+    <StarfieldBackground visible={variant === 'starfield'} />
+    <ImageCarouselBackground visible={variant !== 'starfield'} />
+  </>
 );
 
 export default BackgroundImages;
