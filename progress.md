@@ -1,3 +1,10 @@
+## 2026-12-31 — Confirm Turso credentials configured in Render
+- Verified that the Render production service now has both `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` configured. Render exposes key names only; the token value was not read or disclosed.
+- The Render service has not been redeployed for this check. Existing D1 environment keys remain in place for rollback and because the application has not yet been migrated.
+- Confirmed the production Cloudflare storage Worker still has its D1 binding. A separate Turso token secret and a Worker-compatible libSQL adapter are required before that Worker can be moved off D1.
+- No Turso connection, schema, or data operation has yet been performed; no production traffic or storage records have been changed.
+- Next: inspect/export the complete D1 schema and data when the quota permits, implement transaction-preserving Node and Worker database adapters, provision the Worker secret securely, and validate migration in staging before cutover.
+
 ## 2026-12-31 — Turso production endpoint received
 - Received the production Turso libSQL endpoint for `medidocs-production`: `libsql://medidocs2-quranhub1.aws-us-west-2.turso.io`.
 - Audited the Render production service and confirmed it currently has the legacy D1 gateway environment keys; no Turso client dependency or adapter is present in `package.json` yet.
