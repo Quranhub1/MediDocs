@@ -62,7 +62,7 @@ const convertTimestamp = (timestamp) => {
 const fetchResourceCollection = async (resourcePath) => {
   const params = new URLSearchParams({ path: resourcePath, limit: '1000', schema: '2' });
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 8000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 3500);
   try {
     const response = await fetch('/api/resources/collection?' + params.toString(), {
       headers: { Accept: 'application/json' },
