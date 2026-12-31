@@ -337,7 +337,8 @@ function AppContent() {
     } else {
       updatePageMeta(viewId);
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    // Avoid animated scrolling while the route content changes; it can look like a page flash on mobile.
+    window.scrollTo({ top: 0, behavior: 'auto' });
     closeSidebar();
   };
 
