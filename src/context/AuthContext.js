@@ -462,6 +462,7 @@ export const AuthProvider = ({ children }) => {
     refreshUserProfile,
     register,
     registerWithGoogle,
+    signInWithGoogle: registerWithGoogle,
     login,
     logout,
     resetPassword,
