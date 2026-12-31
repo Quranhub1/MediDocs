@@ -937,3 +937,15 @@ html.dark, html.dark body, html.dark #root, html.dark #main-content {
 .md-eyebrow { background: rgba(37,99,235,.09) !important; color: #1d4ed8 !important; }
 .dark .md-eyebrow { background: rgba(37,99,235,.14) !important; color: #93c5fd !important; }
 .md-course-card:focus-within { outline-color: rgba(37,99,235,.25) !important; }
+
+
+/* Background layers remain mounted between routes; switch visibility without a cross-fade. */
+.medidocs-starfield,
+.medidocs-carousel-bg {
+  transition: none !important;
+}
+.md-background-hidden {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  transition: none !important;
+}
