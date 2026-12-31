@@ -873,3 +873,12 @@
 - The secret inventory currently does **not** contain `TURSO_AUTH_TOKEN`; the existing B2 and MediDocs secrets are present.
 - No secret values were read, changed, or exposed. No Worker deployment, D1 query, or database migration was performed.
 - Next action: add `TURSO_AUTH_TOKEN` as a Worker **Secret** (not a plain-text variable) and verify its name appears in the secret inventory before proceeding.
+
+
+## 2026-12-31 — Cloudflare Turso secret confirmed
+
+- Re-checked the secret inventory for Worker `medidocs-storage-gateway`.
+- Confirmed `TURSO_AUTH_TOKEN` is present as `secret_text`.
+- Secret value was not read or exposed. Existing D1 binding remains intact for rollback.
+- No production Worker deployment or D1 data operation was performed.
+- Next: inspect repository and schema for the transaction-safe Turso adapter and migration/import path before changing production traffic.
