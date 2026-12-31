@@ -882,3 +882,15 @@
 - Secret value was not read or exposed. Existing D1 binding remains intact for rollback.
 - No production Worker deployment or D1 data operation was performed.
 - Next: inspect repository and schema for the transaction-safe Turso adapter and migration/import path before changing production traffic.
+
+
+## 2026-12-31 — Turso migration implementation reconnaissance
+
+- Reconfirmed the Cloudflare Worker has `TURSO_AUTH_TOKEN` configured as a secret; no secret values were read.
+- Reviewed the production storage Worker and identified its critical D1 compatibility requirements: `.prepare().bind().first()/all()/run()`, ordered atomic `.batch()` calls, SQLite `changes()` dependencies between statements, `RETURNING`, JSON1 expressions, and reservation/ledger state transitions.
+- Confirmed the Worker also stores and checks `firestore_documents` records for document availability, user bans, subscription eligibility, and free-view accounting. Those records must be migrated to Turso as a consistent snapshot and remain transactionally coupled to the free-view ledger.
+- Confirmed the Node catalogue reader currently calls a separate D1 HTTP gateway, while the storage Worker has its own direct D1 binding. A complete cutover must replace both paths, not just the Worker binding.
+- Repository search found no checked-in authoritative CREATE TABLE migration/schema for the storage ledger. The current Worker creates only the allocator table dynamically; therefore, a safe Turso schema must be recovered from the actual D1 database export rather than guessed from query call sites.
+- Turso's official SQL-over-HTTP protocol supports stateful streams/batons and ordered batches; Cloudflare's current Workers guidance documents `@libsql/client/web`. This provides a supported edge-compatible route, but the adapter must preserve D1's `changes()` semantics and atomicity.
+- **No production D1 query, export, write, Worker deployment, or data migration was attempted.** The account's D1 free daily row-read quota had been exhausted earlier today; avoid reads until the reset window. Do not cut traffic over without the real D1 schema and a verified export.
+- Next: after quota reset, obtain a D1 SQL export (preferably through the export API, not row-by-row reads), inspect every table/index/trigger, then create and test the Turso schema and transaction adapter. Keep D1 bindings and all storage providers unchanged until staging validation passes.
