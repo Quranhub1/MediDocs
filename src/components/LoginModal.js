@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 
 const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
-  const { login } = useAuth();
+  const { login, signInWithGoogle } = useAuth();
   const [formState, setFormState] = useState({
     email: '',
     password: ''
@@ -53,6 +53,20 @@ const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
       if (previousFocusRef.current?.isConnected) previousFocusRef.current.focus();
     };
   }, [show]);
+
+  const handleGoogleLogin = async () => {
+    setIsSubmitting(true);
+    setError('');
+    try {
+      const result = await signInWithGoogle();
+      if (result.success) onClose();
+      else setError(result.error || 'Unable to sign in with Google. Please try again.');
+    } catch (googleError) {
+      setError(googleError.message || 'Unable to sign in with Google. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -111,6 +125,24 @@ const LoginModal = ({ show, onClose, onSwitchToRegister }) => {
             </div>
           )}
           
+          <button
+            type="button"
+            onClick={handleGoogleLogin}
+            disabled={isSubmitting}
+            className="w-full flex items-center justify-center gap-3 py-3 px-4 mb-4 border border-gray-300 rounded-xl bg-white text-gray-700 font-semibold shadow-sm hover:bg-gray-50 hover:shadow transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            <svg aria-hidden="true" viewBox="0 0 48 48" className="w-5 h-5" xmlns="http://www.w3.org/2000/svg">
+              <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 3.06 13.22l7.98 6.19C12.93 13.72 18.05 9.5 24 9.5Z"/>
+              <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.76 7.18l7.73 6C44.42 37.96 46.98 31.88 46.98 24.55Z"/>
+              <path fill="#FBBC05" d="M10.04 28.59A14.4 14.4 0 0 1 9.25 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.88.93 7.55 2.58 10.78l7.46-6.19Z"/>
+              <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.14 1.45-4.89 2.3-8.18 2.3-5.95 0-11.07-4.22-12.96-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/>
+            </svg>
+            <span>{isSubmitting ? 'Please wait...' : 'Continue with Google'}</span>
+          </button>
+          <div className="relative mb-4">
+            <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-gray-200"></div></div>
+            <div className="relative flex justify-center"><span className="px-3 bg-white text-sm text-gray-500">or sign in with email</span></div>
+          </div>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label htmlFor="login-email" className="block text-sm font-medium text-gray-700 mb-2">
