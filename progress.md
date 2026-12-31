@@ -908,3 +908,11 @@
 - Reduced the bounded D1 collection request timeout to 3.5 seconds so an unavailable/slow D1 request reaches the existing Firebase fallback sooner. Reduced the semester view's maximum loader window to 10 seconds so the user receives a retryable error state rather than an extended spinner if neither source responds.
 - Kept D1 as the preferred catalogue source, preserved Firebase fallback behavior and the per-course semester cache, and made no database, storage, authentication, or migration changes.
 - Automated build/runtime verification is pending the repository CI and deployment. A real first-visit browser test is still required to confirm semester population against production data.
+
+
+## 2026-12-31 — Remove Firebase fallback from the study catalogue hierarchy
+- Removed Firestore snapshot fallback from the course, semester, course-unit and document hierarchy subscriptions. These views now read only from the authoritative catalogue API and surface request failures instead of silently switching databases.
+- Removed the browser's stale semester-cache preload so a first visit cannot display stale or cross-source semester data while the authoritative request is pending.
+- Changed the backend catalogue endpoints to return explicit empty results for empty collections and explicit 503/502 errors for missing configuration or failed reads. They no longer call Express `next()` to fall through to legacy Firestore handlers.
+- Firebase Authentication and unrelated user, subscription, payment and admin records are unchanged. This change is limited to study catalogue data access.
+- Automated tests/build and production verification are pending.
