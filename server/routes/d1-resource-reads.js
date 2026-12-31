@@ -88,7 +88,7 @@ module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
       const resourcePath = String(req.query.path || '').replace(/^\/+|\/+$/g, '');
       const parts = resourcePath.split('/');
       if (parts[0] !== 'RESOURCES_STUDYPEDIA' || parts.length % 2 !== 1 ||
-          parts.some((part) => !part || part.length > 180 || part === '.' || part === '..')) return next();
+          parts.some((part) => !part || part.length > 180 || part === '.' || part === '..')) return res.status(400).json({ success: false, error: 'Invalid catalogue collection path' });
       const collectionName = parts[parts.length - 1], parentPath = parts.slice(0, -1).join('/');
       const limit = Math.max(1, Math.min(1000, Number(req.query.limit) || 1000));
       const offset = Math.max(0, Math.min(10000000, Number(req.query.offset) || 0));
@@ -103,7 +103,7 @@ module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
     }
   });
   app.get('/api/resources/index', async (req, res, next) => {
-    if (!process.env.MEDIDOCS_D1_API_URL || !process.env.MEDIDOCS_D1_API_SECRET) return next();
+    if (!process.env.MEDIDOCS_D1_API_URL || !process.env.MEDIDOCS_D1_API_SECRET) return res.status(503).json({ success: false, error: 'Authoritative catalogue database is not configured' });
     try {
       const result = await getIndex(req.query.refresh === '1');
       const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
