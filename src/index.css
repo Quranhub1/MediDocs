@@ -581,3 +581,40 @@ button,
   .medidocs-stars-small, .medidocs-stars-medium { animation-duration: 90s; }
   .medidocs-stars-large { animation-duration: 90s, 4s; }
 }
+
+/* Scroll-performance pass: keep decorative layers paint-stable while the document scrolls. */
+html {
+  scroll-behavior: auto !important;
+  -webkit-overflow-scrolling: touch;
+}
+
+body {
+  transition: none !important;
+  overscroll-behavior-y: auto;
+}
+
+/* The animated multi-layer starfield was continuously compositing three
+   large box-shadow layers during every scroll frame. Keep the visual stars,
+   but make them static so scrolling is handled by the browser's native compositor. */
+.medidocs-stars {
+  animation: none !important;
+  will-change: auto !important;
+}
+
+/* Avoid expensive continuously blurred footer orbs during long-page scrolling. */
+.md-footer-orb {
+  animation: none !important;
+  filter: none !important;
+}
+
+/* Long lists should not retain artificial compositing hints. */
+.md-course-card,
+.md-dashboard-card,
+.md-featured-carousel,
+.md-featured-panel {
+  will-change: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+}
