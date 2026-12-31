@@ -83,7 +83,7 @@ module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
     return indexPromise;
   };
   app.get('/api/resources/collection', async (req, res, next) => {
-    if (!process.env.MEDIDOCS_D1_API_URL || !process.env.MEDIDOCS_D1_API_SECRET) return next();
+    if (!process.env.MEDIDOCS_D1_API_URL || !process.env.MEDIDOCS_D1_API_SECRET) return res.status(503).json({ success: false, error: 'Authoritative catalogue database is not configured' });
     try {
       const resourcePath = String(req.query.path || '').replace(/^\/+|\/+$/g, '');
       const parts = resourcePath.split('/');
@@ -94,26 +94,24 @@ module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
       const offset = Math.max(0, Math.min(10000000, Number(req.query.offset) || 0));
       const result = await d1Client.listDocuments(collectionName, parentPath, limit, offset);
       const rows = Array.isArray(result.documents) ? result.documents : [];
-      if (!rows.length) return next();
       const data = collectionName === 'documents' ? rows.map(sanitizeResourceDocument) : rows.map(asData);
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ success: true, source: 'cloudflare-d1', partial: true, data, count: data.length, capped: data.length === limit });
     } catch (error) {
-      console.warn('[D1_RESOURCES] Collection read fell back to Firestore:', error?.message || error);
-      return next();
+      console.error('[D1_RESOURCES] Authoritative collection read failed:', error?.message || error);
+      return res.status(502).json({ success: false, error: 'Authoritative catalogue collection is unavailable' });
     }
   });
   app.get('/api/resources/index', async (req, res, next) => {
     if (!process.env.MEDIDOCS_D1_API_URL || !process.env.MEDIDOCS_D1_API_SECRET) return next();
     try {
       const result = await getIndex(req.query.refresh === '1');
-      if (!result.data.length) return next();
       const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ ...result, partial: true, data: result.data.slice(0, limit) });
     } catch (error) {
-      console.warn('[D1_RESOURCES] Index read fell back to Firestore:', error?.message || error);
-      return next();
+      console.error('[D1_RESOURCES] Authoritative index read failed:', error?.message || error);
+      return res.status(502).json({ success: false, error: 'Authoritative catalogue index is unavailable' });
     }
   });
 };
