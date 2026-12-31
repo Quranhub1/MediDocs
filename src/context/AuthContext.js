@@ -2,6 +2,9 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithPopup,
+  getAdditionalUserInfo,
   signInAnonymously,
   signOut,
   onAuthStateChanged,
@@ -222,6 +225,56 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const registerWithGoogle = async () => {
+    try {
+      if (!auth || !db) throw new Error('Authentication is not configured. Please try again later.');
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const userCredential = await signInWithPopup(auth, provider);
+      const user = userCredential.user;
+      const additionalInfo = getAdditionalUserInfo(userCredential);
+      const profileRef = doc(db, 'users', user.uid);
+      const profileSnapshot = await getDoc(profileRef);
+
+      if (additionalInfo?.isNewUser || !profileSnapshot.exists()) {
+        const name = user.displayName || user.email?.split('@')[0] || 'Student';
+        await setDoc(profileRef, {
+          uid: user.uid,
+          email: user.email || '',
+          name,
+          phone: user.phoneNumber || '',
+          photoURL: user.photoURL || '',
+          createdAt: serverTimestamp(),
+          lastLoginAt: serverTimestamp(),
+          role: 'user',
+          subscription: 'free',
+          subscriptionApproved: false,
+          subscriptionStatus: 'inactive',
+          banned: false
+        }, { merge: true });
+
+        try {
+          const idToken = await user.getIdToken();
+          const response = await fetch('/api/notify/email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+            body: JSON.stringify({ to: 'kaigwaakram123@gmail.com', eventType: 'User Signup', userName: name })
+          });
+          if (!response.ok) console.warn('Google signup notification failed:', response.statusText);
+        } catch (emailError) {
+          console.warn('Google signup notification could not be sent:', emailError);
+        }
+      } else {
+        await setDoc(profileRef, { lastLoginAt: serverTimestamp() }, { merge: true });
+      }
+
+      return { success: true, user };
+    } catch (error) {
+      console.error('Google signup failed:', error);
+      return { success: false, error: error.code === 'auth/popup-closed-by-user' ? 'Google sign-up was cancelled.' : error.message };
+    }
+  };
+
   const login = async (email, password) => {
     try {
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
@@ -408,6 +461,7 @@ export const AuthProvider = ({ children }) => {
     isAdmin,
     refreshUserProfile,
     register,
+    registerWithGoogle,
     login,
     logout,
     resetPassword,
