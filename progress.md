@@ -928,3 +928,10 @@
 - New Google users receive the same baseline Firestore user profile fields as email signups (free subscription, inactive status, non-admin role, and unbanned default); existing Google-authenticated users have their last-login timestamp refreshed without overwriting their profile or subscription data.
 - Added a dedicated “Sign up with Google” button using the official four-colour Google G mark as an inline vector asset, with loading, cancellation, and error handling.
 - Firebase Console configuration is still required: enable Google under Authentication → Sign-in method and confirm the deployed website domains are listed under Authorized domains. OAuth popup behavior and the deployed registration flow require runtime verification.
+
+
+## 2026-12-31 — Add Google sign-in to the login modal
+- Added the same Firebase Google popup authentication flow to the login dialog, labelled “Continue with Google” and using the official multicolour Google G mark.
+- Exposed the existing Google authentication handler as a shared sign-in action so both registration and login use the same provider flow. Existing accounts retain their profile/subscription fields; first-time Google identities are provisioned with the standard free user profile.
+- Added loading, cancellation and error feedback to the login action. Email/password login remains available.
+- Production deployment and an end-to-end account popup test are pending.
