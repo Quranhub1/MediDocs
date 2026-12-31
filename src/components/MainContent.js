@@ -314,7 +314,7 @@ const [statsLoading, setStatsLoading] = useState(true);
       if (!active) return;
       setSubLoading(false);
       setSubLoadError('Semesters are taking too long to load. Check your connection and try again.');
-    }, 12000);
+    }, 10000);
 
     const unsubscribe = subscribeToSemesters(
       selectedCourse.id,
