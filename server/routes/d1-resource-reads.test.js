@@ -14,7 +14,7 @@ const makeResponse = () => {
 };
 test('D1 index serves imported records, marks the result partial, and removes source URLs', async () => {
   const routes = {}, path = 'RESOURCES_STUDYPEDIA/course-a/semesters/sem-1/courseunits/unit-a/documents/doc-a';
-  const app = { get(route, handler) { routes[route] = handler; } };
+  const app = { locals: {}, get(route, handler) { routes[route] = handler; } };
   const d1 = {
     async listDocuments(name) {
       return { documents: name === 'RESOURCES_STUDYPEDIA'
@@ -38,7 +38,7 @@ test('D1 index serves imported records, marks the result partial, and removes so
   assert.equal(response.result.body.data[0].requiresAuthenticatedContent, true);
 });
 test('empty D1 collection returns an authoritative empty result without fallback', async () => {
-  const routes = {}, app = { get(route, handler) { routes[route] = handler; } };
+  const routes = {}, app = { locals: {}, get(route, handler) { routes[route] = handler; } };
   registerRoutes(app, { async listDocuments() { return { documents: [] }; } });
   const response = makeResponse();
   await routes['/api/resources/collection'](
