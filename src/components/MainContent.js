@@ -138,7 +138,9 @@ const [statsLoading, setStatsLoading] = useState(true);
 
   const hierarchyStatsQuery = useQuery({
     queryKey: ['course-hierarchy-stats', courses.map((course) => course.id).sort()],
-    enabled: courses.length > 0,
+    // Do not fan out into every course and semester on page load. Hierarchy counts
+    // are noncritical and must never compete with the selected course's request.
+    enabled: false,
     queryFn: async () => {
       const courseResults = await Promise.all(courses.map(async (course) => {
         const semesterResult = await fetchSemesters(course.id);
@@ -198,24 +200,15 @@ const [statsLoading, setStatsLoading] = useState(true);
     setTotalCourses(courses.length);
   }, [courses]);
 
-  // The aggregate count query runs independent Firestore reads in parallel
-  // and is cached for five minutes instead of serially traversing the hierarchy.
+  // Do not enumerate every semester and unit just to populate decorative homepage
+  // counters. Reuse an already-cached value if one exists; otherwise keep navigation
+  // responsive and leave these optional counters at zero until an aggregate endpoint
+  // can provide them without issuing hundreds of collection reads.
   useEffect(() => {
-    if (courses.length === 0) {
-      setTotalSemesters(0);
-      setTotalCourseUnits(0);
-      setStatsLoading(false);
-    } else if (hierarchyStatsQuery.isPending) {
-      setStatsLoading(true);
-    } else if (hierarchyStatsQuery.isSuccess) {
-      setTotalSemesters(hierarchyStatsQuery.data.totalSemesters);
-      setTotalCourseUnits(hierarchyStatsQuery.data.totalCourseUnits);
-      setStatsLoading(false);
-    } else if (hierarchyStatsQuery.isError) {
-      console.error('[STATS] Failed to load course hierarchy counts:', hierarchyStatsQuery.error);
-      setStatsLoading(false);
-    }
-  }, [courses.length, hierarchyStatsQuery.isPending, hierarchyStatsQuery.isSuccess, hierarchyStatsQuery.isError, hierarchyStatsQuery.data, hierarchyStatsQuery.error]);
+    setTotalSemesters(Number(hierarchyStatsQuery.data?.totalSemesters) || 0);
+    setTotalCourseUnits(Number(hierarchyStatsQuery.data?.totalCourseUnits) || 0);
+    setStatsLoading(false);
+  }, [hierarchyStatsQuery.data]);
 
   const restoreNavigationSnapshot = (saved) => {
     const snapshot = saved && typeof saved === 'object' ? saved : {};
