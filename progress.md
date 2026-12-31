@@ -916,3 +916,6 @@
 - Changed the backend catalogue endpoints to return explicit empty results for empty collections and explicit 503/502 errors for missing configuration or failed reads. They no longer call Express `next()` to fall through to legacy Firestore handlers.
 - Firebase Authentication and unrelated user, subscription, payment and admin records are unchanged. This change is limited to study catalogue data access.
 - Automated tests/build and production verification are pending.
+
+
+- Follow-up hardening: converted the one-shot `fetchCourses`, `fetchSemesters`, `fetchCourseUnits`, and `fetchDocuments` helpers to use the same authoritative catalogue API, eliminating their direct Firestore reads and stale Firestore collection-cache fallback as well. Firebase remains in place for authentication and non-catalogue application records only.
