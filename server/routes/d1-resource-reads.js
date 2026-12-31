@@ -21,6 +21,8 @@ const sortResources = (items) => items.sort((a, b) => {
 });
 module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
   let indexCache = null, indexCachedAt = 0, indexPromise = null;
+  const collectionCache = new Map();
+  const collectionPromises = new Map();
   app.locals.invalidateD1ResourceIndex = () => { indexCache = null; indexCachedAt = 0; };
   const readGroup = async (collectionName) => {
     const documents = [];
@@ -92,11 +94,40 @@ module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
       const collectionName = parts[parts.length - 1], parentPath = parts.slice(0, -1).join('/');
       const limit = Math.max(1, Math.min(1000, Number(req.query.limit) || 1000));
       const offset = Math.max(0, Math.min(10000000, Number(req.query.offset) || 0));
-      const result = await d1Client.listDocuments(collectionName, parentPath, limit, offset);
-      const rows = Array.isArray(result.documents) ? result.documents : [];
-      const data = collectionName === 'documents' ? rows.map(sanitizeResourceDocument) : rows.map(asData);
-      res.setHeader('Cache-Control', 'no-store');
-      return res.json({ success: true, source: 'cloudflare-d1', partial: true, data, count: data.length, capped: data.length === limit });
+      const cacheKey = resourcePath + ':' + limit + ':' + offset;
+      const cached = collectionCache.get(cacheKey);
+      if (cached && Date.now() - cached.cachedAt < CACHE_MS) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.json({ ...cached.payload, cached: true });
+      }
+
+      let pending = collectionPromises.get(cacheKey);
+      if (!pending) {
+        pending = d1Client.listDocuments(collectionName, parentPath, limit, offset).then((result) => {
+          const rows = Array.isArray(result.documents) ? result.documents : [];
+          const data = collectionName === 'documents' ? rows.map(sanitizeResourceDocument) : rows.map(asData);
+          const payload = { success: true, source: 'cloudflare-d1', partial: true, data, count: data.length, capped: data.length === limit };
+          collectionCache.set(cacheKey, { payload, cachedAt: Date.now() });
+          // Bound process memory if administrators create many catalogue paths.
+          if (collectionCache.size > 300) collectionCache.delete(collectionCache.keys().next().value);
+          return payload;
+        }).finally(() => collectionPromises.delete(cacheKey));
+        collectionPromises.set(cacheKey, pending);
+      }
+
+      try {
+        const payload = await pending;
+        res.setHeader('Cache-Control', 'no-store');
+        return res.json(payload);
+      } catch (error) {
+        // Preserve the last successful authoritative snapshot during a transient
+        // D1 outage. Never query Firestore or silently switch catalogue sources.
+        if (cached?.payload) {
+          res.setHeader('Cache-Control', 'no-store');
+          return res.json({ ...cached.payload, cached: true, stale: true });
+        }
+        throw error;
+      }
     } catch (error) {
       console.error('[D1_RESOURCES] Authoritative collection read failed:', error?.message || error);
       return res.status(502).json({ success: false, error: 'Authoritative catalogue collection is unavailable' });
