@@ -728,79 +728,72 @@ export const fetchAllDocuments = async (maxItems = 50, forceRefresh = false) => 
   }
 };
 
-// Get courses only. No hierarchy-wide document scan.
+// Study catalogue hierarchy reads are authoritative API-only. No Firestore or
+// stale-cache fallback is permitted for courses, semesters, units, or documents.
 export const fetchCourses = async (forceRefresh = false) => {
   try {
-    const result = await getCachedCollection('RESOURCES_STUDYPEDIA', forceRefresh);
+    const result = await fetchResourceCollection('RESOURCES_STUDYPEDIA');
     return { success: true, data: result.data.map((item) => ({
       ...item,
       createdAtDate: convertTimestamp(item.createdAt),
       resourceCount: Number(item.resourceCount || item.documentCount || 0)
     })) };
   } catch (error) {
-    console.error('Error fetching courses:', error);
+    console.error('Error fetching authoritative courses:', error);
     return { success: false, error: error.message, data: [] };
   }
 };
 
-// Get semesters only for the selected course.
 export const fetchSemesters = async (courseId, forceRefresh = false) => {
   try {
     if (!courseId) return { success: false, error: 'Course ID required', data: [] };
-    const result = await getCachedCollection(`RESOURCES_STUDYPEDIA/${courseId}/semesters`, forceRefresh);
+    const result = await fetchResourceCollection(`RESOURCES_STUDYPEDIA/${courseId}/semesters`);
     return { success: true, data: result.data.map((item) => ({
       ...item,
       createdAtDate: convertTimestamp(item.createdAt)
     })) };
   } catch (error) {
-    console.error('Error fetching semesters:', error);
+    console.error('Error fetching authoritative semesters:', error);
     return { success: false, error: error.message, data: [] };
   }
 };
 
-// Get units only for the selected semester.
 export const fetchCourseUnits = async (courseId, semesterId, forceRefresh = false) => {
   try {
     if (!courseId || !semesterId) return { success: false, error: 'Course ID and Semester ID required', data: [] };
-    const result = await getCachedCollection(`RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits`, forceRefresh);
+    const result = await fetchResourceCollection(`RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits`);
     return { success: true, data: result.data.map((item) => ({
       ...item,
       createdAtDate: convertTimestamp(item.createdAt)
     })) };
   } catch (error) {
-    console.error('Error fetching course units:', error);
+    console.error('Error fetching authoritative course units:', error);
     return { success: false, error: error.message, data: [] };
   }
 };
 
-// Get documents only for the selected course unit.
 export const fetchDocuments = async (courseId, semesterId, unitId) => {
   try {
-    if (!db || !courseId || !semesterId || !unitId) {
+    if (!courseId || !semesterId || !unitId) {
       return { success: false, error: 'Course ID, Semester ID, and Unit ID required', data: [] };
     }
-
     const path = `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits/${unitId}/documents`;
-    const snapshot = await getDocs(collection(db, path));
-    const data = snapshot.docs.map((item) => {
-      const itemData = item.data();
-      return {
-        id: item.id,
-        ...itemData,
-        status: itemData.status || 'free',
-        courseId,
-        semesterId,
-        unitId,
-        courseName: itemData.courseName || itemData.course || courseId,
-        semesterName: itemData.semesterName || semesterId,
-        unitName: itemData.unitName || itemData.unit || unitId,
-        createdAtDate: convertTimestamp(itemData.createdAt)
-      };
-    }).filter((item) => item.status !== 'deleted');
-
+    const result = await fetchResourceCollection(path);
+    const data = result.data.map((item) => ({
+      ...item,
+      fileUrl: item.fileUrl || item.filePath || item.url || '',
+      status: item.status || 'free',
+      courseId,
+      semesterId,
+      unitId,
+      courseName: item.courseName || item.course || courseId,
+      semesterName: item.semesterName || semesterId,
+      unitName: item.unitName || item.unit || unitId,
+      createdAtDate: convertTimestamp(item.createdAt)
+    })).filter((item) => item.status !== 'deleted');
     return { success: true, data };
   } catch (error) {
-    console.error('Error fetching documents:', error);
+    console.error('Error fetching authoritative documents:', error);
     return { success: false, error: error.message, data: [] };
   }
 };
