@@ -894,3 +894,10 @@
 - Turso's official SQL-over-HTTP protocol supports stateful streams/batons and ordered batches; Cloudflare's current Workers guidance documents `@libsql/client/web`. This provides a supported edge-compatible route, but the adapter must preserve D1's `changes()` semantics and atomicity.
 - **No production D1 query, export, write, Worker deployment, or data migration was attempted.** The account's D1 free daily row-read quota had been exhausted earlier today; avoid reads until the reset window. Do not cut traffic over without the real D1 schema and a verified export.
 - Next: after quota reset, obtain a D1 SQL export (preferably through the export API, not row-by-row reads), inspect every table/index/trigger, then create and test the Turso schema and transaction adapter. Keep D1 bindings and all storage providers unchanged until staging validation passes.
+
+
+## 2026-12-31 — Schedule primary and backup Turso migration runs
+- Confirmed the primary MediDocs D1-to-Turso migration task is active for 2027-01-01 at 03:00 Africa/Kampala.
+- Created a separate backup/resume task for 2027-01-01 at 04:00 Africa/Kampala. It checks the 03:00 run outcome and resumes only from verified checkpoints, avoiding duplicate imports or writes.
+- Paused the two unrelated active monitoring tasks (SMIS button-layout review and payment-engine weekly tracking) at the user's direction to free automation capacity. They can be re-enabled later if needed.
+- Both migration tasks retain the safety boundary: preserve D1 as rollback, keep R2/B2 and Firebase unchanged, and do not deploy unverified code, switch production traffic, or delete D1 without separate approval.
