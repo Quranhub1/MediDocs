@@ -921,3 +921,10 @@
 - Follow-up hardening: converted the one-shot `fetchCourses`, `fetchSemesters`, `fetchCourseUnits`, and `fetchDocuments` helpers to use the same authoritative catalogue API, eliminating their direct Firestore reads and stale Firestore collection-cache fallback as well. Firebase remains in place for authentication and non-catalogue application records only.
 
 - CI initially exposed a missing `app.locals` object in the route-test mocks; corrected both mocks. The latest CI run and Render deployment are being rechecked before marking this change verified.
+
+
+## 2026-12-31 — Add Google sign-up to the registration modal
+- Added Firebase Google popup authentication through the existing Firebase Auth project, without introducing a second identity provider or changing existing email/password registration.
+- New Google users receive the same baseline Firestore user profile fields as email signups (free subscription, inactive status, non-admin role, and unbanned default); existing Google-authenticated users have their last-login timestamp refreshed without overwriting their profile or subscription data.
+- Added a dedicated “Sign up with Google” button using the official four-colour Google G mark as an inline vector asset, with loading, cancellation, and error handling.
+- Firebase Console configuration is still required: enable Google under Authentication → Sign-in method and confirm the deployed website domains are listed under Authorized domains. OAuth popup behavior and the deployed registration flow require runtime verification.
