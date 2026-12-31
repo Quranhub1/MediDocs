@@ -865,3 +865,11 @@
 - Confirmed `package.json` does not yet include a Turso/libSQL client. No Turso database URL/token is configured in the repository, and no Turso database has yet been provisioned in this session.
 - No D1 query was issued during this audit, to avoid further consumption of the exhausted quota. No production Worker, Render environment, D1 database, R2 object, or B2 object was modified.
 - Next: provision/identify the Turso database and configure its auth token securely; implement a transaction-safe Turso persistence layer and schema; export/import the D1 dataset without deleting the source; verify catalogue, storage-ledger, entitlement, upload/replacement, thumbnail, and delivery flows in staging; then remove D1 bindings and deploy only after passing the acceptance checks.
+
+
+## 2026-12-31 — Verify Cloudflare Turso secret
+
+- Checked the Cloudflare Worker secret inventory for `medidocs-storage-gateway`.
+- The secret inventory currently does **not** contain `TURSO_AUTH_TOKEN`; the existing B2 and MediDocs secrets are present.
+- No secret values were read, changed, or exposed. No Worker deployment, D1 query, or database migration was performed.
+- Next action: add `TURSO_AUTH_TOKEN` as a Worker **Secret** (not a plain-text variable) and verify its name appears in the secret inventory before proceeding.
