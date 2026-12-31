@@ -59,24 +59,55 @@ const convertTimestamp = (timestamp) => {
   return null;
 };
 
-const fetchResourceCollection = async (resourcePath) => {
-  const params = new URLSearchParams({ path: resourcePath, limit: '1000', schema: '2' });
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 3500);
-  try {
-    const response = await fetch('/api/resources/collection?' + params.toString(), {
-      headers: { Accept: 'application/json' },
-      cache: 'no-store',
-      signal: controller.signal
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.success || !Array.isArray(result.data)) {
-      throw new Error(result.error || 'D1 resource collection is unavailable');
-    }
-    return result;
-  } finally {
-    window.clearTimeout(timeoutId);
+// Keep small hierarchy collections in memory across route unmounts and deduplicate
+// concurrent requests. This prevents a course click and background statistics query
+// from issuing duplicate requests for the same semester/unit collection.
+const resourceCollectionCache = new Map();
+const resourceCollectionRequests = new Map();
+const RESOURCE_COLLECTION_CACHE_MS = 60 * 1000;
+
+const fetchResourceCollection = async (resourcePath, forceRefresh = false) => {
+  const cached = resourceCollectionCache.get(resourcePath);
+  if (!forceRefresh && cached && Date.now() - cached.cachedAt < RESOURCE_COLLECTION_CACHE_MS) {
+    return { ...cached.result, cached: true };
   }
+  if (!forceRefresh && resourceCollectionRequests.has(resourcePath)) {
+    return resourceCollectionRequests.get(resourcePath);
+  }
+
+  const request = (async () => {
+    const params = new URLSearchParams({ path: resourcePath, limit: '1000', schema: '2' });
+    const controller = new AbortController();
+    // The old 3.5-second deadline aborted valid cold requests while the D1 gateway
+    // was responding. Give the authoritative API a bounded but realistic window.
+    const timeoutId = window.setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch('/api/resources/collection?' + params.toString(), {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        signal: controller.signal
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success || !Array.isArray(result.data)) {
+        throw new Error(result.error || `Authoritative catalogue request failed (HTTP ${response.status})`);
+      }
+      resourceCollectionCache.set(resourcePath, { result, cachedAt: Date.now() });
+      return result;
+    } catch (error) {
+      // A last-known-good collection is preferable to a blank navigation screen
+      // during a temporary catalogue outage. Never substitute another database.
+      if (cached && Array.isArray(cached.result?.data)) {
+        return { ...cached.result, stale: true, cached: true };
+      }
+      throw error;
+    } finally {
+      window.clearTimeout(timeoutId);
+      resourceCollectionRequests.delete(resourcePath);
+    }
+  })();
+
+  resourceCollectionRequests.set(resourcePath, request);
+  return request;
 };
 const subscribeToResourceCollection = (resourcePath, onData, onError, normalize = (items) => items) => {
   let disposed = false, timer = null;
@@ -747,7 +778,7 @@ export const fetchCourses = async (forceRefresh = false) => {
 export const fetchSemesters = async (courseId, forceRefresh = false) => {
   try {
     if (!courseId) return { success: false, error: 'Course ID required', data: [] };
-    const result = await fetchResourceCollection(`RESOURCES_STUDYPEDIA/${courseId}/semesters`);
+    const result = await fetchResourceCollection(`RESOURCES_STUDYPEDIA/${courseId}/semesters`, forceRefresh);
     return { success: true, data: result.data.map((item) => ({
       ...item,
       createdAtDate: convertTimestamp(item.createdAt)
@@ -761,7 +792,7 @@ export const fetchSemesters = async (courseId, forceRefresh = false) => {
 export const fetchCourseUnits = async (courseId, semesterId, forceRefresh = false) => {
   try {
     if (!courseId || !semesterId) return { success: false, error: 'Course ID and Semester ID required', data: [] };
-    const result = await fetchResourceCollection(`RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits`);
+    const result = await fetchResourceCollection(`RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits`, forceRefresh);
     return { success: true, data: result.data.map((item) => ({
       ...item,
       createdAtDate: convertTimestamp(item.createdAt)
