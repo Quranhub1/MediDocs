@@ -37,13 +37,15 @@ test('D1 index serves imported records, marks the result partial, and removes so
   assert.equal(response.result.body.data[0].fileUrl, undefined);
   assert.equal(response.result.body.data[0].requiresAuthenticatedContent, true);
 });
-test('empty D1 collection falls through to the existing Firestore handler', async () => {
+test('empty D1 collection returns an authoritative empty result without fallback', async () => {
   const routes = {}, app = { get(route, handler) { routes[route] = handler; } };
   registerRoutes(app, { async listDocuments() { return { documents: [] }; } });
-  let called = false;
+  const response = makeResponse();
   await routes['/api/resources/collection'](
     { query: { path: 'RESOURCES_STUDYPEDIA/course-a/semesters/sem-1/documents' } },
-    makeResponse(), () => { called = true; }
+    response, () => assert.fail('Must not delegate to another data source')
   );
-  assert.equal(called, true);
+  assert.equal(response.result.statusCode, 200);
+  assert.deepEqual(response.result.body.data, []);
+  assert.equal(response.result.body.source, 'cloudflare-d1');
 });
