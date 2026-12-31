@@ -78,42 +78,27 @@ const fetchResourceCollection = async (resourcePath) => {
     window.clearTimeout(timeoutId);
   }
 };
-const subscribeToResourceCollection = (resourcePath, onData, onError, normalize = (items) => items, normalizeFirestore = normalize) => {
-  let disposed = false, timer = null, unsubscribe = null;
-  const loadD1 = async () => {
+const subscribeToResourceCollection = (resourcePath, onData, onError, normalize = (items) => items) => {
+  let disposed = false, timer = null;
+  const loadAuthoritative = async () => {
     try {
       const result = await fetchResourceCollection(resourcePath);
-      if (disposed || !result.data.length) return false;
+      if (disposed) return;
+      // An empty authoritative response is a valid result, not a reason to
+      // query another database or retain stale data.
       onData(normalize(result.data));
-      return true;
     } catch (error) {
-      console.info('[D1_RESOURCES] Falling back to Firebase collection:', error?.message || error);
-      return false;
+      console.error('[RESOURCES] Authoritative catalogue request failed:', error?.message || error);
+      if (!disposed && onError) onError(error);
     }
   };
-  void loadD1().then((loaded) => {
-    if (disposed) return;
-    if (loaded) {
-      timer = window.setInterval(() => {
-        if (!disposed && document.visibilityState === 'visible') void loadD1();
-      }, 5 * 60 * 1000);
-      return;
-    }
-    if (!db) {
-      if (onError) onError(new Error('Neither Cloudflare D1 nor Firebase resource reads are available'));
-      return;
-    }
-    unsubscribe = onSnapshot(collection(db, resourcePath), (snapshot) => {
-      if (!disposed) onData(normalizeFirestore(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))));
-    }, (error) => {
-      console.error('[REALTIME] Resource collection listener failed:', error);
-      if (!disposed && onError) onError(error);
-    });
-  });
+  void loadAuthoritative();
+  timer = window.setInterval(() => {
+    if (!disposed && document.visibilityState === 'visible') void loadAuthoritative();
+  }, 5 * 60 * 1000);
   return () => {
     disposed = true;
     if (timer) window.clearInterval(timer);
-    if (unsubscribe) unsubscribe();
   };
 };
 
@@ -162,35 +147,11 @@ export const subscribeToAllResources = (onData, onError) => {
   };
 };
 
-const semestersCacheKey = (courseId) => `medidocs_semesters_v1:${courseId}`;
-
-const normalizeSemesters = (docs) => docs.map((item) => {
-  const data = typeof item.data === 'function' ? item.data() : item;
-  return {
-    id: item.id,
-    ...data,
-    name: data.name || item.id,
-    createdAtDate: convertTimestamp(data.createdAt) || convertTimestamp(data.createdAtDate)
-  };
-});
-
-const readCachedSemesters = (courseId) => {
-  try {
-    const cached = JSON.parse(localStorage.getItem(semestersCacheKey(courseId)) || 'null');
-    return Array.isArray(cached) ? cached : [];
-  } catch (error) {
-    console.info('[CACHE] Semester cache unavailable:', error?.message || error);
-    return [];
-  }
-};
-
-const writeCachedSemesters = (courseId, semesters) => {
-  try {
-    localStorage.setItem(semestersCacheKey(courseId), JSON.stringify(semesters));
-  } catch (error) {
-    console.info('[CACHE] Could not persist semesters:', error?.message || error);
-  }
-};
+const normalizeSemesters = (docs) => docs.map((item) => ({
+  ...item,
+  name: item.name || item.id,
+  createdAtDate: convertTimestamp(item.createdAt) || convertTimestamp(item.createdAtDate)
+}));
 
 export const subscribeToSemesters = (courseId, onData, onError) => {
   if (!courseId) {
@@ -198,15 +159,9 @@ export const subscribeToSemesters = (courseId, onData, onError) => {
     if (onError) onError(error);
     return () => {};
   }
-  const cachedSemesters = readCachedSemesters(courseId);
-  if (cachedSemesters.length) onData(cachedSemesters);
   return subscribeToResourceCollection(
     `RESOURCES_STUDYPEDIA/${courseId}/semesters`,
-    (items) => {
-      const semesters = normalizeSemesters(items);
-      writeCachedSemesters(courseId, semesters);
-      onData(semesters);
-    },
+    (items) => onData(normalizeSemesters(items)),
     onError
   );
 };
