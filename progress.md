@@ -1,3 +1,10 @@
+## 2026-12-31 — Turso production endpoint received
+- Received the production Turso libSQL endpoint for `medidocs-production`: `libsql://medidocs2-quranhub1.aws-us-west-2.turso.io`.
+- Audited the Render production service and confirmed it currently has the legacy D1 gateway environment keys; no Turso client dependency or adapter is present in `package.json` yet.
+- The production application still has two D1 responsibilities: catalogue/document metadata and the storage gateway's transactional operational ledger. The Worker also reads mirrored user/document entitlement records, so migration must preserve access-control and free-view semantics.
+- No database export/import, schema mutation, Worker deployment, or D1 retirement has been performed. The Turso auth token has not been provided and must be configured securely as a secret, not committed or pasted into chat.
+- Next: add the non-secret Turso URL to Render without triggering a deployment; then implement and test the transaction-safe libSQL adapter and migrate the complete D1 schema/data before switching traffic. Cloudflare Worker credentials/configuration and the D1 rollback path must remain intact until staging and production verification pass.
+
 ## 2026-12-30 — Investigate uploaded document title metadata
 - Identified the production D1 database `medidocs-production` in Cloudflare account `dc29158804c3f145933cb45202ab5655`.
 - Attempted a read-only schema inspection to locate the uploaded document record and verify the title/name/filename fields. Cloudflare rejected the query because the account had exhausted its daily D1 free-tier row-read allowance.
