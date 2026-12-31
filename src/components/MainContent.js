@@ -73,7 +73,8 @@ const MainContent = ({ view, user, userProfile, onLoginClick, onRegisterClick, o
   const [documentSearch, setDocumentSearch] = useState('');
   const [latestDocuments, setLatestDocuments] = useState([]);
   const [resourceRefreshKey, setResourceRefreshKey] = useState(0);
-  const [loading, setLoading] = useState(true);
+  // Latest-document discovery is non-blocking; never replace an active route with a full-screen loader.
+  const [loading, setLoading] = useState(false);
   const [subLoading, setSubLoading] = useState(false);
   const [subLoadError, setSubLoadError] = useState('');
   const [semestersRetryKey, setSemestersRetryKey] = useState(0);
