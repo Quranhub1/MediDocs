@@ -919,3 +919,5 @@
 
 
 - Follow-up hardening: converted the one-shot `fetchCourses`, `fetchSemesters`, `fetchCourseUnits`, and `fetchDocuments` helpers to use the same authoritative catalogue API, eliminating their direct Firestore reads and stale Firestore collection-cache fallback as well. Firebase remains in place for authentication and non-catalogue application records only.
+
+- CI initially exposed a missing `app.locals` object in the route-test mocks; corrected both mocks. The latest CI run and Render deployment are being rechecked before marking this change verified.
