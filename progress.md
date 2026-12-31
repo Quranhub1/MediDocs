@@ -935,3 +935,11 @@
 - Exposed the existing Google authentication handler as a shared sign-in action so both registration and login use the same provider flow. Existing accounts retain their profile/subscription fields; first-time Google identities are provisioned with the standard free user profile.
 - Added loading, cancellation and error feedback to the login action. Email/password login remains available.
 - Production deployment and an end-to-end account popup test are pending.
+
+
+## 2026-12-31 — Stabilize page navigation and eliminate route flashes
+- Kept the starfield and homepage image-carousel background layers mounted together for the lifetime of the application. Route changes now switch their visibility without unmounting/recreating the active background, restarting its timer, or triggering a background cross-fade.
+- Changed route scroll-to-top from smooth animated scrolling to immediate scrolling so the viewport does not sweep across the page while route content is changing.
+- Made latest-document discovery non-blocking from the first render. It no longer briefly replaces the entire application with a full-screen loading screen; the route remains available while this secondary homepage resource query resolves.
+- Preserved the existing route shell, course/semester state, and real-time catalogue subscriptions. No database, authentication, R2/B2, or storage behavior was changed.
+- Automated CI/build and production deployment checks are pending. Verify navigation on both desktop and mobile after the latest deployment, especially Home ↔ Courses and Courses → Semesters → Course Units → Documents.
