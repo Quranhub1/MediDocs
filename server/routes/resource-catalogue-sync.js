@@ -25,12 +25,26 @@ function serializeFirestoreValue(value) {
 }
 
 function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} }) {
+  const retry = async (operation) => {
+    let lastError;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try { return await operation(); }
+      catch (error) {
+        lastError = error;
+        if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 150 * (attempt + 1)));
+      }
+    }
+    throw lastError;
+  };
+
   async function syncDocument(path) {
     if (!adminDb || !d1Client) throw new Error('Firestore and Turso clients are not configured');
     const safePath = resourceDocumentPath(path);
-    const snapshot = await adminDb.doc(safePath).get();
-    if (!snapshot.exists) throw new Error('The canonical Firestore resource document does not exist');
-    await d1Client.writeDocument(safePath, serializeFirestoreValue(snapshot.data() || {}), false);
+    await retry(async () => {
+      const snapshot = await adminDb.doc(safePath).get();
+      if (!snapshot.exists) throw new Error('The canonical Firestore resource document does not exist');
+      await d1Client.writeDocument(safePath, serializeFirestoreValue(snapshot.data() || {}), false);
+    });
     invalidate();
     return { success: true, path: safePath };
   }
@@ -49,7 +63,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
         data: serializeFirestoreValue(snapshot.data() || {})
       }));
       if (entries.length !== chunk.length) throw new Error('One or more canonical Firestore documents disappeared during catalogue synchronization');
-      await d1Client.writeDocuments(entries);
+      await retry(() => d1Client.writeDocuments(entries));
       synced += entries.length;
     }
     if (synced) invalidate();
@@ -59,7 +73,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
   async function deleteSubtree(path) {
     if (!d1Client) throw new Error('Turso catalogue client is not configured');
     const safePath = resourceDocumentPath(path);
-    const result = await d1Client.deleteDocumentsUnderPath(safePath);
+    const result = await retry(() => d1Client.deleteDocumentsUnderPath(safePath));
     invalidate();
     return { success: true, path: safePath, deleted: result.deleted };
   }
