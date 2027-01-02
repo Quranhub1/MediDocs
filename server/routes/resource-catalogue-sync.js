@@ -37,6 +37,20 @@ function serializeFirestoreValue(value) {
 
 function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} }) {
   let processingQueue = false;
+  let catalogueTail = Promise.resolve();
+  const withCatalogueLock = async (operation) => {
+    const previous = catalogueTail;
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const tail = previous.then(() => gate);
+    catalogueTail = tail;
+    await previous;
+    try { return await operation(); }
+    finally {
+      release();
+      if (catalogueTail === tail) catalogueTail = Promise.resolve();
+    }
+  };
   const retry = async (operation) => {
     let lastError;
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -111,17 +125,19 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
     if (!adminDb || !d1Client) throw new Error('Firestore and Turso clients are not configured');
     const safePath = resourceDocumentPath(path);
     try {
-      await retry(async () => {
-        const snapshot = await adminDb.doc(safePath).get();
-        if (!snapshot.exists) throw new Error('The canonical Firestore resource document does not exist');
-        await d1Client.writeDocument(safePath, serializeFirestoreValue(snapshot.data() || {}), false);
+      await withCatalogueLock(async () => {
+        await retry(async () => {
+          const snapshot = await adminDb.doc(safePath).get();
+          if (!snapshot.exists) throw new Error('The canonical Firestore resource document does not exist');
+          await d1Client.writeDocument(safePath, serializeFirestoreValue(snapshot.data() || {}), false);
+        });
+        await clearQueued(safePath, 'upsert');
       });
     } catch (error) {
       try { await enqueue('upsert', safePath, error); error.retryQueued = true; }
       catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist retry record:', queueError?.message || queueError); }
       throw error;
     }
-    await clearQueued(safePath, 'upsert');
     invalidate();
     return { success: true, path: safePath };
   }
@@ -132,24 +148,26 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
     const uniquePaths = [...new Set(paths.map(resourceDocumentPath))];
     let synced = 0;
     try {
-      for (let offset = 0; offset < uniquePaths.length; offset += 100) {
-        const chunk = uniquePaths.slice(offset, offset + 100);
-        const refs = chunk.map((path) => adminDb.doc(path));
-        const snapshots = await adminDb.getAll(...refs);
-        const entries = snapshots.filter((snapshot) => snapshot.exists).map((snapshot) => ({
-          path: snapshot.ref.path,
-          data: serializeFirestoreValue(snapshot.data() || {})
-        }));
-        if (entries.length !== chunk.length) throw new Error('One or more canonical Firestore documents disappeared during catalogue synchronization');
-        await retry(() => d1Client.writeDocuments(entries));
-        synced += entries.length;
-      }
+      await withCatalogueLock(async () => {
+        for (let offset = 0; offset < uniquePaths.length; offset += 100) {
+          const chunk = uniquePaths.slice(offset, offset + 100);
+          const refs = chunk.map((path) => adminDb.doc(path));
+          const snapshots = await adminDb.getAll(...refs);
+          const entries = snapshots.filter((snapshot) => snapshot.exists).map((snapshot) => ({
+            path: snapshot.ref.path,
+            data: serializeFirestoreValue(snapshot.data() || {})
+          }));
+          if (entries.length !== chunk.length) throw new Error('One or more canonical Firestore documents disappeared during catalogue synchronization');
+          await retry(() => d1Client.writeDocuments(entries));
+          synced += entries.length;
+        }
+        await clearQueuedMany(uniquePaths, 'upsert');
+      });
     } catch (error) {
       try { await enqueueMany('upsert', uniquePaths, error); error.retryQueued = true; }
       catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist bulk retry records:', queueError?.message || queueError); }
       throw error;
     }
-    await clearQueuedMany(uniquePaths, 'upsert');
     if (synced) invalidate();
     return { success: true, synced };
   }
@@ -158,13 +176,17 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
     if (!d1Client) throw new Error('Turso catalogue client is not configured');
     const safePath = resourceDocumentPath(path);
     let result;
-    try { result = await retry(() => d1Client.deleteDocumentsUnderPath(safePath)); }
-    catch (error) {
+    try {
+      result = await withCatalogueLock(async () => {
+        const deleted = await retry(() => d1Client.deleteDocumentsUnderPath(safePath));
+        await clearQueued(safePath, 'deleteTree');
+        return deleted;
+      });
+    } catch (error) {
       try { await enqueue('deleteTree', safePath, error); error.retryQueued = true; }
       catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist deletion retry record:', queueError?.message || queueError); }
       throw error;
     }
-    await clearQueued(safePath, 'deleteTree');
     invalidate();
     return { success: true, path: safePath, deleted: result.deleted };
   }
@@ -178,26 +200,28 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
       for (const item of pending.docs) {
         const record = item.data() || {};
         try {
-          const path = resourceDocumentPath(record.path);
-          if (record.operation === 'deleteTree') {
-            await retry(() => d1Client.deleteDocumentsUnderPath(path));
-          } else if (record.operation === 'upsert') {
-            const snapshot = await adminDb.doc(path).get();
-            if (snapshot.exists) {
-              await retry(() => d1Client.writeDocument(path, serializeFirestoreValue(snapshot.data() || {}), false));
-            } else {
+          await withCatalogueLock(async () => {
+            const path = resourceDocumentPath(record.path);
+            if (record.operation === 'deleteTree') {
               await retry(() => d1Client.deleteDocumentsUnderPath(path));
+            } else if (record.operation === 'upsert') {
+              const snapshot = await adminDb.doc(path).get();
+              if (snapshot.exists) {
+                await retry(() => d1Client.writeDocument(path, serializeFirestoreValue(snapshot.data() || {}), false));
+              } else {
+                await retry(() => d1Client.deleteDocumentsUnderPath(path));
+              }
+            } else {
+              throw new Error('Unknown queued catalogue synchronization operation');
             }
-          } else {
-            throw new Error('Unknown queued catalogue synchronization operation');
-          }
-          const latest = typeof item.ref.get === 'function' ? await item.ref.get() : null;
-          if (!latest || !latest.exists ||
-              (latest.data()?.operation === record.operation && latest.data()?.updatedAt === record.updatedAt)) {
-            await item.ref.delete();
-            processed += 1;
-            invalidate();
-          }
+            const latest = typeof item.ref.get === 'function' ? await item.ref.get() : null;
+            if (!latest || !latest.exists ||
+                (latest.data()?.operation === record.operation && latest.data()?.updatedAt === record.updatedAt)) {
+              await item.ref.delete();
+              processed += 1;
+              invalidate();
+            }
+          });
         } catch (error) {
           await item.ref.set({
             status: 'pending',
