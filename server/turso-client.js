@@ -64,12 +64,20 @@ function createTursoDocumentClient(options = {}) {
 
   async function listDocuments(collectionName, parentPath = '', limit = 100, offset = 0) {
     const name = String(collectionName || '');
-    const parent = String(parentPath || '').replace(/^\/+|\/+$/g, '');
+    const parent = String(parentPath || '').replace(/^\\/+|\\/+$/g, '');
     if (!/^[A-Za-z0-9_-]{1,180}$/.test(name) || parent.length > 1300) throw new Error('Invalid collection selector');
-    const result = await getClient().execute({
-      sql: 'SELECT path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms FROM firestore_documents WHERE collection_name = ? AND parent_path = ? ORDER BY path ASC LIMIT ? OFFSET ?',
-      args: [name, parent, Math.max(1, Math.min(1000, Number(limit) || 100)), Math.max(0, Math.min(10000000, Number(offset) || 0))]
-    });
+    const pageSize = Math.max(1, Math.min(1000, Number(limit) || 100));
+    const cursor = offset && typeof offset === 'object' ? String(offset.afterPath || '') : '';
+    const database = await getReadReadyClient();
+    const result = cursor
+      ? await database.execute({
+          sql: 'SELECT path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms FROM firestore_documents WHERE collection_name = ? AND parent_path = ? AND path > ? ORDER BY path ASC LIMIT ?',
+          args: [name, parent, cursor, pageSize]
+        })
+      : await database.execute({
+          sql: 'SELECT path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms FROM firestore_documents WHERE collection_name = ? AND parent_path = ? ORDER BY path ASC LIMIT ? OFFSET ?',
+          args: [name, parent, pageSize, Math.max(0, Math.min(10000000, Number(offset) || 0))]
+        });
     const documents = result.rows.map(parseRow);
     return { success: true, documents, count: documents.length };
   }
