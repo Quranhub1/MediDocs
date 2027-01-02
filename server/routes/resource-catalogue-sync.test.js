@@ -105,8 +105,8 @@ test('processPending retries queued canonical upserts and clears completed recor
   let writes = 0;
   let deletes = 0;
   const item = {
-    data: () => ({ path: 'RESOURCES_STUDYPEDIA/course-a', operation: 'upsert', attempts: 0 }),
-    ref: { delete: async () => { deletes += 1; }, set: async () => {} }
+    data: () => ({ path: 'RESOURCES_STUDYPEDIA/course-a', operation: 'upsert', attempts: 0, updatedAt: 123 }),
+    ref: { get: async () => ({ exists: true, data: () => ({ operation: 'upsert', updatedAt: 123 }) }), delete: async () => { deletes += 1; }, set: async () => {} }
   };
   const adminDb = {
     collection: () => ({ orderBy: () => ({ limit: () => ({ get: async () => ({ docs: [item] }) }) }) }),
