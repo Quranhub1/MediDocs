@@ -2511,8 +2511,8 @@ app.post('/api/admin/resources/thumbnail-metadata', async (req, res) => {
 });
 
 const verifyActivityUser = async (req, res) => {
-  if (!adminAuth || !adminDb) {
-    res.status(503).json({ success: false, error: 'Activity tracking is not configured' });
+  if (!adminAuth) {
+    res.status(503).json({ success: false, error: 'Activity authentication is not configured' });
     return null;
   }
   const header = req.headers.authorization || '';
@@ -2541,59 +2541,50 @@ app.post('/api/activity/session', async (req, res) => {
   try {
     const user = await verifyActivityUser(req, res);
     if (!user) return;
+    if (!adminDb || !global.FirestoreFieldValue) {
+      return res.status(202).json({ success: true, tracked: false, reason: 'Activity persistence is temporarily unavailable' });
+    }
     const sessionId = safeActivityId(req.body?.sessionId);
     const action = String(req.body?.action || '');
     if (!sessionId || !['start', 'heartbeat', 'end'].includes(action)) {
       return res.status(400).json({ success: false, error: 'Invalid session activity payload' });
     }
     const ref = activitySessionRef(user.uid, sessionId);
-    const now = new Date();
+    const now = global.FirestoreFieldValue.serverTimestamp();
     if (action === 'start') {
-      // Profile data is needed only once when a session starts. Reading it on
-      // every heartbeat multiplied Firestore reads for every active user.
-      const profileSnap = await adminDb.collection('users').doc(user.uid).get();
-      const profile = profileSnap.exists ? profileSnap.data() || {} : {};
-      const identity = {
-        uid: user.uid,
-        email: String(user.email || profile.email || '').slice(0, 254),
-        name: String(profile.name || user.name || user.email || 'Unknown user').slice(0, 120),
-        subscription: profile.subscriptionPlan || profile.subscription || 'free',
-        subscriptionStatus: profile.subscriptionStatus || (profile.subscriptionApproved ? 'active' : 'inactive'),
-        subscriptionApproved: profile.subscriptionApproved === true,
-        subscriptionExpiry: profile.subscriptionExpiry || null
-      };
+      // Session analytics are best-effort. Use signed token claims and avoid a
+      // profile read on session start so quota pressure cannot block login.
       await ref.set({
-        ...identity,
+        uid: user.uid,
+        email: String(user.email || '').slice(0, 254),
+        name: String(user.name || user.email || 'Unknown user').slice(0, 120),
         sessionId,
-        startedAt: global.FirestoreFieldValue.serverTimestamp(),
-        lastSeenAt: global.FirestoreFieldValue.serverTimestamp(),
+        startedAt: now,
+        lastSeenAt: now,
         endedAt: null,
         activeSeconds: 0,
         status: 'active',
         userAgent: String(req.headers['user-agent'] || '').slice(0, 240)
       }, { merge: true });
+    } else if (action === 'heartbeat') {
+      // The client sends one heartbeat per minute. Increment atomically rather
+      // than reading the session document before every heartbeat.
+      await ref.set({
+        lastSeenAt: now,
+        activeSeconds: global.FirestoreFieldValue.increment(60),
+        status: 'active'
+      }, { merge: true });
     } else {
-      const snap = await ref.get();
-      if (!snap.exists) return res.status(404).json({ success: false, error: 'Session not found' });
-      const previous = snap.data() || {};
-      if (previous.endedAt) return res.json({ success: true, closed: true });
-      const lastSeen = previous.lastSeenAt?.toDate?.() || now;
-      const elapsedSinceHeartbeat = Math.floor((now.getTime() - lastSeen.getTime()) / 1000);
-      const elapsed = elapsedSinceHeartbeat >= 0 && elapsedSinceHeartbeat <= 90 ? elapsedSinceHeartbeat : 0;
-      const patch = {
-        lastSeenAt: global.FirestoreFieldValue.serverTimestamp(),
-        activeSeconds: global.FirestoreFieldValue.increment(elapsed)
-      };
-      if (action === 'end') {
-        patch.endedAt = global.FirestoreFieldValue.serverTimestamp();
-        patch.status = 'ended';
-      }
-      await ref.set(patch, { merge: true });
+      await ref.set({
+        lastSeenAt: now,
+        endedAt: now,
+        status: 'ended'
+      }, { merge: true });
     }
-    return res.json({ success: true });
+    return res.json({ success: true, tracked: true });
   } catch (error) {
-    console.error('[ACTIVITY] Session tracking failed:', error);
-    return res.status(500).json({ success: false, error: 'Unable to record session activity' });
+    console.warn('[ACTIVITY] Session analytics write skipped:', error?.code || error?.message || error);
+    return res.status(202).json({ success: true, tracked: false, reason: 'Session analytics write was skipped' });
   }
 });
 
