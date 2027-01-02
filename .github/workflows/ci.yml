@@ -35,6 +35,14 @@ jobs:
       - name: Bundle Cloudflare storage Worker
         run: npm run build:storage-worker
 
+      - name: Upload staging Worker bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: medidocs-storage-worker
+          path: build/medidocs-storage-gateway.js
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Verify build output exists
         run: |
           if [ ! -d build ]; then echo "Build directory missing"; exit 1; fi
