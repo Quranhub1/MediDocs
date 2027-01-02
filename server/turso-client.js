@@ -50,10 +50,11 @@ function createTursoDocumentClient(options = {}) {
     const database = getClient();
     if (readIndexesReady) return database;
     if (!readIndexesPromise) {
-      readIndexesPromise = Promise.all([
-        database.execute('CREATE INDEX IF NOT EXISTS idx_firestore_documents_collection_path ON firestore_documents(collection_name, path)'),
-        database.execute('CREATE INDEX IF NOT EXISTS idx_firestore_documents_collection_parent_path_path ON firestore_documents(collection_name, parent_path, path)')
-      ]).then(() => { readIndexesReady = true; }).catch((error) => {
+      readIndexesPromise = (async () => {
+        await database.execute('CREATE INDEX IF NOT EXISTS idx_firestore_documents_collection_path ON firestore_documents(collection_name, path)');
+        await database.execute('CREATE INDEX IF NOT EXISTS idx_firestore_documents_collection_parent_path_path ON firestore_documents(collection_name, parent_path, path)');
+        readIndexesReady = true;
+      })().catch((error) => {
         readIndexesPromise = null;
         throw error;
       });
