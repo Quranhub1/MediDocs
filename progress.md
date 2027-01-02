@@ -1312,3 +1312,9 @@
 ## 2027-01-02 — Optimize Turso subtree deletion
 - Replaced the subtree-delete predicate using `substr(path, ...)` with an exact-path match plus an indexed lexicographic range (`path >= prefix/` and `path < prefix0`). This keeps descendant selection on the primary path index instead of applying a function to every row.
 - Added regression coverage for the range bounds. CI reruns are in progress for the latest branch head.
+
+
+## 2027-01-02 — Turso read-path regression status
+- Latest completed regression-test step on the read-optimization branch passed, and ESLint passed. The production build and Cloudflare Worker bundle steps were still running at the time of this note.
+- Added UID/session ID fields to heartbeat and end writes so a session record remains identifiable even if the initial best-effort start write was skipped.
+- No production deploy yet; continue only after the full production build and Worker bundle checks pass, then run authenticated live admin-catalogue and storage health smoke tests.
