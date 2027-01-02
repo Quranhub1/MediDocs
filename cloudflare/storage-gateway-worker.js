@@ -987,6 +987,11 @@ export default {
         return json({...base,status:"degraded",tursoConnectionHealthy:false},503);
       }
     }
+    // The staging Worker may share the existing production Turso database for
+    // connectivity verification only. Keep every non-health route disabled there.
+    if(bindings.MEDIDOCS_STAGING_READ_ONLY==="true") {
+      return json({success:false,error:"Staging Worker is restricted to read-only health checks."},503);
+    }
     if(!tursoConfigured) return json({success:false,error:"Turso ledger credentials are not configured."},503);
     const libsql=createClient({url:bindings.TURSO_DATABASE_URL,authToken:bindings.TURSO_AUTH_TOKEN});
     const env={...bindings,MEDIDOCS_STORAGE_DB:createD1Adapter(libsql)};
