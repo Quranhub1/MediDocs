@@ -2387,63 +2387,29 @@ const verifyActivityUser = async (req, res) => {
 };
 
 const safeActivityId = (value) => String(value || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
-const activitySessionRef = (uid, sessionId) => adminDb.collection('userActivitySessions').doc(`${uid}_${sessionId}`);
 
 app.post('/api/activity/session', async (req, res) => {
   try {
     const user = await verifyActivityUser(req, res);
     if (!user) return;
-    if (!adminDb || !global.FirestoreFieldValue) {
-      return res.status(202).json({ success: true, tracked: false, reason: 'Activity persistence is temporarily unavailable' });
-    }
     const sessionId = safeActivityId(req.body?.sessionId);
     const action = String(req.body?.action || '');
     if (!sessionId || !['start', 'heartbeat', 'end'].includes(action)) {
       return res.status(400).json({ success: false, error: 'Invalid session activity payload' });
     }
-    const ref = activitySessionRef(user.uid, sessionId);
-    const now = global.FirestoreFieldValue.serverTimestamp();
-    if (action === 'start') {
-      // Session analytics are best-effort. Use signed token claims and avoid a
-      // profile read on session start so quota pressure cannot block login.
-      await ref.set({
-        uid: user.uid,
-        email: String(user.email || '').slice(0, 254),
-        name: String(user.name || user.email || 'Unknown user').slice(0, 120),
-        sessionId,
-        startedAt: now,
-        lastSeenAt: now,
-        endedAt: null,
-        activeSeconds: 0,
-        status: 'active',
-        userAgent: String(req.headers['user-agent'] || '').slice(0, 240)
-      }, { merge: true });
-    } else if (action === 'heartbeat') {
-      // The client batches heartbeats; increment the reported elapsed interval
-      // atomically without reading the session document first.
-      const elapsedSeconds = Math.max(0, Math.min(600, Math.floor(Number(req.body?.elapsedSeconds) || 0)));
-      await ref.set({
-        uid: user.uid,
-        sessionId,
-        lastSeenAt: now,
-        activeSeconds: global.FirestoreFieldValue.increment(elapsedSeconds),
-        status: 'active'
-      }, { merge: true });
-    } else {
-      const elapsedSeconds = Math.max(0, Math.min(600, Math.floor(Number(req.body?.elapsedSeconds) || 0)));
-      await ref.set({
-        uid: user.uid,
-        sessionId,
-        lastSeenAt: now,
-        ...(elapsedSeconds > 0 ? { activeSeconds: global.FirestoreFieldValue.increment(elapsedSeconds) } : {}),
-        endedAt: now,
-        status: 'ended'
-      }, { merge: true });
-    }
-    return res.json({ success: true, tracked: true });
+    await tursoClient.recordActivitySession({
+      uid: user.uid,
+      sessionId,
+      action,
+      email: user.email || '',
+      name: user.name || user.email || 'Unknown user',
+      userAgent: req.headers['user-agent'] || '',
+      elapsedSeconds: req.body?.elapsedSeconds
+    });
+    return res.json({ success: true, tracked: true, source: 'turso' });
   } catch (error) {
-    console.warn('[ACTIVITY] Session analytics write skipped:', error?.code || error?.message || error);
-    return res.status(202).json({ success: true, tracked: false, reason: 'Session analytics write was skipped' });
+    console.warn('[ACTIVITY] Turso session write skipped:', error?.code || error?.message || error);
+    return res.status(202).json({ success: true, tracked: false, source: 'turso', reason: 'Session analytics write was skipped' });
   }
 });
 
@@ -2456,26 +2422,18 @@ app.post('/api/activity/document-progress', async (req, res) => {
     const title = String(req.body?.title || 'Untitled document').slice(0, 240);
     const seconds = Math.max(0, Math.min(90, Math.floor(Number(req.body?.seconds) || 0)));
     if (!sessionId || !documentId || !seconds) return res.status(400).json({ success: false, error: 'Invalid document activity payload' });
-    // The session document is already namespaced by the authenticated UID.
-    // Avoid a read on every progress heartbeat; a failed analytics write must
-    // never interfere with document delivery.
-    const sessionRef = activitySessionRef(user.uid, sessionId);
-    const safeDocId = crypto.createHash('sha256').update(documentId).digest('hex');
-    await sessionRef.collection('documents').doc(safeDocId).set({
+    await tursoClient.recordDocumentActivity({
+      uid: user.uid,
+      sessionId,
       documentId,
       title,
-      courseName: String(req.body?.courseName || '').slice(0, 160),
-      seconds: global.FirestoreFieldValue.increment(seconds),
-      lastReadAt: global.FirestoreFieldValue.serverTimestamp()
-    }, { merge: true });
-    // The report is intentionally cached; do not invalidate it for every
-    // reading heartbeat, which would trigger expensive aggregate queries.
-    return res.json({ success: true });
+      courseName: req.body?.courseName || '',
+      seconds
+    });
+    return res.json({ success: true, tracked: true, source: 'turso' });
   } catch (error) {
-    // Reading analytics are best-effort. Report the tracking failure without
-    // turning a successful document open into a client-visible failure.
-    console.warn('[ACTIVITY] Document progress write skipped:', error?.code || error?.message || error);
-    return res.status(202).json({ success: true, tracked: false });
+    console.warn('[ACTIVITY] Turso document progress write skipped:', error?.code || error?.message || error);
+    return res.status(202).json({ success: true, tracked: false, source: 'turso' });
   }
 });
 
@@ -2548,20 +2506,18 @@ app.get('/api/daily-report-data', async (req, res) => {
       recentPaymentsQuery.get()
     ]);
     const activityStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const [sessionSnapshot, documentActivitySnapshot] = await Promise.all([
-      adminDb.collection('userActivitySessions')
-        .where('startedAt', '>=', activityStart)
-        .where('startedAt', '<=', now)
-        .orderBy('startedAt', 'desc')
-        .limit(100)
-        .get(),
-      adminDb.collectionGroup('documents')
-        .where('lastReadAt', '>=', activityStart)
-        .where('lastReadAt', '<=', now)
-        .limit(500)
-        .get()
+    const [sessionRows, documentActivityRows] = await Promise.all([
+      tursoClient.listRecentActivitySessions(activityStart.getTime(), now.getTime(), 100),
+      tursoClient.listRecentDocumentActivity(activityStart.getTime(), now.getTime(), 500)
     ]);
-    const sessions = sessionSnapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+    const sessions = sessionRows.map((item) => ({
+      ...item,
+      id: String(item.uid) + '_' + String(item.session_id),
+      startedAt: Number(item.started_at_ms),
+      lastSeenAt: Number(item.last_seen_at_ms),
+      endedAt: item.ended_at_ms == null ? null : Number(item.ended_at_ms),
+      activeSeconds: Number(item.active_seconds) || 0
+    }));
     // Identity and subscription fields are snapshotted at session start. Reuse
     // them here instead of issuing up to 500 additional user-profile reads.
     const activityProfiles = new Map(sessions.map((session) => [session.uid, {
@@ -2573,23 +2529,21 @@ app.get('/api/daily-report-data', async (req, res) => {
       subscriptionExpiry: session.subscriptionExpiry || null
     }]));
     const documentsBySession = new Map();
-    documentActivitySnapshot.docs.forEach((item) => {
-      const sessionId = item.ref.parent.parent?.id;
-      if (!sessionId) return;
+    documentActivityRows.forEach((data) => {
+      const sessionId = String(data.uid) + '_' + String(data.session_id);
       if (!documentsBySession.has(sessionId)) documentsBySession.set(sessionId, []);
-      const data = item.data() || {};
       documentsBySession.get(sessionId).push({
         title: data.title || 'Untitled document',
-        courseName: data.courseName || '',
+        courseName: data.course_name || '',
         seconds: Number(data.seconds) || 0,
-        lastReadAt: data.lastReadAt?.toDate?.()?.toISOString?.() || null
+        lastReadAt: data.last_read_at_ms ? new Date(Number(data.last_read_at_ms)).toISOString() : null
       });
     });
     const userActivity = sessions.map((session) => {
       const sessionDocs = documentsBySession.get(session.id) || [];
-      const started = session.startedAt?.toDate?.() || null;
-      const ended = session.endedAt?.toDate?.() || null;
-      const lastSeen = session.lastSeenAt?.toDate?.() || null;
+      const started = session.startedAt ? new Date(Number(session.startedAt)) : null;
+      const ended = session.endedAt ? new Date(Number(session.endedAt)) : null;
+      const lastSeen = session.lastSeenAt ? new Date(Number(session.lastSeenAt)) : null;
       const isRecentlyActive = lastSeen && (now.getTime() - lastSeen.getTime()) <= 90 * 1000;
       const profile = activityProfiles.get(session.uid) || {};
       const expiry = profile.subscriptionExpiry?.toDate?.() || (profile.subscriptionExpiry ? new Date(profile.subscriptionExpiry) : null);
