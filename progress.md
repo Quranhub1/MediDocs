@@ -1087,3 +1087,10 @@
 - Confirmed the staging read-only guard is positioned before all non-health route dispatch, so the shared-production-Turso staging mode cannot reach upload, versioning, access, accounting, registry, or reconciliation handlers.
 - Re-read PR #97 after the progress commits: it remains open, draft, unmerged, and mergeable. CI for head `593b2a268d3c8835e1dd3f2b03f5c7093e5e4597` was still running at the time of inspection; no passing result is claimed for that head yet.
 - No deployment, production traffic change, D1 query, Turso write, or R2/B2 operation was performed. The next gate remains offline contract-test strengthening and a passing CI run before any full Worker staging deployment.
+
+
+## 2027-01-02 — Expand offline libSQL adapter contract tests
+- Added offline tests for invalid adapter/SQL/batch inputs, missing and null first-row columns, absent write metadata, and rejected write-batch propagation.
+- The batch rejection test verifies the adapter submits the complete ordered statement list exactly once using libSQL `write` mode and propagates transaction failure without returning partial results.
+- These are mocked contract tests only. They validate adapter delegation and error handling; they do not prove the remote Turso service actually rolls back a failed transaction or handles concurrent writes. The guarded live integration probe remains unrun because no disposable database has been approved.
+- No production database, staging application route, D1 resource, Worker deployment, or R2/B2 object was touched.
