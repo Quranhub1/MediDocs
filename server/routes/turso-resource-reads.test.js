@@ -14,7 +14,7 @@ const makeResponse = () => {
 };
 test('Turso index serves imported records, marks the result partial, and removes source URLs', async () => {
   const routes = {}, path = 'RESOURCES_STUDYPEDIA/course-a/semesters/sem-1/courseunits/unit-a/documents/doc-a';
-  const app = { locals: {}, get(route, handler) { routes[route] = handler; } };
+  const app = { locals: {}, get(route, ...handlers) { routes[route] = handlers[handlers.length - 1]; } };
   const turso = {
     async listDocuments(name, parentPath, limit, cursor) {
       return { documents: name === 'RESOURCES_STUDYPEDIA' && !cursor?.afterPath
