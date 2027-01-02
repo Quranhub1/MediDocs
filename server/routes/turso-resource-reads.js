@@ -164,7 +164,7 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient, opti
       const cacheKey = resourcePath + ':' + limit + ':' + (cursor || 'first');
       const cached = collectionCache.get(cacheKey);
       if (cached && Date.now() - cached.cachedAt < CACHE_MS) {
-        res.setHeader('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
+        res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
         return res.json({ ...cached.payload, cached: true });
       }
 
@@ -183,15 +183,20 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient, opti
         collectionPromises.set(cacheKey, pending);
       }
 
+      if (cached?.payload && Date.now() - cached.cachedAt >= CACHE_MS) {
+        void pending.catch((error) => console.warn('[TURSO_RESOURCES] Background collection refresh failed:', error?.message || error));
+        res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+        return res.json({ ...cached.payload, cached: true, stale: true });
+      }
       try {
         const payload = await pending;
-        res.setHeader('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
+        res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
         return res.json(payload);
       } catch (error) {
         // Preserve the last successful authoritative snapshot during a transient
         // Turso outage. Never query Firestore or silently switch catalogue sources.
         if (cached?.payload) {
-          res.setHeader('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
+          res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
           return res.json({ ...cached.payload, cached: true, stale: true });
         }
         throw error;
@@ -220,7 +225,7 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient, opti
     try {
       const result = await getIndex(req.query.refresh === '1');
       const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
-      res.setHeader('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
+      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
       return res.json({ ...result, partial: true, data: result.data.slice(0, limit) });
     } catch (error) {
       console.error('[TURSO_RESOURCES] Authoritative index read failed:', error?.message || error);
