@@ -124,20 +124,21 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
   async function syncDocument(path) {
     if (!adminDb || !d1Client) throw new Error('Firestore and Turso clients are not configured');
     const safePath = resourceDocumentPath(path);
-    try {
-      await withCatalogueLock(async () => {
+    await withCatalogueLock(async () => {
+      try {
         await retry(async () => {
           const snapshot = await adminDb.doc(safePath).get();
           if (!snapshot.exists) throw new Error('The canonical Firestore resource document does not exist');
           await d1Client.writeDocument(safePath, serializeFirestoreValue(snapshot.data() || {}), false);
         });
         await clearQueued(safePath, 'upsert');
-      });
-    } catch (error) {
-      try { await enqueue('upsert', safePath, error); error.retryQueued = true; }
-      catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist retry record:', queueError?.message || queueError); }
-      throw error;
-    }
+        await clearQueued(safePath, 'deleteTree');
+      } catch (error) {
+        try { await enqueue('upsert', safePath, error); error.retryQueued = true; }
+        catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist retry record:', queueError?.message || queueError); }
+        throw error;
+      }
+    });
     invalidate();
     return { success: true, path: safePath };
   }
@@ -147,8 +148,8 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
     if (!Array.isArray(paths) || paths.length > 5000) throw new Error('A resource path array of at most 5000 items is required');
     const uniquePaths = [...new Set(paths.map(resourceDocumentPath))];
     let synced = 0;
-    try {
-      await withCatalogueLock(async () => {
+    await withCatalogueLock(async () => {
+      try {
         for (let offset = 0; offset < uniquePaths.length; offset += 100) {
           const chunk = uniquePaths.slice(offset, offset + 100);
           const refs = chunk.map((path) => adminDb.doc(path));
@@ -162,12 +163,13 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
           synced += entries.length;
         }
         await clearQueuedMany(uniquePaths, 'upsert');
-      });
-    } catch (error) {
-      try { await enqueueMany('upsert', uniquePaths, error); error.retryQueued = true; }
-      catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist bulk retry records:', queueError?.message || queueError); }
-      throw error;
-    }
+        await clearQueuedMany(uniquePaths, 'deleteTree');
+      } catch (error) {
+        try { await enqueueMany('upsert', uniquePaths, error); error.retryQueued = true; }
+        catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist bulk retry records:', queueError?.message || queueError); }
+        throw error;
+      }
+    });
     if (synced) invalidate();
     return { success: true, synced };
   }
@@ -175,18 +177,18 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
   async function deleteSubtree(path) {
     if (!d1Client) throw new Error('Turso catalogue client is not configured');
     const safePath = resourceDocumentPath(path);
-    let result;
-    try {
-      result = await withCatalogueLock(async () => {
+    const result = await withCatalogueLock(async () => {
+      try {
         const deleted = await retry(() => d1Client.deleteDocumentsUnderPath(safePath));
         await clearQueued(safePath, 'deleteTree');
+        await clearQueued(safePath, 'upsert');
         return deleted;
-      });
-    } catch (error) {
-      try { await enqueue('deleteTree', safePath, error); error.retryQueued = true; }
-      catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist deletion retry record:', queueError?.message || queueError); }
-      throw error;
-    }
+      } catch (error) {
+        try { await enqueue('deleteTree', safePath, error); error.retryQueued = true; }
+        catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist deletion retry record:', queueError?.message || queueError); }
+        throw error;
+      }
+    });
     invalidate();
     return { success: true, path: safePath, deleted: result.deleted };
   }
@@ -203,7 +205,12 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
           await withCatalogueLock(async () => {
             const path = resourceDocumentPath(record.path);
             if (record.operation === 'deleteTree') {
-              await retry(() => d1Client.deleteDocumentsUnderPath(path));
+              const snapshot = await adminDb.doc(path).get();
+              if (snapshot.exists) {
+                await retry(() => d1Client.writeDocument(path, serializeFirestoreValue(snapshot.data() || {}), false));
+              } else {
+                await retry(() => d1Client.deleteDocumentsUnderPath(path));
+              }
             } else if (record.operation === 'upsert') {
               const snapshot = await adminDb.doc(path).get();
               if (snapshot.exists) {
