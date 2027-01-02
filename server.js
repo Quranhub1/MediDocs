@@ -411,11 +411,11 @@ app.delete('/api/admin/documents', async (req, res) => {
     if (!adminDb) return res.status(503).json({ success: false, error: 'Admin Firestore is not configured.' });
     await adminDb.doc(documentPath).delete();
     try {
-      await d1Client.deleteDocumentsUnderPath(documentPath);
+      await resourceCatalogueSync.deleteSubtree(documentPath);
     } catch (syncError) {
       console.error('[ADMIN_DOCUMENT_DELETE] Firestore deleted but Turso catalogue sync failed:', syncError?.message || syncError);
       app.locals.invalidateD1ResourceIndex?.();
-      return res.status(502).json({ success: false, documentDeleted: true, mirrorSyncRequired: true, error: 'The document was deleted from Firestore, but the Turso catalogue could not be synchronized. Retry the catalogue cleanup to finish synchronization.' });
+      return res.status(502).json({ success: false, documentDeleted: true, mirrorSyncRequired: true, retryQueued: syncError.retryQueued === true, error: 'The document was deleted from Firestore, but the Turso catalogue could not be synchronized. Retry the catalogue cleanup to finish synchronization.' });
     }
     app.locals.invalidateD1ResourceIndex?.();
     try {
@@ -568,7 +568,7 @@ app.post('/api/admin/seed-placeholder-documents', async (req, res) => {
       await resourceCatalogueSync.syncDocuments(pendingRefs.map((item) => item.ref.path));
     } catch (syncError) {
       console.error('[PLACEHOLDER_SEEDER] Firestore documents were created but Turso synchronization failed:', syncError?.message || syncError);
-      return res.status(502).json({ success: false, firestoreCreated: created, mirrorSyncRequired: true, error: 'Placeholder documents were created in Firestore but could not all be synchronized to Turso. Retry catalogue synchronization before relying on the public catalogue.' });
+      return res.status(502).json({ success: false, firestoreCreated: created, mirrorSyncRequired: true, retryQueued: syncError.retryQueued === true, error: 'Placeholder documents were created in Firestore but could not all be synchronized to Turso. Retry catalogue synchronization before relying on the public catalogue.' });
     }
 
     try {
@@ -620,7 +620,7 @@ app.post('/api/admin/delete-course', async (req, res) => {
       await resourceCatalogueSync.deleteSubtree(courseRef.path);
     } catch (syncError) {
       console.error('[ADMIN_DELETE_COURSE] Firestore course was deleted but Turso synchronization failed:', syncError?.message || syncError);
-      return res.status(502).json({ success: false, firestoreDeleted: true, mirrorSyncRequired: true, deletedCourseId: courseId, error: 'The course was deleted from Firestore but its Turso catalogue records could not be removed. Retry the catalogue deletion operation.' });
+      return res.status(502).json({ success: false, firestoreDeleted: true, mirrorSyncRequired: true, retryQueued: syncError.retryQueued === true, deletedCourseId: courseId, error: 'The course was deleted from Firestore but its Turso catalogue records could not be removed. Retry the catalogue deletion operation.' });
     }
     try {
       await writeAdminAuditLog(decodedToken, 'course.deleted', 'course', courseId, req);
