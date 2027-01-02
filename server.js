@@ -2532,7 +2532,7 @@ app.post('/api/admin/resources/thumbnail-metadata', async (req, res) => {
     return res.json({ success: true, documentPath });
   } catch (error) {
     console.error('[THUMBNAIL] Turso catalogue sync failed:', error?.message || error);
-    if (error?.retryQueued) return res.status(202).json({ success: true, pending: true, retryQueued: true, documentPath });
+    if (error?.retryQueued) return res.status(202).json({ success: true, pending: true, retryQueued: true });
     return res.status(500).json({ success: false, retryQueued: false, error: 'Unable to sync thumbnail metadata to the document catalogue' });
   }
 });
