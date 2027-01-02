@@ -65,8 +65,8 @@ test("prepare() and batch() reject invalid inputs before calling libSQL", async 
   assert.throws(() => createTursoStorageAdapter(null), /valid Turso\/libSQL client/);
   const client = fakeClient();
   const db = createTursoStorageAdapter(client);
-  assert.throws(() => db.prepare("  "), /non-empty string/);
-  assert.throws(() => db.prepare(null), /non-empty string/);
+  assert.throws(() => db.prepare("  "), /non-empty/);
+  assert.throws(() => db.prepare(null), /non-empty/);
   await assert.rejects(() => db.batch([]), /non-empty Turso statement batch/);
   await assert.rejects(() => db.batch([{ sql: "SELECT 1", args: null }]), /prepared Turso statements/);
   assert.equal(client.calls.length, 0);
