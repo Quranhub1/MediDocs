@@ -967,15 +967,26 @@ export default {
   async fetch(request,bindings) {
     const url=new URL(request.url);
     const tursoConfigured=Boolean(bindings.TURSO_DATABASE_URL&&bindings.TURSO_AUTH_TOKEN);
-    if(url.pathname==="/health"&&request.method==="GET") return json({
-      service:"medidocs-storage-gateway",status:tursoConfigured?"ready":"degraded",
-      r2BucketConfigured:!!bindings.MEDIDOCS_R2,
-      d1LedgerConfigured:false,
-      tursoLedgerConfigured:tursoConfigured,
-      backblazeConfigured:!!(bindings.B2_BUCKET_NAME&&bindings.B2_ENDPOINT&&bindings.B2_KEY_ID&&bindings.B2_APPLICATION_KEY),
-      serviceAuthenticationConfigured:!!bindings.MEDIDOCS_STORAGE_SECRET,
-      credentialVaultConfigured:!!bindings.MEDIDOCS_STORAGE_VAULT_KEY
-    },tursoConfigured?200:503);
+    if(url.pathname==="/health"&&request.method==="GET") {
+      const base={
+        service:"medidocs-storage-gateway",
+        r2BucketConfigured:!!bindings.MEDIDOCS_R2,
+        d1LedgerConfigured:false,
+        tursoLedgerConfigured:tursoConfigured,
+        backblazeConfigured:!!(bindings.B2_BUCKET_NAME&&bindings.B2_ENDPOINT&&bindings.B2_KEY_ID&&bindings.B2_APPLICATION_KEY),
+        serviceAuthenticationConfigured:!!bindings.MEDIDOCS_STORAGE_SECRET,
+        credentialVaultConfigured:!!bindings.MEDIDOCS_STORAGE_VAULT_KEY
+      };
+      if(!tursoConfigured) return json({...base,status:"degraded",tursoConnectionHealthy:false},503);
+      try {
+        const healthClient=createClient({url:bindings.TURSO_DATABASE_URL,authToken:bindings.TURSO_AUTH_TOKEN});
+        const probe=await healthClient.execute("SELECT 1 AS ok");
+        const healthy=Number(probe.rows[0]?.ok)===1;
+        return json({...base,status:healthy?"ready":"degraded",tursoConnectionHealthy:healthy},healthy?200:503);
+      } catch {
+        return json({...base,status:"degraded",tursoConnectionHealthy:false},503);
+      }
+    }
     if(!tursoConfigured) return json({success:false,error:"Turso ledger credentials are not configured."},503);
     const libsql=createClient({url:bindings.TURSO_DATABASE_URL,authToken:bindings.TURSO_AUTH_TOKEN});
     const env={...bindings,MEDIDOCS_STORAGE_DB:createD1Adapter(libsql)};
