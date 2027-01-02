@@ -1,3 +1,5 @@
+import { createClient } from "@libsql/client/web";
+import { createD1Adapter } from "./libsql-d1-adapter.mjs";
 const enc = new TextEncoder();
 const MAX_BYTES = 50000000;
 const MAX_FREE_BUCKET_CAPACITY_BYTES = 10000000000;
@@ -962,16 +964,21 @@ async function reconcilePending(request,env) {
 }
 
 export default {
-  async fetch(request,env) {
+  async fetch(request,bindings) {
     const url=new URL(request.url);
+    const tursoConfigured=Boolean(bindings.TURSO_DATABASE_URL&&bindings.TURSO_AUTH_TOKEN);
     if(url.pathname==="/health"&&request.method==="GET") return json({
-      service:"medidocs-storage-gateway",status:"ready",
-      r2BucketConfigured:!!env.MEDIDOCS_R2,
-      d1LedgerConfigured:!!env.MEDIDOCS_STORAGE_DB,
-      backblazeConfigured:!!(env.B2_BUCKET_NAME&&env.B2_ENDPOINT&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY),
-      serviceAuthenticationConfigured:!!env.MEDIDOCS_STORAGE_SECRET,
-      credentialVaultConfigured:!!env.MEDIDOCS_STORAGE_VAULT_KEY
-    });
+      service:"medidocs-storage-gateway",status:tursoConfigured?"ready":"degraded",
+      r2BucketConfigured:!!bindings.MEDIDOCS_R2,
+      d1LedgerConfigured:false,
+      tursoLedgerConfigured:tursoConfigured,
+      backblazeConfigured:!!(bindings.B2_BUCKET_NAME&&bindings.B2_ENDPOINT&&bindings.B2_KEY_ID&&bindings.B2_APPLICATION_KEY),
+      serviceAuthenticationConfigured:!!bindings.MEDIDOCS_STORAGE_SECRET,
+      credentialVaultConfigured:!!bindings.MEDIDOCS_STORAGE_VAULT_KEY
+    },tursoConfigured?200:503);
+    if(!tursoConfigured) return json({success:false,error:"Turso ledger credentials are not configured."},503);
+    const libsql=createClient({url:bindings.TURSO_DATABASE_URL,authToken:bindings.TURSO_AUTH_TOKEN});
+    const env={...bindings,MEDIDOCS_STORAGE_DB:createD1Adapter(libsql)};
     if(url.pathname==="/v1/admin/document-object"&&request.method==="GET") {
       const auth=request.headers.get("authorization")||"";
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
