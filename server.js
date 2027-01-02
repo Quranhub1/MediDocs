@@ -405,7 +405,7 @@ app.delete('/api/admin/documents', async (req, res) => {
     try {
       await d1Client.deleteDocument(documentPath);
     } catch (syncError) {
-      console.error('[ADMIN_DOCUMENT_DELETE] Firestore deleted but D1 catalogue sync failed:', syncError?.message || syncError);
+      console.error('[ADMIN_DOCUMENT_DELETE] Firestore deleted but Turso catalogue sync failed:', syncError?.message || syncError);
       app.locals.invalidateD1ResourceIndex?.();
       return res.status(502).json({ success: false, documentDeleted: true, error: 'The document was deleted from Firestore, but the Cloudflare catalogue could not be synchronized. Retry the delete to finish synchronization.' });
     }
@@ -1502,18 +1502,18 @@ app.get('/api/document/content', async (req, res) => {
     // Firestore lookup first, but fall back to the same canonical D1 path when
     // a migrated document no longer has a Firestore document.
     let d1DocumentData = null;
-    if (process.env.MEDIDOCS_D1_API_URL && process.env.MEDIDOCS_D1_API_SECRET) {
+    if (process.env.TURSO_DATABASE_URL && process.env.TURSO_AUTH_TOKEN) {
       try {
         const d1Result = await d1Client.getDocument(documentPath);
         d1DocumentData = d1Result?.document?.data || null;
       } catch (d1Error) {
-        console.warn('[DOCUMENT] D1 metadata fallback failed:', d1Error?.message || d1Error);
+        console.warn('[DOCUMENT] Turso metadata fallback failed:', d1Error?.message || d1Error);
       }
     }
 
     // Managed documents already registered in D1 do not need a duplicate
     // Firestore document read. Configured administrators also do not need a
-    // Firestore profile/free-view transaction, so D1-backed admin delivery
+    // Firestore profile/free-view transaction, so Turso-backed admin delivery
     // remains available during Firestore quota exhaustion.
     const accessResult = isAdmin && d1DocumentData
       ? { documentData: d1DocumentData }
@@ -2500,7 +2500,7 @@ app.post('/api/admin/resources/thumbnail-metadata', async (req, res) => {
     }
     return res.json({ success: true, documentPath });
   } catch (error) {
-    console.error('[THUMBNAIL] D1 catalogue sync failed:', error?.message || error);
+    console.error('[THUMBNAIL] Turso catalogue sync failed:', error?.message || error);
     return res.status(500).json({ success: false, error: 'Unable to sync thumbnail metadata to the document catalogue' });
   }
 });
