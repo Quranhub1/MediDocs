@@ -998,3 +998,12 @@
 - D1 remains unchanged and is retained for rollback. No application or Worker traffic has been switched; R2 and Backblaze B2 remain unchanged.
 - Created branch `migration/turso-adapters` for the application migration. Initial source audit confirms the storage Worker relies extensively on the D1 `.prepare().bind().first()/all()/run()` and `.batch()` interface, including conditional multi-statement ledger transitions and free-view accounting. The Node catalogue client currently calls a D1 HTTP gateway, and the repository does not yet declare `@libsql/client`.
 - Next: design and test a Worker-compatible libSQL adapter that preserves D1 result shapes, batch atomicity, statement ordering, and `changes()` semantics; then migrate the Node catalogue client and add regression tests. No production deployment or D1 retirement is authorized at this stage.
+
+
+## 2027-01-02 — Implement first Turso adapter layer on migration branch
+- Created isolated branch `migration/turso-adapters`; production `main` is unchanged.
+- Added `@libsql/client` as an application dependency and implemented `cloudflare/libsql-d1-adapter.mjs`, mapping the D1 prepared-statement subset used by the storage gateway to libSQL `execute()` and atomic `batch(..., "write")` calls. The adapter maps result rows and D1-style `meta.changes` / `meta.last_row_id` fields.
+- Updated the storage gateway entrypoint to construct the Worker-compatible `@libsql/client/web` client from `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, while retaining the existing R2, Backblaze B2, vault, and service-auth bindings in the request environment. The Worker has not been deployed; it reports Turso ledger readiness separately from the legacy D1 flag.
+- Replaced the Node catalogue client's D1 HTTP gateway calls with direct Turso document list, collection-group query, get, upsert, and delete operations. Updated server readiness/fallback checks and catalogue source labels to Turso.
+- Added adapter and Node client regression tests and included them in the CI test command. Test execution is pending CI; no production deployment or D1 retirement has occurred.
+- Next: open a draft PR to run CI, resolve test/lint/build findings, audit all remaining D1 environment references and storage transaction semantics, then prepare a staging-only Worker deployment with Turso secrets while preserving all existing provider bindings.
