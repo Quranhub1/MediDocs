@@ -2544,7 +2544,7 @@ app.get('/api/daily-report-data', async (req, res) => {
       const started = session.startedAt ? new Date(Number(session.startedAt)) : null;
       const ended = session.endedAt ? new Date(Number(session.endedAt)) : null;
       const lastSeen = session.lastSeenAt ? new Date(Number(session.lastSeenAt)) : null;
-      const isRecentlyActive = lastSeen && (now.getTime() - lastSeen.getTime()) <= 90 * 1000;
+      const isRecentlyActive = lastSeen && (now.getTime() - lastSeen.getTime()) <= 7 * 60 * 1000;
       const profile = activityProfiles.get(session.uid) || {};
       const expiry = profile.subscriptionExpiry?.toDate?.() || (profile.subscriptionExpiry ? new Date(profile.subscriptionExpiry) : null);
       return {
