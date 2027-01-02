@@ -1202,3 +1202,12 @@
 ## 2027-01-02 — Fix lint warning in serialized retry worker
 - The process-lock changes passed the regression suite, but ESLint flagged a loop closure mutating the outer retry counter. Moved the completion result outside the serialized callback so the loop counter is updated after the callback returns.
 - A fresh full CI run is required for this lint correction.
+
+
+## 2027-01-02 — Catalogue synchronization implementation validated
+- Latest CI run `53321325786` passed on code commit `baf2e182876f3bf8c2edbfec4871eb8766e54942`.
+- Regression suite: **30 passed, 0 failed**. ESLint passed with zero warnings. React production build passed. Cloudflare storage Worker bundle build and artifact verification passed.
+- The migration branch now has authenticated Firestore-to-Turso synchronization for the reviewed Admin Dashboard and backend resource mutation paths, full-record upserts, batched writes, path-safe subtree deletes, three immediate retries, a durable Firestore retry queue, and a background retry worker.
+- Concurrent writes/deletes are serialized within one application process. This does not yet provide distributed locking across multiple server instances; confirm the hosting topology or implement a distributed version/lock mechanism before multi-instance production operation.
+- PR #97 remains open, draft, and unmerged. Staging remains on the health-only read-only Worker. No production deploy/cutover, D1 query/mutation, Turso write, R2 operation, or B2 operation was performed.
+- Next gate: resolve cross-instance concurrency policy, then deploy the full Worker to staging with the read-only guard still enabled and validate application routes without storage writes. Only after that should production cutover be considered.
