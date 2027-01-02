@@ -1280,3 +1280,8 @@
 - The first CI run after removing the D1-named runtime modules failed because the test workflow and test files still imported the deleted D1 filenames and passed the old `d1Client` dependency key.
 - Renamed the adapter, document-client and catalogue-read tests to Turso-specific filenames, updated test imports and synchronization fixtures to use `tursoClient`, and updated `.github/workflows/ci.yml` to execute the renamed tests.
 - The previous CI failure was a stale-test wiring failure; a fresh run against the updated test suite is still required. No production deployment or database mutation was performed.
+
+
+## 2027-01-02 — Fix Turso adapter test assertion
+- The updated regression suite passed 22 of 23 tests; the only failure was a malformed JavaScript regex in the renamed adapter test because the slash in `Turso/libSQL` was not escaped.
+- Escaped the slash in the assertion. Re-run the full CI workflow before merge; production remains on the existing deployment until all checks pass.
