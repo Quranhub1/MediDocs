@@ -87,7 +87,7 @@ test('getDocument returns parsed data and writeDocument performs merge-aware ups
   const written = await db.writeDocument('RESOURCES_STUDYPEDIA/course-a', { thumbnailUrl: 'https://example.test/a.jpg' }, true);
   assert.equal(written.success, true);
   const write = client.calls.find((call) => call.sql && call.sql.startsWith('INSERT INTO firestore_documents'));
-  assert.match(write.sql, /json_patch\\(firestore_documents\\.data_json, excluded\\.data_json\\)/);
+  assert.ok(write.sql.includes('json_patch(firestore_documents.data_json, excluded.data_json)'));
   assert.equal(write.args[8], 1);
 });
 
