@@ -103,7 +103,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
         await d1Client.writeDocument(safePath, serializeFirestoreValue(snapshot.data() || {}), false);
       });
     } catch (error) {
-      try { await enqueue('upsert', safePath, error); }
+      try { await enqueue('upsert', safePath, error); error.retryQueued = true; }
       catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist retry record:', queueError?.message || queueError); }
       throw error;
     }
@@ -131,7 +131,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
         synced += entries.length;
       }
     } catch (error) {
-      try { await enqueueMany('upsert', uniquePaths, error); }
+      try { await enqueueMany('upsert', uniquePaths, error); error.retryQueued = true; }
       catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist bulk retry records:', queueError?.message || queueError); }
       throw error;
     }
@@ -146,7 +146,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
     let result;
     try { result = await retry(() => d1Client.deleteDocumentsUnderPath(safePath)); }
     catch (error) {
-      try { await enqueue('deleteTree', safePath, error); }
+      try { await enqueue('deleteTree', safePath, error); error.retryQueued = true; }
       catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist deletion retry record:', queueError?.message || queueError); }
       throw error;
     }
@@ -219,11 +219,14 @@ function registerResourceCatalogueSyncRoutes(app, dependencies) {
       return res.json(await sync.deleteSubtree(path));
     } catch (error) {
       console.error('[RESOURCE_CATALOGUE_SYNC] Synchronization failed:', error?.message || error);
+      const retryQueued = error?.retryQueued === true;
       return res.status(502).json({
         success: false,
         mirrorSyncRequired: true,
-        retryQueued: true,
-        error: 'The Firestore catalogue change could not be synchronized immediately. It has been queued for automatic retry.'
+        retryQueued,
+        error: retryQueued
+          ? 'The Firestore catalogue change could not be synchronized immediately. It has been queued for automatic retry.'
+          : 'The Firestore catalogue change could not be synchronized or queued. Retry the synchronization operation.'
       });
     }
   });
