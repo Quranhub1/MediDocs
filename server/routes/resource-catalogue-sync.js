@@ -1,6 +1,8 @@
+const crypto = require('crypto');
 const rateLimit = require('express-rate-limit');
 
 const RESOURCE_ROOT = 'RESOURCES_STUDYPEDIA';
+const QUEUE_COLLECTION = 'medidocs_catalogue_sync_queue';
 const resourceMirrorLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 60,
@@ -34,6 +36,7 @@ function serializeFirestoreValue(value) {
 }
 
 function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} }) {
+  let processingQueue = false;
   const retry = async (operation) => {
     let lastError;
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -45,15 +48,66 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
     }
     throw lastError;
   };
+  const queueRef = (path) => adminDb.collection(QUEUE_COLLECTION).doc(crypto.createHash('sha256').update(path).digest('hex'));
+  const enqueue = async (operation, path, error) => {
+    if (!adminDb) return;
+    await queueRef(path).set({
+      path,
+      operation,
+      status: 'pending',
+      attempts: 0,
+      lastError: String(error?.message || error || 'Unknown synchronization failure').slice(0, 300),
+      updatedAt: Date.now()
+    }, { merge: true });
+  };
+  const enqueueMany = async (operation, paths, error) => {
+    if (!adminDb || !paths.length) return;
+    for (let offset = 0; offset < paths.length; offset += 400) {
+      const batch = adminDb.batch();
+      paths.slice(offset, offset + 400).forEach((path) => batch.set(queueRef(path), {
+        path,
+        operation,
+        status: 'pending',
+        attempts: 0,
+        lastError: String(error?.message || error || 'Unknown synchronization failure').slice(0, 300),
+        updatedAt: Date.now()
+      }, { merge: true }));
+      await batch.commit();
+    }
+  };
+  const clearQueued = async (path) => {
+    if (!adminDb) return;
+    try { await queueRef(path).delete(); }
+    catch (error) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not clear completed retry record:', error?.message || error); }
+  };
+  const clearQueuedMany = async (paths) => {
+    if (!adminDb || !paths.length) return;
+    for (let offset = 0; offset < paths.length; offset += 400) {
+      try {
+        const batch = adminDb.batch();
+        paths.slice(offset, offset + 400).forEach((path) => batch.delete(queueRef(path)));
+        await batch.commit();
+      } catch (error) {
+        console.error('[RESOURCE_CATALOGUE_SYNC] Could not clear completed retry records:', error?.message || error);
+      }
+    }
+  };
 
   async function syncDocument(path) {
     if (!adminDb || !d1Client) throw new Error('Firestore and Turso clients are not configured');
     const safePath = resourceDocumentPath(path);
-    await retry(async () => {
-      const snapshot = await adminDb.doc(safePath).get();
-      if (!snapshot.exists) throw new Error('The canonical Firestore resource document does not exist');
-      await d1Client.writeDocument(safePath, serializeFirestoreValue(snapshot.data() || {}), false);
-    });
+    try {
+      await retry(async () => {
+        const snapshot = await adminDb.doc(safePath).get();
+        if (!snapshot.exists) throw new Error('The canonical Firestore resource document does not exist');
+        await d1Client.writeDocument(safePath, serializeFirestoreValue(snapshot.data() || {}), false);
+      });
+    } catch (error) {
+      try { await enqueue('upsert', safePath, error); }
+      catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist retry record:', queueError?.message || queueError); }
+      throw error;
+    }
+    await clearQueued(safePath);
     invalidate();
     return { success: true, path: safePath };
   }
@@ -63,18 +117,25 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
     if (!Array.isArray(paths) || paths.length > 5000) throw new Error('A resource path array of at most 5000 items is required');
     const uniquePaths = [...new Set(paths.map(resourceDocumentPath))];
     let synced = 0;
-    for (let offset = 0; offset < uniquePaths.length; offset += 100) {
-      const chunk = uniquePaths.slice(offset, offset + 100);
-      const refs = chunk.map((path) => adminDb.doc(path));
-      const snapshots = await adminDb.getAll(...refs);
-      const entries = snapshots.filter((snapshot) => snapshot.exists).map((snapshot) => ({
-        path: snapshot.ref.path,
-        data: serializeFirestoreValue(snapshot.data() || {})
-      }));
-      if (entries.length !== chunk.length) throw new Error('One or more canonical Firestore documents disappeared during catalogue synchronization');
-      await retry(() => d1Client.writeDocuments(entries));
-      synced += entries.length;
+    try {
+      for (let offset = 0; offset < uniquePaths.length; offset += 100) {
+        const chunk = uniquePaths.slice(offset, offset + 100);
+        const refs = chunk.map((path) => adminDb.doc(path));
+        const snapshots = await adminDb.getAll(...refs);
+        const entries = snapshots.filter((snapshot) => snapshot.exists).map((snapshot) => ({
+          path: snapshot.ref.path,
+          data: serializeFirestoreValue(snapshot.data() || {})
+        }));
+        if (entries.length !== chunk.length) throw new Error('One or more canonical Firestore documents disappeared during catalogue synchronization');
+        await retry(() => d1Client.writeDocuments(entries));
+        synced += entries.length;
+      }
+    } catch (error) {
+      try { await enqueueMany('upsert', uniquePaths, error); }
+      catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist bulk retry records:', queueError?.message || queueError); }
+      throw error;
     }
+    await clearQueuedMany(uniquePaths);
     if (synced) invalidate();
     return { success: true, synced };
   }
@@ -82,16 +143,67 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
   async function deleteSubtree(path) {
     if (!d1Client) throw new Error('Turso catalogue client is not configured');
     const safePath = resourceDocumentPath(path);
-    const result = await retry(() => d1Client.deleteDocumentsUnderPath(safePath));
+    let result;
+    try { result = await retry(() => d1Client.deleteDocumentsUnderPath(safePath)); }
+    catch (error) {
+      try { await enqueue('deleteTree', safePath, error); }
+      catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist deletion retry record:', queueError?.message || queueError); }
+      throw error;
+    }
+    await clearQueued(safePath);
     invalidate();
     return { success: true, path: safePath, deleted: result.deleted };
   }
 
-  return { syncDocument, syncDocuments, deleteSubtree };
+  async function processPending() {
+    if (!adminDb || !d1Client || processingQueue) return { success: true, processed: 0 };
+    processingQueue = true;
+    let processed = 0;
+    try {
+      const pending = await adminDb.collection(QUEUE_COLLECTION).orderBy('updatedAt', 'asc').limit(50).get();
+      for (const item of pending.docs) {
+        const record = item.data() || {};
+        try {
+          const path = resourceDocumentPath(record.path);
+          if (record.operation === 'deleteTree') {
+            await retry(() => d1Client.deleteDocumentsUnderPath(path));
+          } else if (record.operation === 'upsert') {
+            const snapshot = await adminDb.doc(path).get();
+            if (snapshot.exists) {
+              await retry(() => d1Client.writeDocument(path, serializeFirestoreValue(snapshot.data() || {}), false));
+            } else {
+              await retry(() => d1Client.deleteDocumentsUnderPath(path));
+            }
+          } else {
+            throw new Error('Unknown queued catalogue synchronization operation');
+          }
+          await item.ref.delete();
+          processed += 1;
+          invalidate();
+        } catch (error) {
+          await item.ref.set({
+            status: 'pending',
+            attempts: Number(record.attempts || 0) + 1,
+            lastError: String(error?.message || error).slice(0, 300),
+            updatedAt: Date.now()
+          }, { merge: true });
+        }
+      }
+      return { success: true, processed };
+    } finally {
+      processingQueue = false;
+    }
+  }
+
+  return { syncDocument, syncDocuments, deleteSubtree, processPending };
 }
 
 function registerResourceCatalogueSyncRoutes(app, dependencies) {
   const sync = createResourceCatalogueSync(dependencies);
+  const retryTimer = setInterval(() => {
+    void sync.processPending().catch((error) => console.error('[RESOURCE_CATALOGUE_SYNC] Retry worker failed:', error?.message || error));
+  }, 60 * 1000);
+  retryTimer.unref?.();
   app.post('/api/admin/resources/mirror', resourceMirrorLimiter, async (req, res) => {
     try {
       const actor = await dependencies.authenticateAdminRequest(req, res);
@@ -110,7 +222,8 @@ function registerResourceCatalogueSyncRoutes(app, dependencies) {
       return res.status(502).json({
         success: false,
         mirrorSyncRequired: true,
-        error: 'The Firestore catalogue change could not be synchronized to Turso. Retry the synchronization operation.'
+        retryQueued: true,
+        error: 'The Firestore catalogue change could not be synchronized immediately. It has been queued for automatic retry.'
       });
     }
   });
