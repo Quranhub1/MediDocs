@@ -77,7 +77,7 @@ const fetchResourceCollection = async (resourcePath, forceRefresh = false) => {
   const request = (async () => {
     const params = new URLSearchParams({ path: resourcePath, limit: '1000', schema: '2' });
     const controller = new AbortController();
-    // The old 3.5-second deadline aborted valid cold requests while the D1 gateway
+    // The old 3.5-second deadline aborted valid cold requests while the Turso catalogue endpoint
     // was responding. Give the authoritative API a bounded but realistic window.
     const timeoutId = window.setTimeout(() => controller.abort(), 15000);
     try {
@@ -977,7 +977,7 @@ export const generateAndSaveDocumentThumbnail = async (doc) => {
   }
 };
 
-// Resolve the authoritative current object key from the Cloudflare D1 storage ledger.
+// Resolve the authoritative current object key from the Turso storage ledger.
 export const getManagedDocumentStorageObject = async (documentPath) => {
   try {
     const currentUser = auth?.currentUser;
@@ -1020,7 +1020,7 @@ export const uploadManagedDocument = async (file, objectKey, documentPath, onPro
       xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
       xhr.upload.addEventListener('progress', (event) => {
         if (!event.lengthComputable || !event.total) return;
-        // Reserve the final 5% for provider acceptance and the regulator's D1 commit.
+        // Reserve the final 5% for provider acceptance and the regulator's Turso commit.
         const percent = Math.min(95, Math.round((event.loaded / event.total) * 95));
         onProgress({ percent, loaded: event.loaded, total: event.total, phase: 'uploading' });
       });
