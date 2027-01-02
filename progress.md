@@ -1360,3 +1360,11 @@
 
 ## 2027-01-02 — Cache daily administrator report
 - Added a five-minute in-process cache for the authenticated daily report, including stale-cache service if Firebase count queries fail. This avoids repeating six Firestore aggregate queries and the recent-payment read on every report request while activity details come from Turso.
+
+
+## 2027-01-02 — Production release verified
+- PR #106 (Turso-only catalogue reads, indexes, keyset pagination, caching, rate limits and admin loading repair) and PR #107 (Firestore retry backoff) are merged to `main`.
+- PR #108 (Turso-native session and document activity tables; daily report activity reads from Turso) is merged as `a4b662d8f784bfbc4a9bbe00014f06c47885dc71`.
+- Render production service `medidocs` deployment `dep-dcskb9mk1f9s73cff2a0` is live. Runtime logs confirm Firebase Admin initialization and `Server running on port 10000`.
+- Production and staging Cloudflare Worker settings were previously re-read with zero D1 bindings; Turso URL/token and R2/B2 bindings remain configured.
+- Remaining live smoke check requires a fresh authenticated browser request after deployment to confirm the admin catalogue returns `source: turso` and the activity endpoints return `tracked: true`. No live query-plan measurement from Turso's own console has been captured yet; indexes and keyset SQL are present and regression tests pass.
