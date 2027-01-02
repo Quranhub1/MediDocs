@@ -1028,3 +1028,9 @@
 - CI run `53314127296` passed on commit `801dfb0120daedc9e1a127faecf69f6fb9dec72f`: all 15 regression tests passed, ESLint passed, the React production build passed, the Cloudflare storage Worker bundled successfully with esbuild, and the disposable Turso integration probe passed its syntax check.
 - Draft PR #97 remains open and unmerged. No Render deployment, Cloudflare Worker deployment, production traffic cutover, D1 mutation, or R2/B2 change was performed.
 - The next operational dependency is a disposable Turso staging database. Once provisioned, its URL and database token can be added directly to the staging Worker as a plain-text variable and secret respectively; do not paste the token into chat. Then deploy only to `medidocs-storage-gateway-staging` and run the integration probe before considering any production change.
+
+
+## 2027-01-02 — Confirm staging Worker storage isolation constraints
+- Read-only inspection of `medidocs-storage-gateway-staging` confirmed its R2 binding points to `medidocs-staging-files`, but its Backblaze settings point to the production bucket `medidocs-archive` at `s3.us-east-005.backblazeb2.com`.
+- Therefore staging tests must not exercise B2 upload, overwrite, deletion, inventory, or reconciliation paths. Before any such tests, provision a separate staging B2 bucket/account or disable B2 allocation in the staging ledger and verify that it cannot select the production bucket. The existing staging R2 bucket can be used for isolated R2-only tests.
+- No storage operation, Worker deployment, or secret change was performed during this audit.
