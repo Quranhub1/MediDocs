@@ -65,11 +65,10 @@ jobs:
           const current = await api('GET', `${base}/settings`);
           const bindings = current.bindings || [];
           const byName = new Map(bindings.map(binding => [binding.name, binding]));
-          const required = [
+          if (bindings.some(binding => binding.type === 'd1')) {\n            throw new Error('Staging still has a D1 resource binding; remove it before deployment.');\n          }\n          const required = [
             ['MEDIDOCS_STAGING_READ_ONLY', 'plain_text', 'true'],
             ['TURSO_DATABASE_URL', 'plain_text', 'libsql://medidocs2-quranhub1.aws-us-west-2.turso.io'],
             ['TURSO_AUTH_TOKEN', 'secret_text'],
-            ['MEDIDOCS_STORAGE_DB', 'd1'],
             ['MEDIDOCS_R2', 'r2_bucket'],
             ['B2_APPLICATION_KEY', 'secret_text'],
             ['B2_KEY_ID', 'secret_text'],
@@ -97,7 +96,7 @@ jobs:
             throw new Error('Built Worker bundle is missing the required read-only guard or health probe.');
           }
 
-          const keepBindings = [...new Set(bindings.map(binding => binding.type))];
+          const keepBindings = [...new Set(bindings.filter(binding => binding.type !== 'd1').map(binding => binding.type))];
           const metadata = {
             main_module: moduleName,
             compatibility_date: current.compatibility_date,
