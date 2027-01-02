@@ -7,7 +7,10 @@ function fakeClient(results = []) {
   return {
     calls,
     async execute(statement) {
-      calls.push({ type: 'execute', ...statement });
+      calls.push({ type: 'execute', ...(typeof statement === 'string' ? { sql: statement } : statement) });
+      if (typeof statement === 'string' && statement.startsWith('CREATE INDEX IF NOT EXISTS')) {
+        return { columns: [], rows: [], rowsAffected: 0 };
+      }
       const result = results.shift() || { columns: [], rows: [], rowsAffected: 0 };
       return {
         ...result,
@@ -49,7 +52,9 @@ test('listDocuments maps Firestore mirror rows and bounds pagination', async () 
     updatedAt: 20
   });
   assert.equal(result.count, 1);
-  assert.deepEqual(client.calls[0].args, ['RESOURCES_STUDYPEDIA', '', 1000, 0]);
+  const select = client.calls.find((call) => call.sql && call.sql.startsWith('SELECT path'));
+  assert.deepEqual(select.args, ['RESOURCES_STUDYPEDIA', '', 1000, 0]);
+  assert.ok(client.calls.some((call) => String(call.sql || '').includes('idx_firestore_documents_collection_parent_path_path')));
 });
 
 test('queryCollectionGroup binds JSON path and filter value instead of interpolating user values', async () => {
@@ -58,6 +63,17 @@ test('queryCollectionGroup binds JSON path and filter value instead of interpola
   await db.queryCollectionGroup('documents', [{ field: 'status', op: '==', value: 'premium' }], 25, 10);
   assert.match(client.calls[0].sql, /json_extract\(data_json, \?\) = \?/);
   assert.deepEqual(client.calls[0].args, ['documents', '$.status', 'premium', 25, 10]);
+});
+
+
+test('listDocuments uses indexed keyset pagination when a path cursor is supplied', async () => {
+  const client = fakeClient([{ columns: Object.keys(sampleRow), rows: [Object.values(sampleRow)] }]);
+  const db = createTursoDocumentClient({ client });
+  await db.listDocuments('RESOURCES_STUDYPEDIA', '', 100, { afterPath: 'RESOURCES_STUDYPEDIA/course-0' });
+  const select = client.calls.find((call) => call.sql && call.sql.startsWith('SELECT path'));
+  assert.match(select.sql, /path > \\? ORDER BY path ASC LIMIT \\?/);
+  assert.deepEqual(select.args, ['RESOURCES_STUDYPEDIA', '', 'RESOURCES_STUDYPEDIA/course-0', 100]);
+  assert.doesNotMatch(select.sql, /OFFSET/);
 });
 
 test('getDocument returns parsed data and writeDocument performs merge-aware upsert', async () => {
