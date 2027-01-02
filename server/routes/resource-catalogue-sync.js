@@ -75,22 +75,19 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
       await batch.commit();
     }
   };
-  const clearQueued = async (path) => {
+  const clearQueued = async (path, operation) => {
     if (!adminDb || typeof adminDb.collection !== 'function') return;
-    try { await queueRef(path).delete(); }
-    catch (error) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not clear completed retry record:', error?.message || error); }
-  };
-  const clearQueuedMany = async (paths) => {
-    if (!adminDb || typeof adminDb.collection !== 'function' || typeof adminDb.batch !== 'function' || !paths.length) return;
-    for (let offset = 0; offset < paths.length; offset += 400) {
-      try {
-        const batch = adminDb.batch();
-        paths.slice(offset, offset + 400).forEach((path) => batch.delete(queueRef(path)));
-        await batch.commit();
-      } catch (error) {
-        console.error('[RESOURCE_CATALOGUE_SYNC] Could not clear completed retry records:', error?.message || error);
-      }
+    try {
+      const ref = queueRef(path);
+      const snapshot = await ref.get();
+      if (snapshot.exists && snapshot.data()?.operation === operation) await ref.delete();
+    } catch (error) {
+      console.error('[RESOURCE_CATALOGUE_SYNC] Could not clear completed retry record:', error?.message || error);
     }
+  };
+  const clearQueuedMany = async (paths, operation) => {
+    if (!adminDb || typeof adminDb.collection !== 'function' || !paths.length) return;
+    for (const path of paths) await clearQueued(path, operation);
   };
 
   async function syncDocument(path) {
@@ -107,7 +104,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
       catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist retry record:', queueError?.message || queueError); }
       throw error;
     }
-    await clearQueued(safePath);
+    await clearQueued(safePath, 'upsert');
     invalidate();
     return { success: true, path: safePath };
   }
@@ -135,7 +132,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
       catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist bulk retry records:', queueError?.message || queueError); }
       throw error;
     }
-    await clearQueuedMany(uniquePaths);
+    await clearQueuedMany(uniquePaths, 'upsert');
     if (synced) invalidate();
     return { success: true, synced };
   }
@@ -150,7 +147,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
       catch (queueError) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not persist deletion retry record:', queueError?.message || queueError); }
       throw error;
     }
-    await clearQueued(safePath);
+    await clearQueued(safePath, 'deleteTree');
     invalidate();
     return { success: true, path: safePath, deleted: result.deleted };
   }
