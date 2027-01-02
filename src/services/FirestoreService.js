@@ -6,7 +6,6 @@ import {
   limit,
   where,
   getDocsFromCache,
-  onSnapshot,
   updateDoc,
   doc as docRef,
   serverTimestamp,
@@ -382,13 +381,6 @@ const RESOURCE_INDEX_CACHE_MS = 5 * 60 * 1000;
 const RESOURCE_INDEX_FAILURE_BACKOFF_MS = 15 * 60 * 1000;
 let resourceIndexFailureAt = 0;
 let resourceIndexFailureError = null;
-
-const collectionCache = new Map();
-const COLLECTION_CACHE_MS = 5 * 60 * 1000;
-const getCachedCollection = async (path, forceRefresh = false) => {
-  if (!db) return { success: false, error: 'Firestore is not configured', data: [] };
-  const ref = collection(db, path);
-  const memory = collectionCache.get(path);
 
   // Reuse a fresh in-memory result first, but do not let an old tab-local
   // snapshot mask server changes indefinitely.
