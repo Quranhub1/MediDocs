@@ -2483,7 +2483,7 @@ function scheduleFeaturedDocumentRotation() {
 }
 
 // The legacy Cloudinary/Firestore thumbnail endpoint is intentionally retired.
-// All document previews must be registered in Cloudflare Turso and served from the
+// All document previews must be registered in Turso and served from the
 // Storage Gateway's public R2/B2 thumbnail objects.
 app.post('/api/resources/thumbnail', async (req, res) => {
   return res.status(410).json({
