@@ -1,3 +1,5 @@
+import { createClient } from "@libsql/client/web";
+import { createD1Adapter } from "./libsql-d1-adapter.mjs";
 const enc = new TextEncoder();
 const MAX_BYTES = 50000000;
 const MAX_FREE_BUCKET_CAPACITY_BYTES = 10000000000;
@@ -317,7 +319,7 @@ async function publicAsset(request,env,url) {
   const version=String(url.searchParams.get("v")||"");
   if(!key||!version||version.length>64) return json({success:false,error:"A valid object key and version are required."},400);
 
-  // Check authorization state in D1 before every cache lookup. A visibility
+  // Check authorization state in Turso before every cache lookup. A visibility
   // downgrade or object replacement therefore blocks old cached URLs too.
   const row=await env.MEDIDOCS_STORAGE_DB.prepare(
     "SELECT o.object_key,o.provider,o.bucket_id,o.size_bytes,o.content_type,o.etag,o.updated_at,o.visibility,o.state,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready' AND o.visibility='public' AND o.updated_at=? AND b.enabled=1 AND a.status='active' LIMIT 1"
@@ -463,7 +465,7 @@ async function deleteDynamicObject(env,key,providerVersionId=null) {
     return json({success:false,error:"The provider delete outcome is ambiguous; object remains pending for reconciliation.",objectId:row.id,reconciliationRequired:true},503);
   }
   const finalized=await finalizePendingDelete(env,row,"provider_delete_confirmed");
-  if(!finalized) return json({success:false,error:"Provider deletion was confirmed, but D1 finalization could not be confirmed. Reconcile this pending object.",objectId:row.id,reconciliationRequired:true},503);
+  if(!finalized) return json({success:false,error:"Provider deletion was confirmed, but Turso finalization could not be confirmed. Reconcile this pending object.",objectId:row.id,reconciliationRequired:true},503);
   return json({success:true,deleted:true,objectId:row.id,key,sizeBytes:Number(row.size_bytes||0)});
 }
 
@@ -510,7 +512,7 @@ async function deleteB2Version(env,logicalRow,key,providerVersionId) {
     return json({success:false,error:"Backblaze rejected exact-version deletion with HTTP "+response.status+".",reconciled:restored},502);
   }
   const finalized=await finalizeB2VersionDelete(env,row,"provider_delete_confirmed");
-  if(!finalized) return json({success:false,error:"Provider version deletion was confirmed, but D1 accounting could not be finalized. Reconcile this version.",versionRecordId:row.id,reconciliationRequired:true},503);
+  if(!finalized) return json({success:false,error:"Provider version deletion was confirmed, but Turso accounting could not be finalized. Reconcile this version.",versionRecordId:row.id,reconciliationRequired:true},503);
   return json({success:true,deleted:true,versionRecordId:row.id,providerVersionId,sizeBytes:Number(row.size_bytes||0)});
 }
 async function reconcileB2VersionDelete(request,env) {
@@ -586,7 +588,7 @@ async function dynamicObject(request,env,url) {
       try {
         began=await beginPendingUpload(env,existing,bucket,key,bytes,request,url.searchParams.get("visibility")==="public"?"public":"private",objectId,oldSize);
       } catch(error) {
-        // The D1 batch is atomic: pending metadata and its reservation either
+        // The Turso batch is atomic: pending metadata and its reservation either
         // both committed or neither did. Read the object state to distinguish a
         // uniqueness race from a committed batch whose response was lost.
         let current=null;
@@ -667,7 +669,7 @@ async function dynamicObject(request,env,url) {
         assetUrl.searchParams.set("v",now);
         return json({success:true,provider:bucket.provider,accountId:bucket.account_id,bucketId:bucket.id,key,size:bytes.byteLength,etag:result.etag,...(result.providerVersionId?{providerVersionId:result.providerVersionId}:{}),objectId,overwritten:false,replaced:Boolean(previous),previousObjectId:previous?.id||null,previousObjectRetained:Boolean(previous),version:now,...(isPublic?{publicUrl:assetUrl.toString()}: {})},201);
       } catch(error) {
-        // If the provider accepted the object but D1 failed, leave the pending
+        // If the provider accepted the object but Turso failed, leave the pending
         // record and reservation intact for reconciliation rather than lying
         // about capacity or making the object appear readable prematurely.
         if(uploaded||providerOutcomeAmbiguous||error?.providerOutcomeAmbiguous) return json({success:false,error:"The provider may have accepted this upload; the object remains pending and its reservation is retained for reconciliation. Do not retry with a different key.",objectId,reconciliationRequired:true},503);
@@ -675,7 +677,7 @@ async function dynamicObject(request,env,url) {
           const rolledBack=await rollbackPendingUpload(env,existing,bucket,key,objectId,reserveBytes,existing?.updated_at);
           if(!rolledBack) return json({success:false,error:"The provider rejected the upload, but another operation changed its pending state. Check reconciliation before retrying.",objectId},409);
         } catch {
-          return json({success:false,error:"The provider rejected the upload, but D1 cleanup could not be confirmed. Inspect this object in reconciliation before retrying.",objectId,reconciliationRequired:true},503);
+          return json({success:false,error:"The provider rejected the upload, but Turso cleanup could not be confirmed. Inspect this object in reconciliation before retrying.",objectId,reconciliationRequired:true},503);
         }
         locked=false;
         attempts.push(bucket.bucket_name+": "+(error?.message||"upload failed"));
@@ -846,7 +848,7 @@ async function inventoryBucket(request,env) {
     ).bind(bucketId).first();
     const ledgerCount=Number(ledger?.object_count||0),ledgerBytes=Number(ledger?.bytes||0),pendingCount=Number(ledger?.pending_count||0);
     matched=pendingCount===0&&totalCount===ledgerCount&&totalBytes===ledgerBytes;
-    reason=matched?"Provider inventory matches ready D1 object registry.":`Inventory mismatch: provider objects=${totalCount}, bytes=${totalBytes}; D1 objects=${ledgerCount}, bytes=${ledgerBytes}, pending=${pendingCount}.`;
+    reason=matched?"Provider inventory matches ready Turso object registry.":`Inventory mismatch: provider objects=${totalCount}, bytes=${totalBytes}; Turso objects=${ledgerCount}, bytes=${ledgerBytes}, pending=${pendingCount}.`;
     details={provider:row.provider,objectCount:totalCount,bytes:totalBytes,ledgerObjectCount:ledgerCount,ledgerBytes,pendingCount};
   }
   const results=await env.MEDIDOCS_STORAGE_DB.batch([
@@ -962,16 +964,37 @@ async function reconcilePending(request,env) {
 }
 
 export default {
-  async fetch(request,env) {
+  async fetch(request,bindings) {
     const url=new URL(request.url);
-    if(url.pathname==="/health"&&request.method==="GET") return json({
-      service:"medidocs-storage-gateway",status:"ready",
-      r2BucketConfigured:!!env.MEDIDOCS_R2,
-      d1LedgerConfigured:!!env.MEDIDOCS_STORAGE_DB,
-      backblazeConfigured:!!(env.B2_BUCKET_NAME&&env.B2_ENDPOINT&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY),
-      serviceAuthenticationConfigured:!!env.MEDIDOCS_STORAGE_SECRET,
-      credentialVaultConfigured:!!env.MEDIDOCS_STORAGE_VAULT_KEY
-    });
+    const tursoConfigured=Boolean(bindings.TURSO_DATABASE_URL&&bindings.TURSO_AUTH_TOKEN);
+    if(url.pathname==="/health"&&request.method==="GET") {
+      const base={
+        service:"medidocs-storage-gateway",
+        r2BucketConfigured:!!bindings.MEDIDOCS_R2,
+        d1LedgerConfigured:false,
+        tursoLedgerConfigured:tursoConfigured,
+        backblazeConfigured:!!(bindings.B2_BUCKET_NAME&&bindings.B2_ENDPOINT&&bindings.B2_KEY_ID&&bindings.B2_APPLICATION_KEY),
+        serviceAuthenticationConfigured:!!bindings.MEDIDOCS_STORAGE_SECRET,
+        credentialVaultConfigured:!!bindings.MEDIDOCS_STORAGE_VAULT_KEY
+      };
+      if(!tursoConfigured) return json({...base,status:"degraded",tursoConnectionHealthy:false},503);
+      try {
+        const healthClient=createClient({url:bindings.TURSO_DATABASE_URL,authToken:bindings.TURSO_AUTH_TOKEN});
+        const probe=await healthClient.execute("SELECT 1 AS ok");
+        const healthy=Number(probe.rows[0]?.ok)===1;
+        return json({...base,status:healthy?"ready":"degraded",tursoConnectionHealthy:healthy},healthy?200:503);
+      } catch {
+        return json({...base,status:"degraded",tursoConnectionHealthy:false},503);
+      }
+    }
+    // The staging Worker may share the existing production Turso database for
+    // connectivity verification only. Keep every non-health route disabled there.
+    if(bindings.MEDIDOCS_STAGING_READ_ONLY==="true") {
+      return json({success:false,error:"Staging Worker is restricted to read-only health checks."},503);
+    }
+    if(!tursoConfigured) return json({success:false,error:"Turso ledger credentials are not configured."},503);
+    const libsql=createClient({url:bindings.TURSO_DATABASE_URL,authToken:bindings.TURSO_AUTH_TOKEN});
+    const env={...bindings,MEDIDOCS_STORAGE_DB:createD1Adapter(libsql)};
     if(url.pathname==="/v1/admin/document-object"&&request.method==="GET") {
       const auth=request.headers.get("authorization")||"";
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
@@ -1034,17 +1057,17 @@ export default {
         const expiry=profile.subscriptionExpiry?Date.parse(profile.subscriptionExpiry):NaN;
         const active=profile.subscriptionApproved===true&&profile.subscriptionStatus==="active"&&(!profile.subscriptionExpiry||(Number.isFinite(expiry)&&expiry>Date.now()));
         if(String(document.status||"free").toLowerCase()==="premium"&&!active) return json({success:false,allowed:false,error:"An active subscription is required for this premium document."},403);
-        if(active) return json({success:true,allowed:true,source:"cloudflare-d1",subscription:true});
+        if(active) return json({success:true,allowed:true,source:"turso",subscription:true});
         const existing=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT 1 AS found FROM medidocs_document_access WHERE user_uid=? AND document_path=?").bind(uid,documentPath).first();
-        if(existing) return json({success:true,allowed:true,source:"cloudflare-d1",alreadyViewed:true});
+        if(existing) return json({success:true,allowed:true,source:"turso",alreadyViewed:true});
         const now=new Date().toISOString(), nowMs=Date.now();
         const results=await env.MEDIDOCS_STORAGE_DB.batch([
           env.MEDIDOCS_STORAGE_DB.prepare("INSERT OR IGNORE INTO medidocs_document_access(user_uid,document_path,viewed_at) SELECT ?,?,? WHERE COALESCE((SELECT CAST(json_extract(data_json,'$.freeDocumentViewCount') AS INTEGER) FROM firestore_documents WHERE path=?),0)<3 AND EXISTS(SELECT 1 FROM firestore_documents WHERE path=?)").bind(uid,documentPath,now,"users/"+uid,"users/"+uid),
           env.MEDIDOCS_STORAGE_DB.prepare("UPDATE firestore_documents SET data_json=json_set(data_json,'$.freeDocumentViewCount',COALESCE(CAST(json_extract(data_json,'$.freeDocumentViewCount') AS INTEGER),0)+1,'$.freeDocumentLastViewedAt',?),updated_at_ms=? WHERE path=? AND changes()=1").bind(now,nowMs,"users/"+uid)
         ]);
-        if(Number(results?.[0]?.meta?.changes||0)===1) return json({success:true,allowed:true,source:"cloudflare-d1",alreadyViewed:false});
+        if(Number(results?.[0]?.meta?.changes||0)===1) return json({success:true,allowed:true,source:"turso",alreadyViewed:false});
         const raced=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT 1 AS found FROM medidocs_document_access WHERE user_uid=? AND document_path=?").bind(uid,documentPath).first();
-        if(raced) return json({success:true,allowed:true,source:"cloudflare-d1",alreadyViewed:true});
+        if(raced) return json({success:true,allowed:true,source:"turso",alreadyViewed:true});
         return json({success:false,allowed:false,error:"Your three free document views have been used. An active subscription is required to continue."},429);
       } catch(error) { return json({success:false,allowed:false,error:error?.message||"Document access could not be verified."},502); }
     }
@@ -1066,8 +1089,8 @@ export default {
 
         // Express verifies Firebase identity, subscription eligibility, and free-view
         // accounting before issuing a short-lived signed CDN URL. Service-authenticated
-        // internal reads remain supported. Re-read D1 on every request before cache lookup
-        // so stale entries cannot outlive a D1 change.
+        // internal reads remain supported. Re-read Turso on every request before cache lookup
+        // so stale entries cannot outlive a Turso change.
         const isRange=Boolean(request.headers.get("range"));
         const cache=globalThis.caches?.default;
         const cacheUrl=new URL("/__medidocs_private_document_cache",url.origin);

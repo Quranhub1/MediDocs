@@ -24,13 +24,24 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Resource projection regression tests
-        run: node --test server/resource-sanitizer.test.js server/routes/d1-resource-reads.test.js
+        run: node --check scripts/turso-adapter-integration.js && node --test server/resource-sanitizer.test.js server/routes/d1-resource-reads.test.js server/routes/resource-catalogue-sync.test.js cloudflare/libsql-d1-adapter.test.mjs server/d1-client.test.js
 
       - name: Lint
         run: npx eslint src server server.js --ext .js --max-warnings 0
 
       - name: Production build
         run: npm run build
+
+      - name: Bundle Cloudflare storage Worker
+        run: npm run build:storage-worker
+
+      - name: Upload staging Worker bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: medidocs-storage-worker
+          path: build/medidocs-storage-gateway.js
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Verify build output exists
         run: |

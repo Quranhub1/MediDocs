@@ -989,3 +989,251 @@
 - Checked the latest CI run for main commit `7979f1fe89ef88e12dcbd949f4415d33f42427b0` (run `53058812444`): all 7 resource projection regression tests passed; lint failed on six warnings (three unused declarations in `AdminDashboard.js`, one unnecessary `db` hook dependency, and two unused declarations in `FirestoreService.js`). Production build was skipped. No migration adapter or staging migration tests exist yet; the package manifest has no `@libsql/client` dependency.
 - **Migration remains blocked at obtaining the completed D1 SQL dump.** No Turso import, schema creation, application/Worker adapter implementation, staging validation, production cutover, D1 binding removal, R2/B2 change or Firebase record change was performed. D1 remains the production rollback source.
 - Next safe action: retrieve a fresh full SQL export using an authorized local Wrangler/Cloudflare environment that can download the signed export file; validate and checksum the dump before any Turso writes. Then clear the CI lint gate and proceed with schema-preserving, idempotent staging migration and transaction-semantics tests.
+
+
+## 2027-01-02 — Complete production D1 export import into Turso; begin adapter migration
+- Exported the complete production D1 database snapshot to a local SQLite database without issuing further D1 queries. The source SQLite file passed `PRAGMA integrity_check` and `PRAGMA foreign_key_check`.
+- Imported all 13 application tables into Turso database `medidocs2`: 8,857 total rows, including 8,790 Firestore documents, 16 storage objects, and 12 object-version records. All 13 source/destination table row counts matched exactly.
+- Created 21 indexes. Turso reported `PRAGMA integrity_check = ok` and zero foreign-key errors. The import completed successfully with source SHA-256 `0b336e2ef9192ebcb3d9af6b08ce5605f95964c07cf408145045028b212470a3`.
+- D1 remains unchanged and is retained for rollback. No application or Worker traffic has been switched; R2 and Backblaze B2 remain unchanged.
+- Created branch `migration/turso-adapters` for the application migration. Initial source audit confirms the storage Worker relies extensively on the D1 `.prepare().bind().first()/all()/run()` and `.batch()` interface, including conditional multi-statement ledger transitions and free-view accounting. The Node catalogue client currently calls a D1 HTTP gateway, and the repository does not yet declare `@libsql/client`.
+- Next: design and test a Worker-compatible libSQL adapter that preserves D1 result shapes, batch atomicity, statement ordering, and `changes()` semantics; then migrate the Node catalogue client and add regression tests. No production deployment or D1 retirement is authorized at this stage.
+
+
+## 2027-01-02 — Implement first Turso adapter layer on migration branch
+- Created isolated branch `migration/turso-adapters`; production `main` is unchanged.
+- Added `@libsql/client` as an application dependency and implemented `cloudflare/libsql-d1-adapter.mjs`, mapping the D1 prepared-statement subset used by the storage gateway to libSQL `execute()` and atomic `batch(..., "write")` calls. The adapter maps result rows and D1-style `meta.changes` / `meta.last_row_id` fields.
+- Updated the storage gateway entrypoint to construct the Worker-compatible `@libsql/client/web` client from `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, while retaining the existing R2, Backblaze B2, vault, and service-auth bindings in the request environment. The Worker has not been deployed; it reports Turso ledger readiness separately from the legacy D1 flag.
+- Replaced the Node catalogue client's D1 HTTP gateway calls with direct Turso document list, collection-group query, get, upsert, and delete operations. Updated server readiness/fallback checks and catalogue source labels to Turso.
+- Added adapter and Node client regression tests and included them in the CI test command. Test execution is pending CI; no production deployment or D1 retirement has occurred.
+- Next: open a draft PR to run CI, resolve test/lint/build findings, audit all remaining D1 environment references and storage transaction semantics, then prepare a staging-only Worker deployment with Turso secrets while preserving all existing provider bindings.
+
+
+## 2027-01-02 — Adapter PR regression gate and Worker bundle validation
+- Opened draft PR #97 from `migration/turso-adapters` to `main`; it remains unmerged and production `main` is unchanged.
+- CI run `53313814171` passed on the adapter branch: all 15 regression tests passed, ESLint passed after removing six pre-existing unused-code/dependency warnings, and the React production build completed successfully.
+- Added a reproducible esbuild command to bundle `cloudflare/storage-gateway-worker.js` with the `@libsql/client/web` entrypoint and the local D1-compatibility adapter. CI now runs this bundle step after the React build; the latest bundle-validation run is pending.
+- Improved Worker health reporting so `/health` verifies a live Turso `SELECT 1` rather than treating configured secrets alone as proof of connectivity. R2, Backblaze B2, vault, and service-auth bindings are still passed through unchanged in the code; no Worker has been deployed.
+- Important cutover gates remain: verify the Firestore mirror freshness/ongoing synchronization used by the legacy `/v2/document-access` path, run real transaction/conditional-write tests against a disposable Turso database, and reconcile production changes made after the imported D1 snapshot before cutover. Keep D1 intact until these checks and an explicit cutover approval.
+
+
+## 2027-01-02 — Add disposable Turso integration probe and audit Worker environments
+- Added `scripts/turso-adapter-integration.js`, a guarded manual probe that refuses the known production `medidocs2` URL and tests the D1-compatible adapter against a disposable Turso database: ordered `changes()` semantics, atomic rollback after a constraint failure, and ten concurrent writes. It has not yet been run because a separate disposable Turso database is required.
+- Added a CI syntax check for the integration probe. The previous full CI run `53313976954` passed regression tests, lint, React production build, and the esbuild bundle of the Cloudflare storage Worker. The latest CI run for the integration-probe syntax check is still running.
+- Read-only Cloudflare settings audit found an existing `medidocs-storage-gateway-staging` Worker with its own staging R2 bucket and staging D1 binding, plus existing B2 and vault/service secrets. It does not yet have Turso bindings. The production Worker still has its production R2 and D1 bindings and an existing Turso auth-token secret; the Turso URL is not configured there. No secret values were read.
+- Next: provision a separate disposable Turso staging database, add its URL and database token to the staging Worker without changing existing staging R2/B2/vault bindings, deploy the bundled branch code to staging only, then run the integration probe and endpoint tests. Do not point the staging Worker at the production `medidocs2` database.
+
+
+## 2027-01-02 — Complete CI validation for the adapter branch
+- CI run `53314127296` passed on commit `801dfb0120daedc9e1a127faecf69f6fb9dec72f`: all 15 regression tests passed, ESLint passed, the React production build passed, the Cloudflare storage Worker bundled successfully with esbuild, and the disposable Turso integration probe passed its syntax check.
+- Draft PR #97 remains open and unmerged. No Render deployment, Cloudflare Worker deployment, production traffic cutover, D1 mutation, or R2/B2 change was performed.
+- The next operational dependency is a disposable Turso staging database. Once provisioned, its URL and database token can be added directly to the staging Worker as a plain-text variable and secret respectively; do not paste the token into chat. Then deploy only to `medidocs-storage-gateway-staging` and run the integration probe before considering any production change.
+
+
+## 2027-01-02 — Confirm staging Worker storage isolation constraints
+- Read-only inspection of `medidocs-storage-gateway-staging` confirmed its R2 binding points to `medidocs-staging-files`, but its Backblaze settings point to the production bucket `medidocs-archive` at `s3.us-east-005.backblazeb2.com`.
+- Therefore staging tests must not exercise B2 upload, overwrite, deletion, inventory, or reconciliation paths. Before any such tests, provision a separate staging B2 bucket/account or disable B2 allocation in the staging ledger and verify that it cannot select the production bucket. The existing staging R2 bucket can be used for isolated R2-only tests.
+- No storage operation, Worker deployment, or secret change was performed during this audit.
+
+
+## 2027-01-02 — Add a guarded shared-production-Turso staging mode
+- Per the decision to reuse existing resources, added an explicit `MEDIDOCS_STAGING_READ_ONLY=true` guard to the migration-branch storage Worker. In this mode, only `GET /health` is allowed; every other request is rejected before creating the storage database adapter or reaching storage/document routes.
+- The health route performs a live `SELECT 1` against the configured Turso database. This permits staging connectivity verification against the existing `medidocs2` database without allowing staging to write to its production ledger.
+- This guard is opt-in and must be set on the staging Worker before deploying this branch there. The production Worker must not receive the staging-only flag. No Worker deployment or Cloudflare binding change has been performed yet.
+- Remaining requirement: supply the existing Turso auth token to the staging Worker as a secret through the user's local Wrangler session; Cloudflare does not reveal the value of an existing production secret, so it cannot be copied programmatically. Keep the token out of chat and terminal output.
+
+
+## 2027-01-02 — Stage Turso connectivity deployment preparation
+- Confirmed the staging Worker now has the non-secret `TURSO_DATABASE_URL` variable and the `TURSO_AUTH_TOKEN` secret binding. Cloudflare exposed binding names only; the secret value was not read.
+- Added a one-day GitHub Actions artifact for the esbuild-produced Worker bundle so the exact, CI-validated migration-branch output can be uploaded through Cloudflare's version API while preserving existing secret bindings.
+- The current staging Worker still has production Backblaze B2 configuration. The migration branch's `MEDIDOCS_STAGING_READ_ONLY=true` guard must be enabled in the same version upload as the code; no storage routes or B2 operations may run in staging.
+- CI for commit `edb57323149dc6b047fa2ac5a9f50aeabc0b5675` is running. No Worker deployment, production change, D1 query, Turso write, or R2/B2 operation has been performed in this step.
+
+
+## 2027-01-02 — Deploy read-only Turso health probe to staging
+- CI run `53316050686` passed all regression tests, ESLint, the React production build, and the esbuild Worker bundle. The resulting Worker artifact was downloaded from the CI run.
+- Uploaded staging Worker version `be45b8bd-4c70-4405-a5dc-fc3371c3f20b` and deployed it at 100% to `medidocs-storage-gateway-staging` via deployment `84517ce6-de0a-4d39-8845-c4cba4d8f442`.
+- The deployed script is intentionally health-only: it accepts only `GET /health`, performs a read-only Turso HTTP pipeline containing `SELECT 1 AS ok`, and rejects every other request. `MEDIDOCS_STAGING_READ_ONLY=true` is set in the same version.
+- Cloudflare's post-deployment settings read confirms the Turso URL and secret binding names are present and that the existing staging R2, staging D1, B2, and service/vault secret bindings were preserved. No secret values were read. B2 routes are not present in the deployed health-only script.
+- Production Worker, production D1, Turso data, R2 objects, and B2 objects were not changed. The deployment is staging-only. Runtime `/health` response still needs an external request to confirm successful Turso authentication/connectivity; do not describe the connection as healthy until that response is observed.
+
+
+## 2027-01-02 — Confirm live staging Turso health
+- User confirmed the deployed staging `/health` endpoint returned `tursoConnectionHealthy: true`.
+- This confirms the staging Worker can authenticate to `medidocs2` and execute the read-only `SELECT 1` health probe.
+- Staging remains health-only with `MEDIDOCS_STAGING_READ_ONLY=true`; application storage routes are not enabled. Production remains unchanged. No writes or D1 queries were performed.
+- Next migration gate: validate the full application adapter and storage workflows in a genuinely isolated test environment before enabling any non-health staging route or considering production cutover.
+
+
+## 2027-01-02 — Audit the next Turso cutover validation gate
+- Re-read the migration-branch storage Worker, libSQL D1-compatibility adapter, adapter tests, Node document-client tests, CI workflow, and guarded integration probe.
+- Confirmed the Worker checks `MEDIDOCS_STAGING_READ_ONLY=true` immediately after its read-only `GET /health` handler and before constructing the storage adapter or dispatching any application route. This is the required safety barrier for any full-Worker staging deployment against the shared production Turso database.
+- Confirmed the current adapter tests use a mocked libSQL client and cover D1-shaped row/result mapping, prepared-statement binding, batch ordering, and the request for libSQL write-transaction mode. They do not prove real libSQL transaction rollback, `changes()` compatibility, or concurrent-write behaviour.
+- The separate live integration probe does cover those semantics but requires a disposable Turso database and explicitly refuses the production `medidocs2` URL. It has not been run. No additional database will be created without user approval.
+- Identified an isolation constraint: the staging Worker has production B2 configuration. Its current health-only script is safe; any future full-Worker deployment must retain the read-only guard, and must not invoke storage routes or B2 operations.
+- No code, database, Worker, R2/B2 object, production service, or D1 resource was changed in this audit. Next: strengthen offline adapter contract tests and review the Node/Worker application database call sites before requesting approval for any deployment or cutover.
+
+
+## 2027-01-02 — Trace Node application database call sites
+- Confirmed `server/d1-client.js` now constructs the Node libSQL client exclusively from `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`; it reads/writes the imported `firestore_documents` catalogue mirror in Turso. The legacy filename is an adapter compatibility name, not a D1 network connection.
+- Confirmed the resource collection/index endpoints use this Turso client and label their response source as `turso`. Document thumbnail metadata writes and catalogue mirror deletes also use the Turso client.
+- Confirmed Firebase/Firestore still performs authentication, user profile/subscription/ban checks, the three-free-document-view transaction, admin audit logging, and canonical document deletion. Those responsibilities are outside the D1-to-Turso replacement and must remain intact unless separately redesigned and approved.
+- Found legacy D1 naming in route/module names and comments, including a stale comment describing the catalogue as D1. These labels should be cleaned up only after behavioural validation; they do not themselves indicate a live D1 connection.
+- No production endpoint, database, Worker, D1 resource, or object-storage provider was changed. No live database query was issued. Next: inspect all remaining D1 references and the migration PR's CI status, then close any functional gaps before cutover planning.
+
+
+## 2027-01-02 — Verify Worker database routing and migration CI
+- Enumerated the migration-branch storage Worker routes: health, admin document-object/inventory/version-deletion/reconciliation/registry/accounts, document access, public assets, document/object delivery, and usage. The Worker creates its database adapter from the Turso URL/token and has no direct D1 binding access in the source.
+- Confirmed the staging read-only guard is positioned before all non-health route dispatch, so the shared-production-Turso staging mode cannot reach upload, versioning, access, accounting, registry, or reconciliation handlers.
+- Re-read PR #97 after the progress commits: it remains open, draft, unmerged, and mergeable. CI for head `593b2a268d3c8835e1dd3f2b03f5c7093e5e4597` was still running at the time of inspection; no passing result is claimed for that head yet.
+- No deployment, production traffic change, D1 query, Turso write, or R2/B2 operation was performed. The next gate remains offline contract-test strengthening and a passing CI run before any full Worker staging deployment.
+
+
+## 2027-01-02 — Expand offline libSQL adapter contract tests
+- Added offline tests for invalid adapter/SQL/batch inputs, missing and null first-row columns, absent write metadata, and rejected write-batch propagation.
+- The batch rejection test verifies the adapter submits the complete ordered statement list exactly once using libSQL `write` mode and propagates transaction failure without returning partial results.
+- These are mocked contract tests only. They validate adapter delegation and error handling; they do not prove the remote Turso service actually rolls back a failed transaction or handles concurrent writes. The guarded live integration probe remains unrun because no disposable database has been approved.
+- No production database, staging application route, D1 resource, Worker deployment, or R2/B2 object was touched.
+
+
+## 2027-01-02 — Execute expanded offline adapter test suite
+- Recreated the migration branch's adapter implementation and expanded test cases in an isolated local temporary directory and ran them with Node's built-in test runner.
+- Result: 8 tests passed, 0 failed. Coverage includes D1-shaped row/result conversion, write metadata, ordered batch delegation in libSQL `write` mode, invalid input rejection, null/missing first-row values, missing metadata defaults, and propagation of failed batch calls.
+- This offline run does not contact Turso and cannot establish remote transaction rollback or concurrency guarantees. GitHub Actions for the corresponding branch head was observed running; its final result must be checked separately.
+- No live database, production D1, staging storage route, Worker deployment, or R2/B2 object was touched.
+
+
+## 2027-01-02 — Confirm CI and retrieve validated Worker artifact
+- GitHub Actions run `53317347145` completed successfully for code/test commit `6d56294554f1859dfdfdeaf9a6bcc2477acdf8d3`; its `build-and-inspect` job succeeded. The subsequent branch-head commit `b46aca3696b11d3bac69f02cc58efdd6ba2c2a42` only appends this progress record and does not change application code or tests.
+- Retrieved the CI artifact `medidocs-storage-worker` (50,986-byte ZIP; contains `medidocs-storage-gateway.js`, 257,351 bytes). The artifact is available locally for inspection.
+- Reviewed the full Worker's health handler: it reports binding-presence booleans and executes only `SELECT 1 AS ok`; the staging read-only guard immediately follows it and blocks every other route before Turso adapter construction and storage route dispatch.
+- Full Worker deployment was not attempted in this step. The current staging Worker remains the known-good health-only deployment; no code version, binding, production resource, database row, D1 resource, or object-storage object was changed.
+- Next: inspect the retrieved bundle and verify its embedded guard and build identity, then determine whether it can be safely uploaded as a staging-only version while preserving existing bindings and keeping `MEDIDOCS_STAGING_READ_ONLY=true`.
+
+
+## 2027-01-02 — Inspect the CI-built Worker bundle
+- Extracted the CI artifact locally and ran `node --check` successfully against `medidocs-storage-gateway.js`.
+- Verified the built bundle contains exactly one staging read-only guard, exactly one `SELECT 1 AS ok` health probe, and the expected non-health rejection message. Inspected the emitted code to confirm the guard executes immediately after the health handler and before Turso adapter construction.
+- The artifact is syntactically valid and contains the safety guard. This is static validation only; the full Worker has not been deployed and no storage route has been exercised.
+- Staging remains on the existing health-only Worker. Production remains unchanged; no D1 query, Turso write, R2 operation, or B2 operation was performed.
+
+
+## 2027-01-02 — Recheck staging deployment gate and catalogue synchronization
+- Re-inspected the active staging Worker through Cloudflare: version `be45b8bd-4c70-4405-a5dc-fc3371c3f20b` remains deployed at 100%. It is still the dedicated health-only script; `MEDIDOCS_STAGING_READ_ONLY=true`, Turso URL/token bindings, staging R2/D1 bindings, and existing B2/service/vault bindings are present. The B2 configuration still points to production bucket `medidocs-archive`.
+- Confirmed the repository CI workflow only builds and uploads the Worker bundle; it has no deployment job. The validated artifact cannot be passed directly from the repository artifact store into the connected Cloudflare upload operation in this execution path. Therefore the full Worker was not deployed and the known-good health-only staging version was left unchanged.
+- Reconfirmed the migration Worker constructs `MEDIDOCS_STORAGE_DB` as a compatibility adapter over the Turso libSQL client, after the staging read-only guard. Its storage handlers use that adapter; the legacy D1 binding is not used by the migration Worker code. The Node catalogue client also uses only `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`.
+- Found a cutover-critical catalogue consistency question: the Turso collection/index endpoints read only `firestore_documents`; the reviewed Node call sites explicitly mirror admin document deletion and thumbnail metadata updates, but no general Firestore-to-Turso synchronization mechanism was found in the reviewed paths. New/edited canonical Firestore document changes may therefore be absent or incomplete in the Turso catalogue mirror. This must be resolved and tested before any application cutover.
+- The Worker still contains a `/v2/document-access` route that checks mirrored user/profile/subscription/free-view data in Turso. The Express document-content route separately enforces Firebase authentication, subscription/ban checks, and free-view accounting. Confirm that no active application caller relies on the Worker-side duplicate authorization route before cutover.
+- PR #97 remains draft, open, and unmerged. CI run `53317624854` for current head `b99852adf454b57c45506eba5234c55c76cc8132` completed successfully. This confirms CI only; it does not validate remote Turso transaction rollback or end-to-end application behaviour.
+- No Worker deployment, production service change, D1 query/mutation, Turso write, R2 operation, or B2 operation was performed. Production remains unchanged.
+- Next: trace every canonical Firestore create/update/delete path and its corresponding catalogue mirror synchronization, then add offline tests for those synchronization contracts. Do not cut over or enable storage routes until mirror consistency and access-control ownership are demonstrated.
+
+
+## 2027-01-02 — Confirm canonical Firestore writes are not fully mirrored
+- Traced the Admin Dashboard's canonical Firestore mutations against the migration-branch Turso catalogue client. Course, semester, and unit creation/update use Firestore `addDoc`/`updateDoc`; document creation uses `setDoc`; document edit and latest-version changes use Firestore `updateDoc`. These paths do not call the Turso mirror client.
+- The reviewed explicit mirror writes are limited to thumbnail metadata upsert and the server-side document deletion route. Nested course/semester/unit deletion and several document metadata updates also mutate Firestore directly without an equivalent Turso mirror operation in the inspected Admin Dashboard paths.
+- The Turso resource collection/index endpoints read only `firestore_documents` and intentionally do not fall back to Firestore. Therefore newly created or edited catalogue records can be missing/stale in Turso even while canonical Firestore writes succeed. This is a confirmed functional consistency gap, not just legacy naming.
+- Do not cut over catalogue reads to Turso until all canonical create/update/delete flows have reliable mirror synchronization, including nested deletion and retry/error handling. Preserve Firebase as the canonical auth/profile/subscription/payment system; this finding concerns only resource catalogue mirroring.
+- No application code or live data was changed in this audit. Next: design and implement a single authenticated, idempotent Firestore-to-Turso mirror synchronization contract, wire every Admin Dashboard mutation to it, and add tests for create/update/delete, nested deletes, and partial-failure recovery before staging route enablement.
+
+
+## 2027-01-02 — Implement Firestore-to-Turso catalogue synchronization
+- Added `server/routes/resource-catalogue-sync.js` with an authenticated admin endpoint. The browser supplies only a validated MediDocs resource path and operation; the backend reads canonical Firestore data itself before writing the Turso mirror.
+- Added strict resource hierarchy path validation for course, semester, unit, and document records. Unsupported paths and operations are rejected before database access.
+- Added recursive Firestore value serialization for timestamps and complete-record Turso upserts. Full replacement prevents removed Firestore fields from lingering in `firestore_documents`.
+- Added retry handling for transient Turso writes and path-boundary-aware subtree deletion. Deletion matches only the exact path and slash-delimited descendants, not similarly prefixed sibling IDs.
+- Added bounded batched Turso upserts using atomic libSQL write batches. Added unit tests for full replacement, batch semantics, subtree deletion, canonical Firestore reads, timestamp serialization, path validation, and retry behaviour.
+- Wired Admin Dashboard course/semester/unit/document creation and updates, document replacement, latest-version changes, and semester/unit deletion to the synchronization endpoint. Course and document deletion paths now retry Turso cleanup after Firestore deletion when the initial cleanup fails.
+- Wired server-side placeholder seeding, recursive course deletion, thumbnail metadata writes, and scheduled featured-document rotation to the same mirror service. Thumbnail metadata is now written to canonical Firestore first, then the full canonical document is mirrored to Turso.
+- Updated CI to run the new synchronization contract tests. CI run `53318998214` passed, including regression tests, ESLint, React production build, and Worker bundle build. This run was triggered by workflow commit `68c3467a78a113dfb31f6ff9e174f47d27650830`; subsequent retry-hardening commit `8f1ef3a37b80f80bca314a3836a099c49c806930` still requires a fresh CI run.
+- No production deploy, staging Worker change, D1 query/mutation, Turso write, R2 operation, or B2 operation was performed. PR #97 remains draft and unmerged.
+- Next: verify CI against the latest commit, then review any remaining Firestore resource mutation paths and add a recoverable reconciliation mechanism for any failed mirror synchronization before enabling catalogue reads in production.
+
+
+## 2027-01-02 — Synchronization recovery and validation hardening
+- Added a dedicated rate limit to the privileged catalogue mirror endpoint; it does not rely on the later Express global limiter because route registration precedes that middleware.
+- Broadened safe Firestore document-ID validation to allow legitimate punctuation/Unicode while rejecting empty segments, dot traversal, backslashes, and control characters.
+- Added three bounded retries for transient Turso writes and subtree deletion.
+- Corrected the document-delete failure response to explicitly report `mirrorSyncRequired`, allowing the Admin Dashboard to retry the Turso subtree cleanup after Firestore has already committed the deletion.
+- Added regression cases for punctuation-bearing IDs and backslash rejection.
+- The previous CI run `53319173756` completed successfully for code commit `8f1ef3a37b80f80bca314a3836a099c49c806930`: regression tests, ESLint, React production build, and Worker bundle build all passed. The additional rate-limit, validator, and deletion-recovery changes committed afterward require a fresh CI run.
+- No live data or deployment actions were performed. Staging remains health-only and read-only; production remains unchanged.
+
+
+## 2027-01-02 — Fix CI-discovered resource path validation issues
+- CI run `53319422645` showed that the initial path-ID validator incorrectly rejected legitimate IDs. Replaced it with explicit length, dot-segment, backslash, and character-code checks.
+- CI run `53319453609` confirmed all 27 regression tests passed but ESLint rejected the control-character regular expression under `no-control-regex`. Replaced the expression with a character-code predicate to retain the validation without suppressing lint.
+- The fresh run for this validator correction is pending. No deployment or live database operation was performed.
+
+
+## 2027-01-02 — Add durable catalogue synchronization recovery
+- Added a Firestore-backed retry queue named `medidocs_catalogue_sync_queue`. It stores only the operation and canonical resource path plus bounded retry diagnostics; it does not duplicate catalogue content or change Firebase's role as the canonical source.
+- Failed single-document upserts, bulk upserts, and subtree deletions now persist retry records after three immediate attempts. Queue persistence failures are separately logged and are not falsely reported as queued.
+- Added a background retry worker that checks up to 50 pending operations per minute. Upserts re-read the current canonical Firestore document; if the document has since been deleted, the retry removes the Turso mirror path instead of resurrecting stale data.
+- Successful syncs clear only matching operation types. Background processing checks that the queue record has not been replaced by a newer operation before deleting it.
+- Routed document deletion through the same durable retry service. Backend course deletion and placeholder seeding now report whether a retry record was actually persisted.
+- Added tests for durable queue creation after exhausted retries and background recovery of queued upserts. All work remains on the draft migration branch; no production/staging deployment or live database mutation was performed.
+- Next: CI validation of the durable retry queue and final review of the Firestore mutation inventory before any staging application-route validation.
+
+
+## 2027-01-02 — Queue-aware admin UX and final CI gate
+- Changed authenticated mirror failures with a persisted retry record into an accepted/pending result for the Admin Dashboard, preventing users from repeating a Firestore create or delete that already committed.
+- Course/document deletion and placeholder seeding now return an accepted/pending response when durable cleanup/synchronization is queued. The Admin Dashboard reports pending synchronization rather than presenting a committed Firestore operation as a failed create/delete.
+- Thumbnail metadata synchronization now reports pending when queued; the dashboard distinguishes stored thumbnails awaiting Turso catalogue synchronization from fully published thumbnails.
+- Added user-visible handling for queued sync results from single-record upsert/delete operations. If the retry queue cannot be persisted, the API still reports an actual failure rather than claiming automatic recovery.
+- Updated remaining UI/backend labels and comments that still referred to D1 as the catalogue or storage ledger.
+- CI run `53320221191` passed on commit `109c6c2862ac21cb3d4d4ae9894b30c5a04f5944`: 29 regression tests, ESLint, React production build, and Worker bundle build all passed. Subsequent queue-aware response and terminology edits require a fresh CI run.
+- No production or staging deployment, D1 query/mutation, Turso write, R2 operation, or B2 operation was performed.
+
+
+## 2027-01-02 — Fix queue-aware thumbnail response lint error
+- CI found that the thumbnail endpoint's catch block referenced `documentPath` outside the scope where it was declared. Removed that unnecessary response field; the client already retains the document path.
+- Regression tests passed in the affected runs; lint stopped the production build on this single scope error. The correction is committed and a fresh full CI run is required.
+
+
+## 2027-01-02 — Serialize concurrent catalogue synchronization
+- Added a process-wide catalogue synchronization lock around canonical Firestore reads, Turso writes, subtree deletes, and retry-queue processing. This prevents two overlapping updates in the same server process from allowing an older Firestore snapshot to overwrite a newer mirror state.
+- Retry records are now persisted while holding the same lock as the failed operation, preventing a delayed failure from enqueueing a stale delete after a newer successful upsert.
+- Successful canonical upserts clear stale queued upsert/delete operations for the same path. A queued subtree delete rechecks canonical Firestore state before deleting; if the path has been recreated, it mirrors the current document instead.
+- Added a regression test that deliberately delays an older Turso write and verifies a newer update is applied afterward.
+- Remaining limitation: the serialization lock is process-local. Cross-instance ordering still needs a distributed concurrency/version strategy before running multiple application instances against the same catalogue.
+
+
+## 2027-01-02 — Fix lint warning in serialized retry worker
+- The process-lock changes passed the regression suite, but ESLint flagged a loop closure mutating the outer retry counter. Moved the completion result outside the serialized callback so the loop counter is updated after the callback returns.
+- A fresh full CI run is required for this lint correction.
+
+
+## 2027-01-02 — Catalogue synchronization implementation validated
+- Latest CI run `53321325786` passed on code commit `baf2e182876f3bf8c2edbfec4871eb8766e54942`.
+- Regression suite: **30 passed, 0 failed**. ESLint passed with zero warnings. React production build passed. Cloudflare storage Worker bundle build and artifact verification passed.
+- The migration branch now has authenticated Firestore-to-Turso synchronization for the reviewed Admin Dashboard and backend resource mutation paths, full-record upserts, batched writes, path-safe subtree deletes, three immediate retries, a durable Firestore retry queue, and a background retry worker.
+- Concurrent writes/deletes are serialized within one application process. This does not yet provide distributed locking across multiple server instances; confirm the hosting topology or implement a distributed version/lock mechanism before multi-instance production operation.
+- PR #97 remains open, draft, and unmerged. Staging remains on the health-only read-only Worker. No production deploy/cutover, D1 query/mutation, Turso write, R2 operation, or B2 operation was performed.
+- Next gate: resolve cross-instance concurrency policy, then deploy the full Worker to staging with the read-only guard still enabled and validate application routes without storage writes. Only after that should production cutover be considered.
+
+
+## 2027-01-02 — Confirm current Render deployment topology
+- Inspected the existing Render MediDocs service configuration read-only. Production service `srv-d6stefia214c73c8co3g` deploys branch `main`, uses `node server.js`, has auto-deploy on commit, and currently has exactly **1 instance**.
+- The process-local catalogue synchronization lock therefore matches the currently configured single-instance topology. If the service is scaled above one instance, implement distributed locking or version-conditional writes before doing so.
+- Confirmed this migration branch has not been deployed to Render; the live service remains on `main`. No deployment was triggered.
+- Latest CI run `53321325786` passed: 30 tests, zero failures, ESLint, production build, and Worker bundle/artifact checks all succeeded.
+
+
+## 2027-01-02 — Recheck staging Worker deployment handoff
+- Rechecked PR #97: it remains open, draft, and unmerged. The latest validated migration code remains separate from production branch `main`.
+- Re-audited the PR diff for direct `env.D1`, `env.DB`, or `D1_DATABASE` runtime access. None was found in the changed migration code. The Worker's legacy `MEDIDOCS_STORAGE_DB` interface is constructed from the Turso libSQL client and is retained only as a compatibility adapter for existing storage handlers.
+- Confirmed the repository workflow builds and uploads the Worker bundle as a CI artifact but does not deploy it. The connected Cloudflare upload path cannot directly consume the locally retrieved GitHub artifact bytes, and the available GitHub connection does not expose Actions secret values or provide a verified deployment credential path.
+- Therefore did not attempt an improvised upload, add an unverified deployment workflow, alter Worker bindings, or change staging traffic. The active staging Worker remains the known-good health-only script with the read-only health probe; the full migration Worker is still not deployed.
+- No D1 query or mutation, Turso write, production deployment, R2 operation, or B2 operation was performed. The production Render service remains on `main`; PR #97 remains draft.
+- Deployment gate: provide/establish a secret-preserving deployment path for the existing staging Worker (for example, an authorized CI deployment using an already-configured Cloudflare API token and account ID). Keep `MEDIDOCS_STAGING_READ_ONLY=true` and preserve all current bindings. After deployment, verify `GET /health` and confirm non-health routes return 503 before considering any further staging validation.
+
+
+## 2027-01-02 — Add a guarded manual staging Worker deployment path
+- Re-read the active staging Worker settings through Cloudflare. Confirmed `MEDIDOCS_STAGING_READ_ONLY=true`, the existing Turso URL and token binding names, the existing staging D1 and R2 bindings, and the existing B2/service/vault secrets. The B2 bucket remains `medidocs-archive`; no secret values were read.
+- Confirmed the currently deployed staging version remains the dedicated health-only script at 100% traffic. No Worker version was uploaded or deployed in this step.
+- Added `.github/workflows/deploy-storage-worker-staging.yml` to the migration branch. It is manual-only and requires the exact `DEPLOY_READ_ONLY_STAGING` confirmation input. Before upload it checks the live staging read-only flag, expected Turso endpoint, required binding names/types, B2 bucket identity, and the built bundle's guard/rejection/health-probe markers.
+- The workflow uses Cloudflare's Worker Versions API with `keep_bindings` derived from the active staging binding types, retains the active compatibility date/flags and selected Worker settings, then creates a 100% staging deployment. It never targets the production Worker.
+- The workflow expects an existing GitHub Actions repository secret named `CLOUDFLARE_API_TOKEN`. The connected GitHub integration does not expose Actions secret metadata or values, so availability of that secret cannot be verified from this session. If absent, the workflow stops before any Cloudflare upload.
+- The workflow is manual-only and will become dispatchable after its PR is merged to the default branch. PR #97 remains draft and unmerged; no merge or deployment was performed. No D1 query/mutation, Turso write, R2 operation, or B2 operation was performed.
+- Next: verify the existing `CLOUDFLARE_API_TOKEN` repository secret is available in GitHub Actions, merge PR #97 only with explicit approval, then manually dispatch the staging workflow with `DEPLOY_READ_ONLY_STAGING`. Afterward verify `GET /health` and that all non-health paths return HTTP 503 before considering any storage-route test.

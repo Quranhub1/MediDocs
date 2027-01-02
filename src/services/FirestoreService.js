@@ -6,7 +6,6 @@ import {
   limit,
   where,
   getDocsFromCache,
-  onSnapshot,
   updateDoc,
   doc as docRef,
   serverTimestamp,
@@ -78,7 +77,7 @@ const fetchResourceCollection = async (resourcePath, forceRefresh = false) => {
   const request = (async () => {
     const params = new URLSearchParams({ path: resourcePath, limit: '1000', schema: '2' });
     const controller = new AbortController();
-    // The old 3.5-second deadline aborted valid cold requests while the D1 gateway
+    // The old 3.5-second deadline aborted valid cold requests while the Turso catalogue endpoint
     // was responding. Give the authoritative API a bounded but realistic window.
     const timeoutId = window.setTimeout(() => controller.abort(), 15000);
     try {
@@ -382,47 +381,6 @@ const RESOURCE_INDEX_CACHE_MS = 5 * 60 * 1000;
 const RESOURCE_INDEX_FAILURE_BACKOFF_MS = 15 * 60 * 1000;
 let resourceIndexFailureAt = 0;
 let resourceIndexFailureError = null;
-
-const collectionCache = new Map();
-const COLLECTION_CACHE_MS = 5 * 60 * 1000;
-const getCachedCollection = async (path, forceRefresh = false) => {
-  if (!db) return { success: false, error: 'Firestore is not configured', data: [] };
-  const ref = collection(db, path);
-  const memory = collectionCache.get(path);
-
-  // Reuse a fresh in-memory result first, but do not let an old tab-local
-  // snapshot mask server changes indefinitely.
-  if (!forceRefresh && memory && Date.now() - memory.cachedAt < COLLECTION_CACHE_MS) {
-    return { success: true, data: memory.data, fromCache: true };
-  }
-
-  try {
-    // getDocs prefers the server and falls back according to the Firestore SDK's
-    // network/cache behavior, unlike getDocsFromCache which always returns stale
-    // local data whenever any cached snapshot exists.
-    const snapshot = await getDocs(ref);
-    const data = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-    collectionCache.set(path, { data, cachedAt: Date.now() });
-    return { success: true, data };
-  } catch (error) {
-    // Preserve offline access: use Firestore's local snapshot, then the last
-    // in-memory result if the SDK has no cached documents for this collection.
-    try {
-      const cached = await getDocsFromCache(ref);
-      if (!cached.empty) {
-        const data = cached.docs.map((item) => ({ id: item.id, ...item.data() }));
-        collectionCache.set(path, { data, cachedAt: Date.now() });
-        return { success: true, data, fromCache: true, stale: true };
-      }
-    } catch (cacheError) {
-      console.info('[CACHE] No local cache for', path);
-    }
-    if (memory?.data?.length) {
-      return { success: true, data: memory.data, fromCache: true, stale: true };
-    }
-    throw error;
-  }
-};
 
 const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) => {
   let localStaleCache = null;
@@ -1019,7 +977,7 @@ export const generateAndSaveDocumentThumbnail = async (doc) => {
   }
 };
 
-// Resolve the authoritative current object key from the Cloudflare D1 storage ledger.
+// Resolve the authoritative current object key from the Turso storage ledger.
 export const getManagedDocumentStorageObject = async (documentPath) => {
   try {
     const currentUser = auth?.currentUser;
@@ -1062,7 +1020,7 @@ export const uploadManagedDocument = async (file, objectKey, documentPath, onPro
       xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
       xhr.upload.addEventListener('progress', (event) => {
         if (!event.lengthComputable || !event.total) return;
-        // Reserve the final 5% for provider acceptance and the regulator's D1 commit.
+        // Reserve the final 5% for provider acceptance and the regulator's Turso commit.
         const percent = Math.min(95, Math.round((event.loaded / event.total) * 95));
         onProgress({ percent, loaded: event.loaded, total: event.total, phase: 'uploading' });
       });

@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const registerRoutes = require('./d1-resource-reads');
-process.env.MEDIDOCS_D1_API_URL = 'https://d1.example.test';
-process.env.MEDIDOCS_D1_API_SECRET = 'test-secret';
+process.env.TURSO_DATABASE_URL = 'libsql://example.turso.io';
+process.env.TURSO_AUTH_TOKEN = 'test-token';
 const makeResponse = () => {
   const result = { statusCode: 200, headers: {}, body: null };
   return {
@@ -31,7 +31,7 @@ test('D1 index serves imported records, marks the result partial, and removes so
   const response = makeResponse();
   await routes['/api/resources/index']({ query: { limit: '50' } }, response, () => assert.fail('Unexpected Firestore fallback'));
   assert.equal(response.result.statusCode, 200);
-  assert.equal(response.result.body.source, 'cloudflare-d1');
+  assert.equal(response.result.body.source, 'turso');
   assert.equal(response.result.body.partial, true);
   assert.equal(response.result.body.data[0].title, 'Anatomy');
   assert.equal(response.result.body.data[0].fileUrl, undefined);
@@ -47,5 +47,5 @@ test('empty D1 collection returns an authoritative empty result without fallback
   );
   assert.equal(response.result.statusCode, 200);
   assert.deepEqual(response.result.body.data, []);
-  assert.equal(response.result.body.source, 'cloudflare-d1');
+  assert.equal(response.result.body.source, 'turso');
 });

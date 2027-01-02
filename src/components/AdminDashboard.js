@@ -4,7 +4,6 @@ import {
   uploadManagedDocument,
   getManagedDocumentStorageObject,
   uploadManagedThumbnail,
-  deleteManagedDocumentObject,
   listStorageFiles,
   deleteStorageFile,
   createStorageFolder,
@@ -57,6 +56,25 @@ const deleteCollectionInBatches = async (collectionPath) => {
 
 const AdminDashboard = ({ user, onViewChange }) => {
   const { createUser, banUser, currentUser, isAdmin } = useAuth();
+
+  const syncResourceCatalogue = async (path, operation = 'upsert') => {
+    if (!currentUser) throw new Error('A signed-in administrator is required to synchronize the catalogue.');
+    const token = await currentUser.getIdToken();
+    const response = await fetch('/api/admin/resources/mirror', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ operation, path })
+    });
+    const result = await response.json().catch(() => ({}));
+    if ((!response.ok || !result.success) && !result.retryQueued) {
+      throw new Error(result.error || 'Firestore was updated, but Turso catalogue synchronization failed (HTTP ' + response.status + ').');
+    }
+    if (result.pending || result.retryQueued) {
+      window.alert('The Firestore change is saved. Turso catalogue synchronization has been queued and will retry automatically.');
+      return { ...result, success: true, pending: true };
+    }
+    return result;
+  };
   const [activeTab, setActiveTab] = useState(() => {
     try {
       return localStorage.getItem('medidocs_admin_tab') || 'overview';
@@ -88,14 +106,14 @@ const AdminDashboard = ({ user, onViewChange }) => {
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.success) throw new Error(data.error || ('Request failed with status ' + response.status));
+      if ((!response.ok || !data.success) && !data.retryQueued) throw new Error(data.error || ('Request failed with status ' + response.status));
       setSeedCompleted(true);
       await loadData();
       try {
         localStorage.setItem('medidocs_placeholder_seeding_completed_v1', 'true');
       } catch {}
       setSeedResult({
-        message: 'Placeholder seeding complete: ' + data.created + ' created, ' + data.skipped + ' already present.',
+        message: 'Placeholder seeding complete: ' + data.created + ' created, ' + data.skipped + ' already present.' + (data.pending || data.retryQueued ? ' Turso catalogue synchronization is queued for automatic retry.' : ''),
         processedUnits: data.processedUnits,
         created: data.created,
         skipped: data.skipped,
@@ -129,7 +147,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     totalSemesters: 0,
     totalUnits: 0
   });
-  const [loading, setLoading] = useState(true);
+  const [loading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [paystackPublicKey, setPaystackPublicKey] = useState('');
   const [paystackSecretKey, setPaystackSecretKey] = useState('');
@@ -239,10 +257,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [seedError, setSeedError] = useState(null);
 
 
-  // Resource totals are cached locally so a temporary Firestore quota outage
-  // never turns known course structure into misleading zero counts.
-  const RESOURCE_COUNTS_CACHE_KEY = 'medidocs_admin_resource_counts_v1';
-
   const loadData = useCallback(async () => {
     if (!currentUser) throw new Error('An authenticated administrator session is required to refresh the live catalogue.');
     const token = await currentUser.getIdToken();
@@ -288,7 +302,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     });
 
     return () => { mounted = false; };
-  }, [isAdmin, db, currentUser, loadData]);
+  }, [isAdmin, currentUser, loadData]);
 
   // User and payment collections are expensive, full-collection realtime
   // listeners. Keep them attached only while their management screens (or
@@ -503,6 +517,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         name: newCourseName.trim(),
         createdAt: serverTimestamp()
       });
+      await syncResourceCatalogue(createdCourse.path);
       await recordAdminAuditEvent('course.created', 'course', createdCourse.id, { name: newCourseName.trim() });
       await loadData();
       setNewCourseName('');
@@ -525,6 +540,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         name: newSemesterName.trim(),
         createdAt: serverTimestamp()
       });
+      await syncResourceCatalogue(createdSemester.path);
       await recordAdminAuditEvent('semester.created', 'semester', createdSemester.id, { courseId: newDoc.courseId, name: newSemesterName.trim() });
       await loadData();
       setNewSemesterName('');
@@ -547,6 +563,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         name: newUnitName.trim(),
         createdAt: serverTimestamp()
       });
+      await syncResourceCatalogue(createdUnit.path);
       await recordAdminAuditEvent('unit.created', 'unit', createdUnit.id, { courseId: newDoc.courseId, semesterId: newDoc.semesterId, name: newUnitName.trim() });
       await loadData();
       setNewUnitName('');
@@ -568,6 +585,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${editingCourse.id}`), {
         name: editCourseName.trim()
       });
+      await syncResourceCatalogue(`RESOURCES_STUDYPEDIA/${editingCourse.id}`);
       await recordAdminAuditEvent('course.updated', 'course', editingCourse.id, { name: editCourseName.trim() });
       await loadData();
       setCourses((items) => items.map((item) => item.id === editingCourse.id ? { ...item, name: editCourseName.trim() } : item));
@@ -601,7 +619,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.success) {
-        throw new Error(data.error || ('Request failed with status ' + response.status));
+        if (data.firestoreDeleted && data.mirrorSyncRequired) {
+          await syncResourceCatalogue('RESOURCES_STUDYPEDIA/' + courseId, 'deleteTree');
+        } else {
+          throw new Error(data.error || ('Request failed with status ' + response.status));
+        }
       }
       setCourses((items) => items.filter((item) => item.id !== courseId));
       setSemesters((items) => items.filter((item) => item.courseId !== courseId));
@@ -609,7 +631,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       setDocuments((items) => items.filter((item) => item.courseId !== courseId));
       if (newDoc.courseId === courseId) setNewDoc((item) => ({ ...item, courseId: '', semesterId: '', unitId: '' }));
       await loadData();
-      alert('Course "' + courseName + '" and all nested Firestore content were deleted successfully.');
+      alert('Course "' + courseName + '" and all nested Firestore content were deleted successfully.' + (data.pending ? ' Turso catalogue cleanup is queued for automatic retry.' : ''));
     } catch (error) {
       console.error('Error deleting course hierarchy:', error);
       alert('Course deletion failed: ' + error.message);
@@ -624,6 +646,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${editingSemester.id}`), {
         name: editSemesterName.trim()
       });
+      await syncResourceCatalogue(`RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${editingSemester.id}`);
       await loadData();
       setSemesters((items) => items.map((item) => item.id === editingSemester.id && item.courseId === newDoc.courseId ? { ...item, name: editSemesterName.trim() } : item));
       setEditingSemester(null);
@@ -647,6 +670,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         await deleteDoc(unit.ref);
       }
       await deleteDoc(docRef(db, semesterPath));
+      await syncResourceCatalogue(semesterPath, 'deleteTree');
       await loadData();
       setSemesters((items) => items.filter((item) => !(item.id === semesterId && item.courseId === courseId)));
       setUnits((items) => items.filter((item) => !(item.semesterId === semesterId && item.courseId === courseId)));
@@ -666,6 +690,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${editingUnit.id}`), {
         name: editUnitName.trim()
       });
+      await syncResourceCatalogue(`RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${editingUnit.id}`);
       await loadData();
       setUnits((items) => items.map((item) => item.id === editingUnit.id && item.courseId === newDoc.courseId && item.semesterId === newDoc.semesterId ? { ...item, name: editUnitName.trim() } : item));
       setEditingUnit(null);
@@ -685,6 +710,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       const unitPath = `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits/${unitId}`;
       await deleteCollectionInBatches(`${unitPath}/documents`);
       await deleteDoc(docRef(db, unitPath));
+      await syncResourceCatalogue(unitPath, 'deleteTree');
       await loadData();
       setUnits((items) => items.filter((item) => item.id !== unitId));
       setDocuments((items) => items.filter((item) => item.unitId !== unitId || item.semesterId !== semesterId || item.courseId !== courseId));
@@ -707,7 +733,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       let previousStorageKey = editingDocument.storageObjectKey || (String(editingDocument.fileUrl || editingDocument.filePath || '').startsWith('medidocs-storage://') ? String(editingDocument.fileUrl || editingDocument.filePath).slice('medidocs-storage://'.length) : '');
       if (replacementFile) {
         // The public resource catalogue intentionally strips private storage metadata.
-        // Resolve the authoritative key from Cloudflare D1 instead of trusting a stale catalogue copy.
+        // Resolve the authoritative key from Turso instead of trusting a stale catalogue copy.
         const currentObject = await getManagedDocumentStorageObject(docPath);
         if (!currentObject.success || !currentObject.key) throw new Error(currentObject.error || 'Could not resolve the current managed storage key. Refresh the document list and try again.');
         previousStorageKey = currentObject.key;
@@ -717,7 +743,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         // transfers the document_path link after the new provider object and version ledger are ready.
         const newKey = `documents/${editDocForm.courseId}/${editDocForm.semesterId}/${editDocForm.unitId}/${Date.now()}_${crypto.randomUUID()}_${safeName}`;
         setReplacementProgress({ percent: 0, phase: 'Uploading replacement document', fileName: replacementFile.name });
-        replacement = await uploadManagedDocument(replacementFile, newKey, docPath, (progress) => setReplacementProgress({ percent: Math.min(95, Math.max(0, Number(progress.percent) || 0)), phase: progress.phase === 'finalizing' ? 'Regulator confirming provider storage and D1 readiness' : 'Uploading replacement', fileName: replacementFile.name }), { replaceKey: previousStorageKey });
+        replacement = await uploadManagedDocument(replacementFile, newKey, docPath, (progress) => setReplacementProgress({ percent: Math.min(95, Math.max(0, Number(progress.percent) || 0)), phase: progress.phase === 'finalizing' ? 'Regulator confirming provider storage and Turso readiness' : 'Uploading replacement', fileName: replacementFile.name }), { replaceKey: previousStorageKey });
         if (!replacement.success) throw new Error(replacement.error || 'Replacement upload failed.');
         if (replacementFile.type === 'application/pdf' || /\.pdf$/i.test(replacementFile.name)) {
           try {
@@ -731,16 +757,16 @@ const AdminDashboard = ({ user, onViewChange }) => {
               setReplacementThumbnailProgress((current) => ({ ...(current || {}), percent: Math.min(75, 35 + Math.round((Number(progress.percent) || 0) * 0.4)), phase: 'Uploading thumbnail to the same managed storage bucket' }));
             });
             if (!managedThumbnail.success || !managedThumbnail.publicUrl) throw new Error(managedThumbnail.error || 'Thumbnail storage upload failed.');
-            setReplacementThumbnailProgress({ percent: 85, phase: 'Thumbnail stored · publishing metadata to Cloudflare D1', fileName: replacementFile.name });
+            setReplacementThumbnailProgress({ percent: 85, phase: 'Thumbnail stored · publishing metadata to Turso', fileName: replacementFile.name });
             const catalogueResponse = await fetch('/api/admin/resources/thumbnail-metadata', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await currentUser.getIdToken() },
               body: JSON.stringify({ documentPath: docPath, thumbnailUrl: managedThumbnail.publicUrl, thumbnailStorageProvider: managedThumbnail.provider, thumbnailStorageBucketId: managedThumbnail.bucketId, thumbnailStorageObjectId: managedThumbnail.objectId, thumbnailStorageObjectKey: managedThumbnail.key, thumbnailStorageVisibility: 'public' })
             });
             const catalogueResult = await catalogueResponse.json().catch(() => ({}));
-            if (!catalogueResponse.ok || !catalogueResult.success) throw new Error(catalogueResult.error || 'Cloudflare D1 thumbnail metadata sync failed (HTTP ' + catalogueResponse.status + ').');
+            if (!catalogueResponse.ok || !catalogueResult.success) throw new Error(catalogueResult.error || 'Turso thumbnail metadata sync failed (HTTP ' + catalogueResponse.status + ').');
             replacementThumbnailUrl = managedThumbnail.publicUrl;
-            setReplacementThumbnailProgress({ percent: 100, phase: 'Thumbnail generated, stored, and published to Cloudflare D1', fileName: replacementFile.name, complete: true });
+            setReplacementThumbnailProgress({ percent: 100, phase: catalogueResult.pending ? 'Thumbnail metadata saved to Firestore · Turso synchronization queued for automatic retry' : 'Thumbnail generated, stored, and published to Turso', fileName: replacementFile.name, complete: true });
           } catch (thumbnailError) {
             setReplacementThumbnailProgress({ percent: 0, phase: 'Thumbnail generation failed: ' + thumbnailError.message, fileName: replacementFile.name, failed: true });
             throw new Error('Replacement thumbnail generation failed. The document details were not marked successful: ' + thumbnailError.message);
@@ -761,6 +787,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         time: editDocForm.time,
         status: editDocForm.status
       });
+      await syncResourceCatalogue(docPath);
       if (replacement) {
         setReplacementProgress({ percent: 100, phase: 'Replacement complete · new object active; previous versions retained and accounted for', fileName: replacementFile.name, complete: true });
       }
@@ -851,7 +878,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         setUploadProgress((current) => ({
           ...(current || {}),
           percent: Math.min(95, Math.max(0, Number(progress.percent) || 0)),
-          phase: progress.phase === 'finalizing' ? 'Cloudflare storage regulator is confirming the PDF and D1 storage record' : 'Uploading PDF to its assigned storage bucket'
+          phase: progress.phase === 'finalizing' ? 'Cloudflare storage regulator is confirming the PDF and Turso storage record' : 'Uploading PDF to its assigned storage bucket'
         }));
       });
       if (!managedUpload.success) {
@@ -872,6 +899,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       };
       setUploadProgress({ percent: 98, phase: 'Registering the uploaded PDF in the document catalogue', fileName: file.name });
       await setDoc(createdDocumentRef, documentData);
+      await syncResourceCatalogue(documentPath);
       setUploadProgress({ percent: 100, phase: 'PDF upload complete · document registered', fileName: file.name, complete: true });
 
       let thumbnailStatus = 'not generated';
@@ -887,7 +915,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
             setThumbnailProgress((current) => ({ ...(current || {}), percent: Math.min(75, 35 + Math.round((Number(progress.percent) || 0) * 0.4)), phase: 'Uploading thumbnail to the same Cloudflare storage bucket' }));
           });
           if (!managedThumbnail.success || !managedThumbnail.publicUrl) throw new Error(managedThumbnail.error || 'Thumbnail storage upload failed.');
-          setThumbnailProgress({ percent: 85, phase: 'Thumbnail stored · publishing metadata to Cloudflare D1', fileName: file.name });
+          setThumbnailProgress({ percent: 85, phase: 'Thumbnail stored · publishing metadata to Turso', fileName: file.name });
           const thumbnailMetadata = {
             thumbnailUrl: managedThumbnail.publicUrl,
             thumbnailStorageProvider: managedThumbnail.provider,
@@ -902,9 +930,9 @@ const AdminDashboard = ({ user, onViewChange }) => {
             body: JSON.stringify({ documentPath, ...thumbnailMetadata })
           });
           const catalogueResult = await catalogueResponse.json().catch(() => ({}));
-          if (!catalogueResponse.ok || !catalogueResult.success) throw new Error(catalogueResult.error || 'Cloudflare D1 thumbnail metadata sync failed (HTTP ' + catalogueResponse.status + ').');
-          setThumbnailProgress({ percent: 100, phase: 'Thumbnail generated, stored, and published to Cloudflare D1 · document cards can now fetch it', fileName: file.name, complete: true });
-          thumbnailStatus = 'thumbnail generated and published to Cloudflare';
+          if (!catalogueResponse.ok || !catalogueResult.success) throw new Error(catalogueResult.error || 'Turso thumbnail metadata sync failed (HTTP ' + catalogueResponse.status + ').');
+          setThumbnailProgress({ percent: 100, phase: catalogueResult.pending ? 'Thumbnail stored · Turso catalogue synchronization queued for automatic retry' : 'Thumbnail generated, stored, and published to Turso · document cards can now fetch it', fileName: file.name, complete: true });
+          thumbnailStatus = catalogueResult.pending ? 'thumbnail stored; Turso catalogue synchronization queued' : 'thumbnail generated and published to Turso';
         } catch (thumbnailError) {
           console.error('[AdminDashboard] Automatic thumbnail generation failed after PDF upload:', thumbnailError);
           setThumbnailProgress({ percent: 0, phase: 'PDF upload succeeded, but thumbnail generation failed: ' + thumbnailError.message, fileName: file.name, failed: true });
@@ -944,6 +972,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     try {
       const docRefUpdate = docRef(db, document.fullPath);
       await updateDoc(docRefUpdate, { time: 'latest' });
+      await syncResourceCatalogue(document.fullPath);
       await recordAdminAuditEvent('document.updated', 'document', document.fullPath, { time: 'latest' });
       setDocuments((items) => items.map((item) => item.fullPath === document.fullPath ? { ...item, time: 'latest' } : item));
       showDocumentNotice('Document updated', 'This document is now marked as the latest version.');
@@ -958,6 +987,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     try {
       const docRefUpdate = docRef(db, document.fullPath);
       await updateDoc(docRefUpdate, { time: 'normal' });
+      await syncResourceCatalogue(document.fullPath);
       await recordAdminAuditEvent('document.updated', 'document', document.fullPath, { time: 'normal' });
       setDocuments((items) => items.map((item) => item.fullPath === document.fullPath ? { ...item, time: 'normal' } : item));
       showDocumentNotice('Document updated', 'The latest-version label has been removed.');
@@ -979,10 +1009,16 @@ const AdminDashboard = ({ user, onViewChange }) => {
         body: JSON.stringify({ path: document.fullPath, title: document.title || document.id || '' })
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.success) throw new Error(result.error || 'The document could not be removed from the catalogue.');
+      if (!response.ok || !result.success) {
+        if (result.documentDeleted && result.mirrorSyncRequired) {
+          await syncResourceCatalogue(document.fullPath, 'deleteTree');
+        } else {
+          throw new Error(result.error || 'The document could not be removed from the catalogue.');
+        }
+      }
       setDocuments((items) => items.filter((item) => item.fullPath !== document.fullPath));
       await loadData();
-      showDocumentNotice('Document deleted', 'The document was removed from Firestore and the Cloudflare catalogue.');
+      showDocumentNotice(result.pending ? 'Document deleted · catalogue cleanup queued' : 'Document deleted', result.pending ? 'The document was removed from Firestore. Turso catalogue cleanup is queued for automatic retry.' : 'The document was removed from Firestore and the Turso catalogue.');
     } catch (error) {
       console.error('Error deleting document:', error);
       try { await loadData(); } catch (refreshError) {
@@ -1748,7 +1784,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
 
                 <div className="bg-gradient-to-br from-blue-50 via-sky-50 to-white dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 rounded-xl shadow-md p-6 border border-blue-200 dark:border-slate-700 ring-1 ring-blue-100 dark:ring-slate-800">
                   <h3 className="text-lg font-semibold text-blue-950 mb-2">Add Document Entry</h3>
-                  <p className="text-sm text-gray-600 dark:text-slate-300 mb-6">Create a document entry. Uploaded files are sent through the MediDocs storage regulator and registered in D1 before the entry is saved.</p>
+                  <p className="text-sm text-gray-600 dark:text-slate-300 mb-6">Create a document entry. Uploaded files are sent through the MediDocs storage regulator and registered in Turso before the entry is saved.</p>
                   {(uploadProgress || thumbnailProgress) && (
                     <div className="mb-6 space-y-4 rounded-xl border border-blue-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800 p-4 shadow-sm" role="status" aria-live="polite">
                       {uploadProgress && (
@@ -1839,7 +1875,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Upload document to MediDocs storage (max 50 MB)</label>
                         <input ref={fileInputRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={addingDoc} onChange={handleDocumentFileChange} className="w-full text-sm" />
-                        <p className="text-xs text-gray-500 mt-1">After the PDF upload completes, its first page is rendered and the preview is stored in the same provider bucket. Thumbnail metadata is published directly to Cloudflare D1.</p>
+                        <p className="text-xs text-gray-500 mt-1">After the PDF upload completes, its first page is rendered and the preview is stored in the same provider bucket. Thumbnail metadata is published directly to Turso.</p>
                       </div>
                       <div>
                       </div>
