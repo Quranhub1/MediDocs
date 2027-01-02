@@ -84,3 +84,37 @@ test('syncDocument retries transient Turso write failures before returning succe
   assert.equal(result.success, true);
   assert.equal(writes, 2);
 });
+
+
+test('syncDocument persists a durable retry record after Turso retries are exhausted', async () => {
+  const queued = [];
+  const adminDb = {
+    doc: () => ({ get: async () => ({ exists: true, data: () => ({ name: 'Canonical' }) }) }),
+    collection: () => ({ doc: () => ({ set: async (record) => queued.push(record) }) })
+  };
+  const d1Client = { async writeDocument() { throw new Error('Turso unavailable'); } };
+  const sync = createResourceCatalogueSync({ adminDb, d1Client });
+  await assert.rejects(() => sync.syncDocument('RESOURCES_STUDYPEDIA/course-a'), /Turso unavailable/);
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0].operation, 'upsert');
+  assert.equal(queued[0].status, 'pending');
+  assert.equal(queued[0].path, 'RESOURCES_STUDYPEDIA/course-a');
+});
+
+test('processPending retries queued canonical upserts and clears completed records', async () => {
+  let writes = 0;
+  let deletes = 0;
+  const item = {
+    data: () => ({ path: 'RESOURCES_STUDYPEDIA/course-a', operation: 'upsert', attempts: 0 }),
+    ref: { delete: async () => { deletes += 1; }, set: async () => {} }
+  };
+  const adminDb = {
+    collection: () => ({ orderBy: () => ({ limit: () => ({ get: async () => ({ docs: [item] }) }) }) }),
+    doc: () => ({ get: async () => ({ exists: true, data: () => ({ name: 'Canonical' }) }) })
+  };
+  const d1Client = { async writeDocument() { writes += 1; } };
+  const sync = createResourceCatalogueSync({ adminDb, d1Client });
+  assert.deepEqual(await sync.processPending(), { success: true, processed: 1 });
+  assert.equal(writes, 1);
+  assert.equal(deletes, 1);
+});
