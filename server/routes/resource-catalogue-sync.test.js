@@ -33,11 +33,11 @@ test('syncDocument reads canonical Firestore data and replaces the complete Turs
       return { get: async () => ({ exists: true, data: () => ({ name: 'Canonical', stale: false }), ref: { path } }) };
     }
   };
-  const d1Client = {
+  const tursoClient = {
     async writeDocument(...args) { calls.push(args); return { success: true }; }
   };
   let invalidations = 0;
-  const sync = createResourceCatalogueSync({ adminDb, d1Client, invalidate: () => { invalidations += 1; } });
+  const sync = createResourceCatalogueSync({ adminDb, tursoClient, invalidate: () => { invalidations += 1; } });
   assert.deepEqual(await sync.syncDocument('RESOURCES_STUDYPEDIA/course-a'), { success: true, path: 'RESOURCES_STUDYPEDIA/course-a' });
   assert.deepEqual(calls, [['RESOURCES_STUDYPEDIA/course-a', { name: 'Canonical', stale: false }, false]]);
   assert.equal(invalidations, 1);
@@ -51,17 +51,17 @@ test('syncDocuments batches canonical Firestore snapshots into Turso', async () 
       return refs.map((ref) => ({ exists: true, ref, data: () => ({ path: ref.path }) }));
     }
   };
-  const d1Client = { async writeDocuments(entries) { calls.push(entries); } };
-  const sync = createResourceCatalogueSync({ adminDb, d1Client });
+  const tursoClient = { async writeDocuments(entries) { calls.push(entries); } };
+  const sync = createResourceCatalogueSync({ adminDb, tursoClient });
   assert.deepEqual(await sync.syncDocuments(['RESOURCES_STUDYPEDIA/course-a', 'RESOURCES_STUDYPEDIA/course-a']), { success: true, synced: 1 });
   assert.deepEqual(calls, [[{ path: 'RESOURCES_STUDYPEDIA/course-a', data: { path: 'RESOURCES_STUDYPEDIA/course-a' } }]]);
 });
 
 test('deleteSubtree delegates to the literal path-boundary deletion and invalidates caches', async () => {
   const calls = [];
-  const d1Client = { async deleteDocumentsUnderPath(path) { calls.push(path); return { deleted: 4 }; } };
+  const tursoClient = { async deleteDocumentsUnderPath(path) { calls.push(path); return { deleted: 4 }; } };
   let invalidations = 0;
-  const sync = createResourceCatalogueSync({ adminDb: {}, d1Client, invalidate: () => { invalidations += 1; } });
+  const sync = createResourceCatalogueSync({ adminDb: {}, tursoClient, invalidate: () => { invalidations += 1; } });
   assert.deepEqual(await sync.deleteSubtree('RESOURCES_STUDYPEDIA/course-a'), {
     success: true, path: 'RESOURCES_STUDYPEDIA/course-a', deleted: 4
   });
@@ -73,13 +73,13 @@ test('deleteSubtree delegates to the literal path-boundary deletion and invalida
 test('syncDocument retries transient Turso write failures before returning success', async () => {
   let writes = 0;
   const adminDb = { doc: () => ({ get: async () => ({ exists: true, data: () => ({ name: 'Canonical' }) }) }) };
-  const d1Client = {
+  const tursoClient = {
     async writeDocument() {
       writes += 1;
       if (writes === 1) throw new Error('temporary Turso outage');
     }
   };
-  const sync = createResourceCatalogueSync({ adminDb, d1Client });
+  const sync = createResourceCatalogueSync({ adminDb, tursoClient });
   const result = await sync.syncDocument('RESOURCES_STUDYPEDIA/course-a');
   assert.equal(result.success, true);
   assert.equal(writes, 2);
@@ -92,8 +92,8 @@ test('syncDocument persists a durable retry record after Turso retries are exhau
     doc: () => ({ get: async () => ({ exists: true, data: () => ({ name: 'Canonical' }) }) }),
     collection: () => ({ doc: () => ({ set: async (record) => queued.push(record) }) })
   };
-  const d1Client = { async writeDocument() { throw new Error('Turso unavailable'); } };
-  const sync = createResourceCatalogueSync({ adminDb, d1Client });
+  const tursoClient = { async writeDocument() { throw new Error('Turso unavailable'); } };
+  const sync = createResourceCatalogueSync({ adminDb, tursoClient });
   await assert.rejects(() => sync.syncDocument('RESOURCES_STUDYPEDIA/course-a'), /Turso unavailable/);
   assert.equal(queued.length, 1);
   assert.equal(queued[0].operation, 'upsert');
@@ -112,8 +112,8 @@ test('processPending retries queued canonical upserts and clears completed recor
     collection: () => ({ orderBy: () => ({ limit: () => ({ get: async () => ({ docs: [item] }) }) }) }),
     doc: () => ({ get: async () => ({ exists: true, data: () => ({ name: 'Canonical' }) }) })
   };
-  const d1Client = { async writeDocument() { writes += 1; } };
-  const sync = createResourceCatalogueSync({ adminDb, d1Client });
+  const tursoClient = { async writeDocument() { writes += 1; } };
+  const sync = createResourceCatalogueSync({ adminDb, tursoClient });
   assert.deepEqual(await sync.processPending(), { success: true, processed: 1 });
   assert.equal(writes, 1);
   assert.equal(deletes, 1);
@@ -131,13 +131,13 @@ test('concurrent catalogue upserts are serialized so an older snapshot cannot ov
       }
     })
   };
-  const d1Client = {
+  const tursoClient = {
     async writeDocument(path, data) {
       writes.push(data.value);
       if (data.value === 'version-1') await new Promise((resolve) => setTimeout(resolve, 40));
     }
   };
-  const sync = createResourceCatalogueSync({ adminDb, d1Client });
+  const sync = createResourceCatalogueSync({ adminDb, tursoClient });
   const first = sync.syncDocument('RESOURCES_STUDYPEDIA/course-a');
   await new Promise((resolve) => setTimeout(resolve, 5));
   canonicalValue = 'version-2';
