@@ -1007,3 +1007,11 @@
 - Replaced the Node catalogue client's D1 HTTP gateway calls with direct Turso document list, collection-group query, get, upsert, and delete operations. Updated server readiness/fallback checks and catalogue source labels to Turso.
 - Added adapter and Node client regression tests and included them in the CI test command. Test execution is pending CI; no production deployment or D1 retirement has occurred.
 - Next: open a draft PR to run CI, resolve test/lint/build findings, audit all remaining D1 environment references and storage transaction semantics, then prepare a staging-only Worker deployment with Turso secrets while preserving all existing provider bindings.
+
+
+## 2027-01-02 — Adapter PR regression gate and Worker bundle validation
+- Opened draft PR #97 from `migration/turso-adapters` to `main`; it remains unmerged and production `main` is unchanged.
+- CI run `53313814171` passed on the adapter branch: all 15 regression tests passed, ESLint passed after removing six pre-existing unused-code/dependency warnings, and the React production build completed successfully.
+- Added a reproducible esbuild command to bundle `cloudflare/storage-gateway-worker.js` with the `@libsql/client/web` entrypoint and the local D1-compatibility adapter. CI now runs this bundle step after the React build; the latest bundle-validation run is pending.
+- Improved Worker health reporting so `/health` verifies a live Turso `SELECT 1` rather than treating configured secrets alone as proof of connectivity. R2, Backblaze B2, vault, and service-auth bindings are still passed through unchanged in the code; no Worker has been deployed.
+- Important cutover gates remain: verify the Firestore mirror freshness/ongoing synchronization used by the legacy `/v2/document-access` path, run real transaction/conditional-write tests against a disposable Turso database, and reconcile production changes made after the imported D1 snapshot before cutover. Keep D1 intact until these checks and an explicit cutover approval.
