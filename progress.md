@@ -1148,3 +1148,13 @@
 - Updated CI to run the new synchronization contract tests. CI run `53318998214` passed, including regression tests, ESLint, React production build, and Worker bundle build. This run was triggered by workflow commit `68c3467a78a113dfb31f6ff9e174f47d27650830`; subsequent retry-hardening commit `8f1ef3a37b80f80bca314a3836a099c49c806930` still requires a fresh CI run.
 - No production deploy, staging Worker change, D1 query/mutation, Turso write, R2 operation, or B2 operation was performed. PR #97 remains draft and unmerged.
 - Next: verify CI against the latest commit, then review any remaining Firestore resource mutation paths and add a recoverable reconciliation mechanism for any failed mirror synchronization before enabling catalogue reads in production.
+
+
+## 2027-01-02 — Synchronization recovery and validation hardening
+- Added a dedicated rate limit to the privileged catalogue mirror endpoint; it does not rely on the later Express global limiter because route registration precedes that middleware.
+- Broadened safe Firestore document-ID validation to allow legitimate punctuation/Unicode while rejecting empty segments, dot traversal, backslashes, and control characters.
+- Added three bounded retries for transient Turso writes and subtree deletion.
+- Corrected the document-delete failure response to explicitly report `mirrorSyncRequired`, allowing the Admin Dashboard to retry the Turso subtree cleanup after Firestore has already committed the deletion.
+- Added regression cases for punctuation-bearing IDs and backslash rejection.
+- The previous CI run `53319173756` completed successfully for code commit `8f1ef3a37b80f80bca314a3836a099c49c806930`: regression tests, ESLint, React production build, and Worker bundle build all passed. The additional rate-limit, validator, and deletion-recovery changes committed afterward require a fresh CI run.
+- No live data or deployment actions were performed. Staging remains health-only and read-only; production remains unchanged.
