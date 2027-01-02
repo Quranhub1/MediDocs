@@ -1174,3 +1174,13 @@
 - Routed document deletion through the same durable retry service. Backend course deletion and placeholder seeding now report whether a retry record was actually persisted.
 - Added tests for durable queue creation after exhausted retries and background recovery of queued upserts. All work remains on the draft migration branch; no production/staging deployment or live database mutation was performed.
 - Next: CI validation of the durable retry queue and final review of the Firestore mutation inventory before any staging application-route validation.
+
+
+## 2027-01-02 — Queue-aware admin UX and final CI gate
+- Changed authenticated mirror failures with a persisted retry record into an accepted/pending result for the Admin Dashboard, preventing users from repeating a Firestore create or delete that already committed.
+- Course/document deletion and placeholder seeding now return an accepted/pending response when durable cleanup/synchronization is queued. The Admin Dashboard reports pending synchronization rather than presenting a committed Firestore operation as a failed create/delete.
+- Thumbnail metadata synchronization now reports pending when queued; the dashboard distinguishes stored thumbnails awaiting Turso catalogue synchronization from fully published thumbnails.
+- Added user-visible handling for queued sync results from single-record upsert/delete operations. If the retry queue cannot be persisted, the API still reports an actual failure rather than claiming automatic recovery.
+- Updated remaining UI/backend labels and comments that still referred to D1 as the catalogue or storage ledger.
+- CI run `53320221191` passed on commit `109c6c2862ac21cb3d4d4ae9894b30c5a04f5944`: 29 regression tests, ESLint, React production build, and Worker bundle build all passed. Subsequent queue-aware response and terminology edits require a fresh CI run.
+- No production or staging deployment, D1 query/mutation, Turso write, R2 operation, or B2 operation was performed.
