@@ -125,12 +125,8 @@ jobs:
             versions: [{ version_id: versionId, percentage: 100 }],
             annotations: { 'workers/message': 'Staging-only guarded Turso migration validation' }
           }));
-          await appendFile(process.env.GITHUB_OUTPUT, `worker_version=${versionId}\\n`);
-          await appendFile(process.env.GITHUB_OUTPUT, `deployment_id=${deployment.id}\\n`);
+          await appendFile(process.env.GITHUB_OUTPUT, `worker_version=${versionId}\n`);
+          await appendFile(process.env.GITHUB_OUTPUT, `deployment_id=${deployment.id}\n`);
           console.log(`Deployed staging Worker version ${versionId} at 100% traffic. Read-only guard was verified in the bundle and existing binding types were retained.`);
 
-          function coreOutput(name, value) {
-            const fs = await import('node:fs/promises');
-            return fs.appendFile(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
-          }
           NODE
