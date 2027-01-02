@@ -14,7 +14,7 @@ function resourceDocumentPath(value) {
   const parts = value.split('/');
   const valid = parts[0] === RESOURCE_ROOT &&
     [2, 4, 6, 8].includes(parts.length) &&
-    parts.every((part) => part !== '.' && part !== '..' && /^[^/\\\\\\u0000-\\\\u001f]{1,180}$/.test(part)) &&
+    parts.every((part) => part.length > 0 && part.length <= 180 && part !== '.' && part !== '..' && !part.includes('\\') && !/[\u0000-\u001f]/.test(part)) &&
     (parts.length < 4 || parts[2] === 'semesters') &&
     (parts.length < 6 || parts[4] === 'courseunits') &&
     (parts.length < 8 || parts[6] === 'documents');
