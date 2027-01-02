@@ -202,7 +202,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
       for (const item of pending.docs) {
         const record = item.data() || {};
         try {
-          await withCatalogueLock(async () => {
+          const completed = await withCatalogueLock(async () => {
             const path = resourceDocumentPath(record.path);
             if (record.operation === 'deleteTree') {
               const snapshot = await adminDb.doc(path).get();
@@ -225,10 +225,12 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
             if (!latest || !latest.exists ||
                 (latest.data()?.operation === record.operation && latest.data()?.updatedAt === record.updatedAt)) {
               await item.ref.delete();
-              processed += 1;
               invalidate();
+              return true;
             }
+            return false;
           });
+          if (completed) processed += 1;
         } catch (error) {
           await item.ref.set({
             status: 'pending',
