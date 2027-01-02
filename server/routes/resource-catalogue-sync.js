@@ -50,7 +50,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
   };
   const queueRef = (path) => adminDb.collection(QUEUE_COLLECTION).doc(crypto.createHash('sha256').update(path).digest('hex'));
   const enqueue = async (operation, path, error) => {
-    if (!adminDb) return;
+    if (!adminDb || typeof adminDb.collection !== 'function') return;
     await queueRef(path).set({
       path,
       operation,
@@ -61,7 +61,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
     }, { merge: true });
   };
   const enqueueMany = async (operation, paths, error) => {
-    if (!adminDb || !paths.length) return;
+    if (!adminDb || typeof adminDb.collection !== 'function' || typeof adminDb.batch !== 'function' || !paths.length) return;
     for (let offset = 0; offset < paths.length; offset += 400) {
       const batch = adminDb.batch();
       paths.slice(offset, offset + 400).forEach((path) => batch.set(queueRef(path), {
@@ -76,12 +76,12 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
     }
   };
   const clearQueued = async (path) => {
-    if (!adminDb) return;
+    if (!adminDb || typeof adminDb.collection !== 'function') return;
     try { await queueRef(path).delete(); }
     catch (error) { console.error('[RESOURCE_CATALOGUE_SYNC] Could not clear completed retry record:', error?.message || error); }
   };
   const clearQueuedMany = async (paths) => {
-    if (!adminDb || !paths.length) return;
+    if (!adminDb || typeof adminDb.collection !== 'function' || typeof adminDb.batch !== 'function' || !paths.length) return;
     for (let offset = 0; offset < paths.length; offset += 400) {
       try {
         const batch = adminDb.batch();
