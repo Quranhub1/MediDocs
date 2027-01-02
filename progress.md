@@ -1341,3 +1341,10 @@
 
 ## 2027-01-02 — Complete dashboard loading transition
 - Verified the admin loader's `finally { setLoading(false); }` block is present after the authenticated catalogue request, including failed requests. The React production build in the current PR will validate this change before deployment.
+
+
+## 2027-01-02 — Move study activity analytics to Turso
+- The production Firestore quota error also affected session analytics. Moved `/api/activity/session` and `/api/activity/document-progress` writes from Firestore to dedicated Turso tables, using upserts and atomic seconds accumulation. The existing five-minute client batching remains in place.
+- Added indexed Turso activity tables for session start/last-seen reporting and per-document reading progress. Daily report activity queries now read those Turso tables with bounded date ranges and limits; user profiles, subscriptions and payments remain in Firebase/Firestore.
+- Added tests for start/heartbeat/end upserts, document activity aggregation, and bounded report reads. No Firestore fallback is used for activity events.
+- Changes are on branch `turso-activity-tracking`; CI and production deployment are pending.
