@@ -2423,6 +2423,8 @@ app.post('/api/activity/session', async (req, res) => {
       // atomically without reading the session document first.
       const elapsedSeconds = Math.max(0, Math.min(600, Math.floor(Number(req.body?.elapsedSeconds) || 0)));
       await ref.set({
+        uid: user.uid,
+        sessionId,
         lastSeenAt: now,
         activeSeconds: global.FirestoreFieldValue.increment(elapsedSeconds),
         status: 'active'
@@ -2430,6 +2432,8 @@ app.post('/api/activity/session', async (req, res) => {
     } else {
       const elapsedSeconds = Math.max(0, Math.min(600, Math.floor(Number(req.body?.elapsedSeconds) || 0)));
       await ref.set({
+        uid: user.uid,
+        sessionId,
         lastSeenAt: now,
         ...(elapsedSeconds > 0 ? { activeSeconds: global.FirestoreFieldValue.increment(elapsedSeconds) } : {}),
         endedAt: now,
