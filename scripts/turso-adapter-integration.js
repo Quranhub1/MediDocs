@@ -8,7 +8,7 @@ const productionUrl = 'libsql://medidocs2-quranhub1.aws-us-west-2.turso.io';
 if (!url || !authToken) {
   throw new Error('Set TURSO_TEST_DATABASE_URL and TURSO_TEST_AUTH_TOKEN for a disposable Turso database.');
 }
-if (url.replace(/\\/+$/, '').split('?')[0] === productionUrl) {
+if (url.replace(/\/+$/, '').split('?')[0] === productionUrl) {
   throw new Error('Refusing to run write tests against the production medidocs2 database.');
 }
 
