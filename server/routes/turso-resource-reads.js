@@ -1,7 +1,10 @@
+const rateLimit = require('express-rate-limit');
 const { sanitizeResourceDocument } = require('../resource-sanitizer');
 const PAGE_SIZE = 1000;
 const SCAN_LIMIT = 20000;
 const CACHE_MS = 15 * 60 * 1000;
+const publicReadLimiter = rateLimit({ windowMs: 60 * 1000, max: 180, standardHeaders: true, legacyHeaders: false, message: { success: false, error: 'Too many catalogue requests. Please retry shortly.' } });
+const adminReadLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: { success: false, error: 'Too many administrator catalogue requests. Please retry shortly.' } });
 const asData = (item) => ({ id: item.id, ...(item.data || {}), fullPath: item.path });
 const parseDate = (value) => {
   if (!value) return 0;
@@ -131,7 +134,7 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient, opti
     }
   };
   app.locals.getTursoResourceIndex = () => getIndex(false);
-  app.get('/api/resources/count', async (req, res) => {
+  app.get('/api/resources/count', publicReadLimiter, async (req, res) => {
     if (documentCountCache !== null && Date.now() - documentCountCachedAt < CACHE_MS) {
       res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
       return res.json({ success: true, source: 'turso', totalDocuments: documentCountCache, cached: true });
@@ -148,7 +151,7 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient, opti
       return res.status(503).json({ success: false, source: 'turso', totalDocuments: 0, error: 'Turso resource count is unavailable' });
     }
   });
-  app.get('/api/resources/collection', async (req, res, next) => {
+  app.get('/api/resources/collection', publicReadLimiter, async (req, res, next) => {
     if (!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) return res.status(503).json({ success: false, error: 'Authoritative catalogue database is not configured' });
     try {
       const resourcePath = String(req.query.path || '').replace(/^\/+|\/+$/g, '');
@@ -206,7 +209,7 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient, opti
       return res.status(502).json({ success: false, error: 'Authoritative catalogue collection is unavailable' });
     }
   });
-  app.get('/api/admin/resources/index', async (req, res) => {
+  app.get('/api/admin/resources/index', adminReadLimiter, async (req, res) => {
     if (typeof authenticateAdminRequest !== 'function') return res.status(503).json({ success: false, error: 'Administrator authentication is not configured' });
     const actor = await authenticateAdminRequest(req, res);
     if (!actor) return;
@@ -220,7 +223,7 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient, opti
       return res.status(502).json({ success: false, error: 'The Turso administrator catalogue is unavailable. No alternate database was queried.' });
     }
   });
-  app.get('/api/resources/index', async (req, res, next) => {
+  app.get('/api/resources/index', publicReadLimiter, async (req, res, next) => {
     if (!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) return res.status(503).json({ success: false, error: 'Authoritative catalogue database is not configured' });
     try {
       const result = await getIndex(req.query.refresh === '1');
