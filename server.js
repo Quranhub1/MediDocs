@@ -61,7 +61,6 @@ app.use((req, res, next) => {
 });
 
 // Serve the authoritative production resource catalogue from Turso.
-registerTursoResourceReadRoutes(app, tursoClient);
 
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
 const GROQ_API_KEY = process.env.REACT_APP_OPENAI_API_KEY || process.env.GROQ_API_KEY;
@@ -150,6 +149,8 @@ const authenticateAdminRequest = async (req, res) => {
   }
   return decodedToken;
 };
+
+registerTursoResourceReadRoutes(app, tursoClient, { authenticateAdminRequest });
 
 const resourceCatalogueSync = registerResourceCatalogueSyncRoutes(app, {
   adminDb,
@@ -1982,26 +1983,14 @@ const RESOURCE_COUNT_CACHE_MS = 6 * 60 * 60 * 1000;
 // deliberately does not perform a second Firestore traversal or read document
 // contents into the HTML; only course and unit names are used on public pages.
 async function getSeoResourceIndex() {
-  if (resourceIndexCache.data && Date.now() - resourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
-    return resourceIndexCache.data;
-  }
-  if (resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
-    return resourceIndexCache.data || null;
-  }
-  if (!resourceIndexRefreshPromise) {
-    resourceIndexRefreshPromise = buildResourceIndex()
-      .then((result) => {
-        resourceIndexCache.data = result;
-        resourceIndexCache.cachedAt = Date.now();
-        return result;
-      })
-      .finally(() => { resourceIndexRefreshPromise = null; });
-  }
   try {
-    return await resourceIndexRefreshPromise;
+    if (typeof app.locals.getTursoResourceIndex !== 'function') {
+      throw new Error('Turso resource index is not registered');
+    }
+    return await app.locals.getTursoResourceIndex();
   } catch (error) {
-    console.error('[SEO] Could not refresh cached course catalogue:', error?.message || error);
-    return resourceIndexCache.data || null;
+    console.error('[SEO] Could not load the authoritative Turso catalogue:', error?.message || error);
+    return null;
   }
 }
 
@@ -2520,130 +2509,6 @@ app.post('/api/admin/resources/thumbnail-metadata', async (req, res) => {
     return res.status(500).json({ success: false, retryQueued: false, error: 'Unable to sync thumbnail metadata to the document catalogue' });
   }
 });
-
-app.get('/api/resources/count', async (req, res) => {
-  if (resourceCountCache.value !== null && Date.now() - resourceCountCache.cachedAt < RESOURCE_COUNT_CACHE_MS) {
-    return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true });
-  }
-  try {
-    if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available', totalDocuments: 0 });
-
-    // Firestore aggregation counts index entries without downloading all
-    // 8,000+ document payloads. Keep this endpoint independent from the
-    // full resource-index build so the homepage count stays inexpensive.
-    const snapshot = await adminDb.collectionGroup('documents').count().get();
-    const totalDocuments = Number(snapshot.data().count) || 0;
-    resourceCountCache = { value: totalDocuments, cachedAt: Date.now() };
-    console.info('[RESOURCES] Aggregate resource count refreshed:', totalDocuments);
-    return res.json({ success: true, totalDocuments });
-  } catch (error) {
-    const quotaExceeded = error?.code === 8 ||
-      String(error?.message || '').includes('RESOURCE_EXHAUSTED') ||
-      String(error?.message || '').includes('Quota exceeded');
-    console.error('[RESOURCES] Aggregate resource count failed:', { code: error?.code, message: error?.message });
-    if (resourceCountCache.value !== null) {
-      return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true, stale: true });
-    }
-    if (resourceIndexCache.data && Number.isFinite(Number(resourceIndexCache.data.totalDocuments))) {
-      const totalDocuments = Number(resourceIndexCache.data.totalDocuments) || 0;
-      resourceCountCache = { value: totalDocuments, cachedAt: resourceIndexCache.cachedAt };
-      return res.json({ success: true, totalDocuments, cached: true, stale: true });
-    }
-    return res.status(quotaExceeded ? 503 : 500).json({
-      success: false,
-      quotaExceeded,
-      totalDocuments: 0,
-      error: quotaExceeded ? 'Firestore quota temporarily exceeded' : 'Resource count unavailable'
-    });
-  }
-});
-
-app.get('/api/admin/resources/index', async (req, res) => {
-  try {
-    const actor = await authenticateAdminRequest(req, res);
-    if (!actor) return;
-    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
-    res.setHeader('Pragma', 'no-cache');
-    if (!adminDb) return res.status(503).json({ success: false, error: 'Admin Firestore is not configured.' });
-    // Administrator catalogue reads always query the current Firestore hierarchy.
-    // The public catalogue may use its separate performance cache; admin actions
-    // must never silently receive an old snapshot or a stale fallback.
-    const freshIndex = await buildResourceIndex();
-    return res.json(sanitizePublicResourceIndex(freshIndex));
-  } catch (error) {
-    console.error('[ADMIN_RESOURCES] Fresh catalogue read failed:', error?.message || error);
-    return res.status(503).json({
-      success: false,
-      error: 'The live administrator catalogue is temporarily unavailable. No cached data was returned.'
-    });
-  }
-});
-
-app.get('/api/resources/index', async (req, res) => {
-  const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
-  try {
-    if (resourceIndexCache.data && Date.now() - resourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
-      const safeIndex = sanitizePublicResourceIndex(resourceIndexCache.data);
-      return res.json({ ...safeIndex, data: safeIndex.data.slice(0, limit) });
-    }
-
-    if (resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
-      if (resourceIndexCache.data) {
-        const safeIndex = sanitizePublicResourceIndex(resourceIndexCache.data);
-        return res.json({ ...safeIndex, stale: true, data: safeIndex.data.slice(0, limit) });
-      }
-      return res.status(503).json({ success: false, quotaExceeded: true, error: resourceIndexFailureError || 'Resource index temporarily unavailable', data: [], courseCounts: [], totalDocuments: 0 });
-    }
-
-    if (!resourceIndexRefreshPromise) {
-      resourceIndexRefreshPromise = buildResourceIndex()
-        .then((result) => {
-          resourceIndexCache.data = result;
-          resourceIndexCache.cachedAt = Date.now();
-          console.info('[RESOURCES] Resource index refreshed:', {
-            totalDocuments: result.totalDocuments,
-            courses: result.courseCounts.length
-          });
-          return result;
-        })
-        .finally(() => {
-          resourceIndexRefreshPromise = null;
-        });
-    }
-
-    const result = await resourceIndexRefreshPromise;
-    const safeIndex = sanitizePublicResourceIndex(result);
-    return res.json({ ...safeIndex, data: safeIndex.data.slice(0, limit) });
-  } catch (error) {
-    console.error('[RESOURCES] Resource index failed:', {
-      code: error?.code,
-      message: error?.message
-    });
-    if (error?.code === 8 || String(error?.message || '').includes('RESOURCE_EXHAUSTED') || String(error?.message || '').includes('Quota exceeded')) {
-      resourceIndexFailureAt = Date.now();
-      resourceIndexFailureError = 'Firestore quota temporarily exceeded';
-    }
-
-    // Keep serving the last known index during a temporary Firestore quota
-    // incident instead of making every request fail.
-    if (resourceIndexCache.data) {
-      return res.json({
-        ...sanitizePublicResourceIndex(resourceIndexCache.data),
-        stale: true,
-        data: sanitizePublicResourceIndex(resourceIndexCache.data).data.slice(0, limit)
-      });
-    }
-
-    return res.status(503).json({
-      success: false,
-      error: 'Resource index temporarily unavailable',
-      data: [],
-      courseCounts: [],
-      totalDocuments: 0
-    });
-  }
-});
-
 
 const verifyActivityUser = async (req, res) => {
   if (!adminAuth || !adminDb) {
