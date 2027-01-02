@@ -1164,3 +1164,13 @@
 - CI run `53319422645` showed that the initial path-ID validator incorrectly rejected legitimate IDs. Replaced it with explicit length, dot-segment, backslash, and character-code checks.
 - CI run `53319453609` confirmed all 27 regression tests passed but ESLint rejected the control-character regular expression under `no-control-regex`. Replaced the expression with a character-code predicate to retain the validation without suppressing lint.
 - The fresh run for this validator correction is pending. No deployment or live database operation was performed.
+
+
+## 2027-01-02 — Add durable catalogue synchronization recovery
+- Added a Firestore-backed retry queue named `medidocs_catalogue_sync_queue`. It stores only the operation and canonical resource path plus bounded retry diagnostics; it does not duplicate catalogue content or change Firebase's role as the canonical source.
+- Failed single-document upserts, bulk upserts, and subtree deletions now persist retry records after three immediate attempts. Queue persistence failures are separately logged and are not falsely reported as queued.
+- Added a background retry worker that checks up to 50 pending operations per minute. Upserts re-read the current canonical Firestore document; if the document has since been deleted, the retry removes the Turso mirror path instead of resurrecting stale data.
+- Successful syncs clear only matching operation types. Background processing checks that the queue record has not been replaced by a newer operation before deleting it.
+- Routed document deletion through the same durable retry service. Backend course deletion and placeholder seeding now report whether a retry record was actually persisted.
+- Added tests for durable queue creation after exhausted retries and background recovery of queued upserts. All work remains on the draft migration branch; no production/staging deployment or live database mutation was performed.
+- Next: CI validation of the durable retry queue and final review of the Firestore mutation inventory before any staging application-route validation.
