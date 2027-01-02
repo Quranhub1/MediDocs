@@ -1072,3 +1072,11 @@
 - The separate live integration probe does cover those semantics but requires a disposable Turso database and explicitly refuses the production `medidocs2` URL. It has not been run. No additional database will be created without user approval.
 - Identified an isolation constraint: the staging Worker has production B2 configuration. Its current health-only script is safe; any future full-Worker deployment must retain the read-only guard, and must not invoke storage routes or B2 operations.
 - No code, database, Worker, R2/B2 object, production service, or D1 resource was changed in this audit. Next: strengthen offline adapter contract tests and review the Node/Worker application database call sites before requesting approval for any deployment or cutover.
+
+
+## 2027-01-02 — Trace Node application database call sites
+- Confirmed `server/d1-client.js` now constructs the Node libSQL client exclusively from `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`; it reads/writes the imported `firestore_documents` catalogue mirror in Turso. The legacy filename is an adapter compatibility name, not a D1 network connection.
+- Confirmed the resource collection/index endpoints use this Turso client and label their response source as `turso`. Document thumbnail metadata writes and catalogue mirror deletes also use the Turso client.
+- Confirmed Firebase/Firestore still performs authentication, user profile/subscription/ban checks, the three-free-document-view transaction, admin audit logging, and canonical document deletion. Those responsibilities are outside the D1-to-Turso replacement and must remain intact unless separately redesigned and approved.
+- Found legacy D1 naming in route/module names and comments, including a stale comment describing the catalogue as D1. These labels should be cleaned up only after behavioural validation; they do not themselves indicate a live D1 connection.
+- No production endpoint, database, Worker, D1 resource, or object-storage provider was changed. No live database query was issued. Next: inspect all remaining D1 references and the migration PR's CI status, then close any functional gaps before cutover planning.
