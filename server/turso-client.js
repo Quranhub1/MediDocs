@@ -65,7 +65,7 @@ function createTursoDocumentClient(options = {}) {
 
   async function listDocuments(collectionName, parentPath = '', limit = 100, offset = 0) {
     const name = String(collectionName || '');
-    const parent = String(parentPath || '').replace(/^\\/+|\\/+$/g, '');
+    const parent = String(parentPath || '').split('/').filter(Boolean).join('/');
     if (!/^[A-Za-z0-9_-]{1,180}$/.test(name) || parent.length > 1300) throw new Error('Invalid collection selector');
     const pageSize = Math.max(1, Math.min(1000, Number(limit) || 100));
     const cursor = offset && typeof offset === 'object' ? String(offset.afterPath || '') : '';
