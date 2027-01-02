@@ -191,9 +191,13 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
           } else {
             throw new Error('Unknown queued catalogue synchronization operation');
           }
-          await item.ref.delete();
-          processed += 1;
-          invalidate();
+          const latest = typeof item.ref.get === 'function' ? await item.ref.get() : null;
+          if (!latest || !latest.exists ||
+              (latest.data()?.operation === record.operation && latest.data()?.updatedAt === record.updatedAt)) {
+            await item.ref.delete();
+            processed += 1;
+            invalidate();
+          }
         } catch (error) {
           await item.ref.set({
             status: 'pending',
