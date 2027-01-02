@@ -6,6 +6,7 @@ const rateLimit = require('express-rate-limit');
 const app = express();
 const d1Client = require('./server/d1-client');
 const registerD1ResourceReadRoutes = require('./server/routes/d1-resource-reads');
+const registerResourceCatalogueSyncRoutes = require('./server/routes/resource-catalogue-sync');
 const { sanitizeResourceDocument } = require('./server/resource-sanitizer');
 
 app.set('trust proxy', 1);
@@ -150,6 +151,13 @@ const authenticateAdminRequest = async (req, res) => {
   }
   return decodedToken;
 };
+
+const resourceCatalogueSync = registerResourceCatalogueSyncRoutes(app, {
+  adminDb,
+  d1Client,
+  authenticateAdminRequest,
+  invalidate: () => app.locals.invalidateD1ResourceIndex?.()
+});
 
 const writeAdminAuditLog = async (actor, action, targetType, targetId, req, metadata = {}) => {
   if (!adminDb || !global.FirestoreFieldValue) throw new Error('Admin audit logging is not configured');
@@ -403,7 +411,7 @@ app.delete('/api/admin/documents', async (req, res) => {
     if (!adminDb) return res.status(503).json({ success: false, error: 'Admin Firestore is not configured.' });
     await adminDb.doc(documentPath).delete();
     try {
-      await d1Client.deleteDocument(documentPath);
+      await d1Client.deleteDocumentsUnderPath(documentPath);
     } catch (syncError) {
       console.error('[ADMIN_DOCUMENT_DELETE] Firestore deleted but Turso catalogue sync failed:', syncError?.message || syncError);
       app.locals.invalidateD1ResourceIndex?.();
@@ -557,6 +565,13 @@ app.post('/api/admin/seed-placeholder-documents', async (req, res) => {
     }
 
     try {
+      await resourceCatalogueSync.syncDocuments(pendingRefs.map((item) => item.ref.path));
+    } catch (syncError) {
+      console.error('[PLACEHOLDER_SEEDER] Firestore documents were created but Turso synchronization failed:', syncError?.message || syncError);
+      return res.status(502).json({ success: false, firestoreCreated: created, mirrorSyncRequired: true, error: 'Placeholder documents were created in Firestore but could not all be synchronized to Turso. Retry catalogue synchronization before relying on the public catalogue.' });
+    }
+
+    try {
       await writeAdminAuditLog(decodedToken, 'documents.placeholder_seed.completed', 'resource_collection', 'RESOURCES_STUDYPEDIA', req, { processedUnits, created, skipped, excludedCourses });
     } catch (auditError) {
       console.error('[ADMIN_AUDIT] Placeholder seeding completed but completion log failed:', auditError?.message || auditError);
@@ -601,6 +616,12 @@ app.post('/api/admin/delete-course', async (req, res) => {
 
     await writeAdminAuditLog(decodedToken, 'course.delete.started', 'course', courseId, req);
     await adminDb.recursiveDelete(courseRef);
+    try {
+      await resourceCatalogueSync.deleteSubtree(courseRef.path);
+    } catch (syncError) {
+      console.error('[ADMIN_DELETE_COURSE] Firestore course was deleted but Turso synchronization failed:', syncError?.message || syncError);
+      return res.status(502).json({ success: false, firestoreDeleted: true, mirrorSyncRequired: true, deletedCourseId: courseId, error: 'The course was deleted from Firestore but its Turso catalogue records could not be removed. Retry the catalogue deletion operation.' });
+    }
     try {
       await writeAdminAuditLog(decodedToken, 'course.deleted', 'course', courseId, req);
     } catch (auditError) {
@@ -2409,6 +2430,11 @@ async function rotateFeaturedDocuments() {
       writes.slice(index, index + 400).forEach(({ ref, patch }) => batch.update(ref, patch));
       await batch.commit();
     }
+    try {
+      await resourceCatalogueSync.syncDocuments(writes.map(({ ref }) => ref.path));
+    } catch (syncError) {
+      console.error('[FEATURED] Firestore rotation completed but Turso catalogue synchronization failed:', syncError?.message || syncError);
+    }
 
     // Keep the in-memory index consistent so rotation does not force another
     // full collection-group read immediately after the writes.
@@ -2484,14 +2510,16 @@ app.post('/api/admin/resources/thumbnail-metadata', async (req, res) => {
         req.body?.thumbnailStorageVisibility !== 'public') {
       return res.status(400).json({ success: false, error: 'Invalid public thumbnail metadata' });
     }
-    await d1Client.writeDocument(documentPath, {
+    if (!adminDb) return res.status(503).json({ success: false, error: 'Admin Firestore is not configured.' });
+    await adminDb.doc(documentPath).set({
       thumbnailUrl: parsedUrl.toString(),
       thumbnailStorageProvider: String(req.body?.thumbnailStorageProvider || ''),
       thumbnailStorageBucketId: String(req.body.thumbnailStorageBucketId),
       thumbnailStorageObjectId: String(req.body?.thumbnailStorageObjectId || ''),
       thumbnailStorageObjectKey: objectKey,
       thumbnailStorageVisibility: 'public'
-    }, true);
+    }, { merge: true });
+    await resourceCatalogueSync.syncDocument(documentPath);
     app.locals.invalidateD1ResourceIndex?.();
     try {
       await writeAdminAuditLog(decodedToken, 'document.thumbnail_catalogue_synced', 'document', documentPath, req);
