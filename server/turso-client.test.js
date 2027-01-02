@@ -87,7 +87,18 @@ test('getDocument returns parsed data and writeDocument performs merge-aware ups
   const written = await db.writeDocument('RESOURCES_STUDYPEDIA/course-a', { thumbnailUrl: 'https://example.test/a.jpg' }, true);
   assert.equal(written.success, true);
   const write = client.calls.find((call) => call.sql && call.sql.startsWith('INSERT INTO firestore_documents'));
+  assert.match(write.sql, /json_patch\\(firestore_documents\\.data_json, excluded\\.data_json\\)/);
   assert.equal(write.args[8], 1);
+});
+
+
+test('countCollectionGroup uses a bounded indexed aggregate query', async () => {
+  const client = fakeClient([{ columns: ['count'], rows: [[8857]] }]);
+  const db = createTursoDocumentClient({ client });
+  assert.equal(await db.countCollectionGroup('documents'), 8857);
+  const select = client.calls.find((call) => call.sql && call.sql.startsWith('SELECT COUNT'));
+  assert.equal(select.sql, 'SELECT COUNT(*) AS count FROM firestore_documents WHERE collection_name = ?');
+  assert.deepEqual(select.args, ['documents']);
 });
 
 test('deleteDocument reports affected rows', async () => {
