@@ -16,18 +16,20 @@ test('Turso index serves imported records, marks the result partial, and removes
   const routes = {}, path = 'RESOURCES_STUDYPEDIA/course-a/semesters/sem-1/courseunits/unit-a/documents/doc-a';
   const app = { locals: {}, get(route, handler) { routes[route] = handler; } };
   const turso = {
-    async listDocuments(name) {
-      return { documents: name === 'RESOURCES_STUDYPEDIA'
+    async listDocuments(name, parentPath, limit, cursor) {
+      return { documents: name === 'RESOURCES_STUDYPEDIA' && !cursor?.afterPath
         ? [{ id: 'course-a', path: 'RESOURCES_STUDYPEDIA/course-a', data: { name: 'Course A' } }] : [] };
     },
-    async queryCollectionGroup(name, filters, limit, offset) {
+    async queryCollectionGroup(name, filters, limit, cursor) {
+      if (cursor?.afterPath) return { documents: [] };
       if (name === 'semesters') return { documents: [{ id: 'sem-1', path: 'RESOURCES_STUDYPEDIA/course-a/semesters/sem-1', data: { name: 'Semester 1' } }] };
       if (name === 'courseunits') return { documents: [{ id: 'unit-a', path: 'RESOURCES_STUDYPEDIA/course-a/semesters/sem-1/courseunits/unit-a', data: { name: 'Unit A' } }] };
-      if (name === 'documents' && offset === 0) return { documents: [{ id: 'doc-a', path, data: { title: 'Anatomy', fileUrl: 'https://drive.google.com/private/file' } }] };
+      if (name === 'documents') return { documents: [{ id: 'doc-a', path, data: { title: 'Anatomy', fileUrl: 'https://drive.google.com/private/file' } }] };
       return { documents: [] };
-    }
+    },
+    async countCollectionGroup() { return 1; }
   };
-  registerRoutes(app, turso);
+  registerRoutes(app, turso, { authenticateAdminRequest: async () => ({ uid: 'admin' }) });
   const response = makeResponse();
   await routes['/api/resources/index']({ query: { limit: '50' } }, response, () => assert.fail('Unexpected Firestore fallback'));
   assert.equal(response.result.statusCode, 200);
@@ -39,7 +41,7 @@ test('Turso index serves imported records, marks the result partial, and removes
 });
 test('empty Turso collection returns an authoritative empty result without fallback', async () => {
   const routes = {}, app = { locals: {}, get(route, handler) { routes[route] = handler; } };
-  registerRoutes(app, { async listDocuments() { return { documents: [] }; } });
+  registerRoutes(app, { async listDocuments() { return { documents: [] }; }, async countCollectionGroup() { return 0; } });
   const response = makeResponse();
   await routes['/api/resources/collection'](
     { query: { path: 'RESOURCES_STUDYPEDIA/course-a/semesters/sem-1/documents' } },
@@ -48,4 +50,34 @@ test('empty Turso collection returns an authoritative empty result without fallb
   assert.equal(response.result.statusCode, 200);
   assert.deepEqual(response.result.body.data, []);
   assert.equal(response.result.body.source, 'turso');
+});
+
+
+test('administrator catalogue endpoint authenticates and reads only the Turso index', async () => {
+  const routes = {}, path = 'RESOURCES_STUDYPEDIA/course-a/semesters/sem-1/courseunits/unit-a/documents/doc-a';
+  let authCalls = 0;
+  const app = { locals: {}, get(route, handler) { routes[route] = handler; } };
+  const turso = {
+    async listDocuments(name, parentPath, limit, cursor) {
+      return { documents: name === 'RESOURCES_STUDYPEDIA' && !cursor?.afterPath
+        ? [{ id: 'course-a', path: 'RESOURCES_STUDYPEDIA/course-a', data: { name: 'Course A' } }] : [] };
+    },
+    async queryCollectionGroup(name, filters, limit, cursor) {
+      if (cursor?.afterPath) return { documents: [] };
+      if (name === 'semesters') return { documents: [{ id: 'sem-1', path: 'RESOURCES_STUDYPEDIA/course-a/semesters/sem-1', data: { name: 'Semester 1' } }] };
+      if (name === 'courseunits') return { documents: [{ id: 'unit-a', path: 'RESOURCES_STUDYPEDIA/course-a/semesters/sem-1/courseunits/unit-a', data: { name: 'Unit A' } }] };
+      if (name === 'documents') return { documents: [{ id: 'doc-a', path, data: { title: 'Anatomy', status: 'free' } }] };
+      return { documents: [] };
+    },
+    async countCollectionGroup() { return 1; }
+  };
+  registerRoutes(app, turso, { authenticateAdminRequest: async () => { authCalls += 1; return { uid: 'admin' }; } });
+  const response = makeResponse();
+  await routes['/api/admin/resources/index']({ query: {} }, response);
+  assert.equal(authCalls, 1);
+  assert.equal(response.result.statusCode, 200);
+  assert.equal(response.result.body.source, 'turso');
+  assert.equal(response.result.body.data.length, 1);
+  assert.equal(response.result.body.courses[0].name, 'Course A');
+  assert.equal(response.result.body.totalDocuments, 1);
 });
