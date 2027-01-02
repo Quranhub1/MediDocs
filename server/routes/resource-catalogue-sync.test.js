@@ -1,0 +1,69 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  resourceDocumentPath,
+  serializeFirestoreValue,
+  createResourceCatalogueSync
+} = require('./resource-catalogue-sync');
+
+test('resourceDocumentPath accepts only supported MediDocs hierarchy levels', () => {
+  assert.equal(resourceDocumentPath('RESOURCES_STUDYPEDIA/course-a'), 'RESOURCES_STUDYPEDIA/course-a');
+  assert.equal(resourceDocumentPath('RESOURCES_STUDYPEDIA/course-a/semesters/sem-a/courseunits/unit-a/documents/doc-a'), 'RESOURCES_STUDYPEDIA/course-a/semesters/sem-a/courseunits/unit-a/documents/doc-a');
+  for (const path of [
+    '../secrets', 'RESOURCES_STUDYPEDIA/course-a/semesters',
+    'RESOURCES_STUDYPEDIA/course-a/semesters/sem-a/other/unit-a',
+    'RESOURCES_STUDYPEDIA/course-a/semesters/../courseunits/unit-a',
+    'RESOURCES_STUDYPEDIA/course-a/semesters/sem-a/courseunits/unit-a/documents/doc-a/extra'
+  ]) assert.throws(() => resourceDocumentPath(path));
+});
+
+test('serializeFirestoreValue converts Firestore timestamps recursively', () => {
+  const timestamp = { toDate: () => new Date('2027-01-02T12:00:00.000Z') };
+  assert.deepEqual(serializeFirestoreValue({ createdAt: timestamp, nested: [timestamp] }), {
+    createdAt: '2027-01-02T12:00:00.000Z',
+    nested: ['2027-01-02T12:00:00.000Z']
+  });
+});
+
+test('syncDocument reads canonical Firestore data and replaces the complete Turso row', async () => {
+  const calls = [];
+  const adminDb = {
+    doc(path) {
+      return { get: async () => ({ exists: true, data: () => ({ name: 'Canonical', stale: false }), ref: { path } }) };
+    }
+  };
+  const d1Client = {
+    async writeDocument(...args) { calls.push(args); return { success: true }; }
+  };
+  let invalidations = 0;
+  const sync = createResourceCatalogueSync({ adminDb, d1Client, invalidate: () => { invalidations += 1; } });
+  assert.deepEqual(await sync.syncDocument('RESOURCES_STUDYPEDIA/course-a'), { success: true, path: 'RESOURCES_STUDYPEDIA/course-a' });
+  assert.deepEqual(calls, [['RESOURCES_STUDYPEDIA/course-a', { name: 'Canonical', stale: false }, false]]);
+  assert.equal(invalidations, 1);
+});
+
+test('syncDocuments batches canonical Firestore snapshots into Turso', async () => {
+  const calls = [];
+  const adminDb = {
+    doc(path) { return { path }; },
+    async getAll(...refs) {
+      return refs.map((ref) => ({ exists: true, ref, data: () => ({ path: ref.path }) }));
+    }
+  };
+  const d1Client = { async writeDocuments(entries) { calls.push(entries); } };
+  const sync = createResourceCatalogueSync({ adminDb, d1Client });
+  assert.deepEqual(await sync.syncDocuments(['RESOURCES_STUDYPEDIA/course-a', 'RESOURCES_STUDYPEDIA/course-a']), { success: true, synced: 1 });
+  assert.deepEqual(calls, [[{ path: 'RESOURCES_STUDYPEDIA/course-a', data: { path: 'RESOURCES_STUDYPEDIA/course-a' } }]]);
+});
+
+test('deleteSubtree delegates to the literal path-boundary deletion and invalidates caches', async () => {
+  const calls = [];
+  const d1Client = { async deleteDocumentsUnderPath(path) { calls.push(path); return { deleted: 4 }; } };
+  let invalidations = 0;
+  const sync = createResourceCatalogueSync({ adminDb: {}, d1Client, invalidate: () => { invalidations += 1; } });
+  assert.deepEqual(await sync.deleteSubtree('RESOURCES_STUDYPEDIA/course-a'), {
+    success: true, path: 'RESOURCES_STUDYPEDIA/course-a', deleted: 4
+  });
+  assert.deepEqual(calls, ['RESOURCES_STUDYPEDIA/course-a']);
+  assert.equal(invalidations, 1);
+});
