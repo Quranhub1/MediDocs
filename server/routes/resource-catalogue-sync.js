@@ -86,8 +86,25 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
     }
   };
   const clearQueuedMany = async (paths, operation) => {
-    if (!adminDb || typeof adminDb.collection !== 'function' || !paths.length) return;
-    for (const path of paths) await clearQueued(path, operation);
+    if (!adminDb || typeof adminDb.collection !== 'function' || typeof adminDb.getAll !== 'function' || typeof adminDb.batch !== 'function' || !paths.length) return;
+    for (let offset = 0; offset < paths.length; offset += 100) {
+      try {
+        const chunk = paths.slice(offset, offset + 100);
+        const refs = chunk.map(queueRef);
+        const snapshots = await adminDb.getAll(...refs);
+        const batch = adminDb.batch();
+        let deletes = 0;
+        snapshots.forEach((snapshot, index) => {
+          if (snapshot.exists && snapshot.data()?.operation === operation) {
+            batch.delete(refs[index]);
+            deletes += 1;
+          }
+        });
+        if (deletes) await batch.commit();
+      } catch (error) {
+        console.error('[RESOURCE_CATALOGUE_SYNC] Could not clear completed retry records:', error?.message || error);
+      }
+    }
   };
 
   async function syncDocument(path) {
