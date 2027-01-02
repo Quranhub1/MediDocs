@@ -67,3 +67,19 @@ test('deleteSubtree delegates to the literal path-boundary deletion and invalida
   assert.deepEqual(calls, ['RESOURCES_STUDYPEDIA/course-a']);
   assert.equal(invalidations, 1);
 });
+
+
+test('syncDocument retries transient Turso write failures before returning success', async () => {
+  let writes = 0;
+  const adminDb = { doc: () => ({ get: async () => ({ exists: true, data: () => ({ name: 'Canonical' }) }) }) };
+  const d1Client = {
+    async writeDocument() {
+      writes += 1;
+      if (writes === 1) throw new Error('temporary Turso outage');
+    }
+  };
+  const sync = createResourceCatalogueSync({ adminDb, d1Client });
+  const result = await sync.syncDocument('RESOURCES_STUDYPEDIA/course-a');
+  assert.equal(result.success, true);
+  assert.equal(writes, 2);
+});
