@@ -1056,3 +1056,10 @@
 - The deployed script is intentionally health-only: it accepts only `GET /health`, performs a read-only Turso HTTP pipeline containing `SELECT 1 AS ok`, and rejects every other request. `MEDIDOCS_STAGING_READ_ONLY=true` is set in the same version.
 - Cloudflare's post-deployment settings read confirms the Turso URL and secret binding names are present and that the existing staging R2, staging D1, B2, and service/vault secret bindings were preserved. No secret values were read. B2 routes are not present in the deployed health-only script.
 - Production Worker, production D1, Turso data, R2 objects, and B2 objects were not changed. The deployment is staging-only. Runtime `/health` response still needs an external request to confirm successful Turso authentication/connectivity; do not describe the connection as healthy until that response is observed.
+
+
+## 2027-01-02 — Confirm live staging Turso health
+- User confirmed the deployed staging `/health` endpoint returned `tursoConnectionHealthy: true`.
+- This confirms the staging Worker can authenticate to `medidocs2` and execute the read-only `SELECT 1` health probe.
+- Staging remains health-only with `MEDIDOCS_STAGING_READ_ONLY=true`; application storage routes are not enabled. Production remains unchanged. No writes or D1 queries were performed.
+- Next migration gate: validate the full application adapter and storage workflows in a genuinely isolated test environment before enabling any non-health staging route or considering production cutover.
