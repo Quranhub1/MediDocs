@@ -8,7 +8,15 @@ function fakeClient(results = []) {
     calls,
     async execute(statement) {
       calls.push(statement);
-      return results.shift() || { columns: [], rows: [], rowsAffected: 0 };
+      const result = results.shift() || { columns: [], rows: [], rowsAffected: 0 };
+      return {
+        ...result,
+        rows: (result.rows || []).map((values) => {
+          const row = [...values];
+          (result.columns || []).forEach((column, index) => { row[column] = values[index]; });
+          return row;
+        })
+      };
     }
   };
 }
@@ -24,7 +32,8 @@ const sampleRow = {
 };
 
 test('listDocuments maps Firestore mirror rows and bounds pagination', async () => {
-  const db = createTursoDocumentClient({ client: fakeClient([{ columns: Object.keys(sampleRow), rows: [Object.values(sampleRow)] }]) });
+  const client = fakeClient([{ columns: Object.keys(sampleRow), rows: [Object.values(sampleRow)] }]);
+  const db = createTursoDocumentClient({ client });
   const result = await db.listDocuments('RESOURCES_STUDYPEDIA', '', 5000, -5);
   assert.deepEqual(result.documents[0], {
     id: 'course-a',
@@ -36,7 +45,7 @@ test('listDocuments maps Firestore mirror rows and bounds pagination', async () 
     updatedAt: 20
   });
   assert.equal(result.count, 1);
-  assert.equal(db ? true : false, true);
+  assert.deepEqual(client.calls[0].args, ['RESOURCES_STUDYPEDIA', '', 1000, 0]);
 });
 
 test('queryCollectionGroup binds JSON path and filter value instead of interpolating user values', async () => {
