@@ -288,7 +288,10 @@ const AdminDashboard = ({ user, onViewChange }) => {
       totalSemesters: Number.isFinite(Number(result.totalSemesters)) ? Number(result.totalSemesters) : null,
       totalUnits: Number.isFinite(Number(result.totalUnits)) ? Number(result.totalUnits) : null
     });
-    return allDocs;
+      return allDocs;
+    } finally {
+      setLoading(false);
+    }
   }, [currentUser]);
 
   useEffect(() => {
