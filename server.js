@@ -5,7 +5,7 @@ const path = require('path');
 const rateLimit = require('express-rate-limit');
 const app = express();
 const d1Client = require('./server/d1-client');
-const registerD1ResourceReadRoutes = require('./server/routes/d1-resource-reads');
+const registerTursoResourceReadRoutes = require('./server/routes/d1-resource-reads');
 const registerResourceCatalogueSyncRoutes = require('./server/routes/resource-catalogue-sync');
 const { sanitizeResourceDocument } = require('./server/resource-sanitizer');
 
@@ -60,9 +60,9 @@ app.use((req, res, next) => {
   return express.static(path.join(__dirname, 'build'))(req, res, next);
 });
 
-// Serve already-imported production D1 resources first; fall back to Firestore
+// Serve already-imported production Turso resources first; fall back to Firestore
 // for records that are not in the resumable export yet.
-registerD1ResourceReadRoutes(app, d1Client);
+registerTursoResourceReadRoutes(app, d1Client);
 
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
 const GROQ_API_KEY = process.env.REACT_APP_OPENAI_API_KEY || process.env.GROQ_API_KEY;
@@ -156,7 +156,7 @@ const resourceCatalogueSync = registerResourceCatalogueSyncRoutes(app, {
   adminDb,
   d1Client,
   authenticateAdminRequest,
-  invalidate: () => app.locals.invalidateD1ResourceIndex?.()
+  invalidate: () => app.locals.invalidateTursoResourceIndex?.()
 });
 
 const writeAdminAuditLog = async (actor, action, targetType, targetId, req, metadata = {}) => {
@@ -326,7 +326,7 @@ app.put('/api/admin/storage/documents', express.raw({ type: () => true, limit: '
         sizeBytes: result.size
       });
     } catch (auditError) {
-      // The provider write and D1 finalization are already confirmed. An audit
+      // The provider write and Turso finalization are already confirmed. An audit
       // sink outage must not turn a completed upload into an ambiguous failure.
       console.error('[ADMIN_STORAGE_UPLOAD] Upload succeeded but audit logging failed:', auditError?.message || auditError);
     }
@@ -414,11 +414,11 @@ app.delete('/api/admin/documents', async (req, res) => {
       await resourceCatalogueSync.deleteSubtree(documentPath);
     } catch (syncError) {
       console.error('[ADMIN_DOCUMENT_DELETE] Firestore deleted but Turso catalogue sync failed:', syncError?.message || syncError);
-      app.locals.invalidateD1ResourceIndex?.();
+      app.locals.invalidateTursoResourceIndex?.();
       if (syncError.retryQueued) return res.status(202).json({ success: true, pending: true, documentDeleted: true, path: documentPath, mirrorSyncRequired: true });
       return res.status(502).json({ success: false, documentDeleted: true, mirrorSyncRequired: true, retryQueued: false, error: 'The document was deleted from Firestore, but Turso synchronization could not be queued. Retry the catalogue cleanup.' });
     }
-    app.locals.invalidateD1ResourceIndex?.();
+    app.locals.invalidateTursoResourceIndex?.();
     try {
       await writeAdminAuditLog(actor, 'document.deleted', 'document', documentPath, req, { title: String(req.body?.title || '').slice(0, 180) });
     } catch (auditError) {
@@ -1522,8 +1522,8 @@ app.get('/api/document/content', async (req, res) => {
     const accessId = require('crypto').createHash('sha256').update(documentPath).digest('hex');
     const accessRef = userRef.collection('freeDocumentViews').doc(accessId);
 
-    // D1 is the active resource catalogue for migrated documents. Keep the
-    // Firestore lookup first, but fall back to the same canonical D1 path when
+    // Turso is the active resource catalogue for migrated documents. Keep the
+    // Firestore lookup first, but fall back to the same canonical Turso path when
     // a migrated document no longer has a Firestore document.
     let d1DocumentData = null;
     if (process.env.TURSO_DATABASE_URL && process.env.TURSO_AUTH_TOKEN) {
@@ -1535,7 +1535,7 @@ app.get('/api/document/content', async (req, res) => {
       }
     }
 
-    // Managed documents already registered in D1 do not need a duplicate
+    // Managed documents already registered in Turso do not need a duplicate
     // Firestore document read. Configured administrators also do not need a
     // Firestore profile/free-view transaction, so Turso-backed admin delivery
     // remains available during Firestore quota exhaustion.
@@ -2483,7 +2483,7 @@ function scheduleFeaturedDocumentRotation() {
 }
 
 // The legacy Cloudinary/Firestore thumbnail endpoint is intentionally retired.
-// All document previews must be registered in Cloudflare D1 and served from the
+// All document previews must be registered in Cloudflare Turso and served from the
 // Storage Gateway's public R2/B2 thumbnail objects.
 app.post('/api/resources/thumbnail', async (req, res) => {
   return res.status(410).json({
@@ -2523,7 +2523,7 @@ app.post('/api/admin/resources/thumbnail-metadata', async (req, res) => {
       thumbnailStorageVisibility: 'public'
     }, { merge: true });
     await resourceCatalogueSync.syncDocument(documentPath);
-    app.locals.invalidateD1ResourceIndex?.();
+    app.locals.invalidateTursoResourceIndex?.();
     try {
       await writeAdminAuditLog(decodedToken, 'document.thumbnail_catalogue_synced', 'document', documentPath, req);
     } catch (auditError) {
