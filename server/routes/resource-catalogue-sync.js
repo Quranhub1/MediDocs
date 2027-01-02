@@ -25,9 +25,8 @@ function serializeFirestoreValue(value) {
 }
 
 function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} }) {
-  if (!adminDb || !d1Client) throw new Error('Firestore and Turso clients are required');
-
   async function syncDocument(path) {
+    if (!adminDb || !d1Client) throw new Error('Firestore and Turso clients are not configured');
     const safePath = resourceDocumentPath(path);
     const snapshot = await adminDb.doc(safePath).get();
     if (!snapshot.exists) throw new Error('The canonical Firestore resource document does not exist');
@@ -37,6 +36,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
   }
 
   async function syncDocuments(paths) {
+    if (!adminDb || !d1Client) throw new Error('Firestore and Turso clients are not configured');
     if (!Array.isArray(paths) || paths.length > 5000) throw new Error('A resource path array of at most 5000 items is required');
     const uniquePaths = [...new Set(paths.map(resourceDocumentPath))];
     let synced = 0;
@@ -57,6 +57,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
   }
 
   async function deleteSubtree(path) {
+    if (!d1Client) throw new Error('Turso catalogue client is not configured');
     const safePath = resourceDocumentPath(path);
     const result = await d1Client.deleteDocumentsUnderPath(safePath);
     invalidate();
@@ -73,14 +74,14 @@ function registerResourceCatalogueSyncRoutes(app, dependencies) {
       const actor = await dependencies.authenticateAdminRequest(req, res);
       if (!actor) return;
       const operation = String(req.body?.operation || 'upsert');
-      const path = resourceDocumentPath(req.body?.path);
-      if (operation === 'upsert') {
-        return res.json(await sync.syncDocument(path));
+      if (!['upsert', 'deleteTree'].includes(operation)) {
+        return res.status(400).json({ success: false, error: 'Unsupported catalogue mirror operation' });
       }
-      if (operation === 'deleteTree') {
-        return res.json(await sync.deleteSubtree(path));
-      }
-      return res.status(400).json({ success: false, error: 'Unsupported catalogue mirror operation' });
+      let path;
+      try { path = resourceDocumentPath(req.body?.path); }
+      catch (validationError) { return res.status(400).json({ success: false, error: validationError.message }); }
+      if (operation === 'upsert') return res.json(await sync.syncDocument(path));
+      return res.json(await sync.deleteSubtree(path));
     } catch (error) {
       console.error('[RESOURCE_CATALOGUE_SYNC] Synchronization failed:', error?.message || error);
       return res.status(502).json({
