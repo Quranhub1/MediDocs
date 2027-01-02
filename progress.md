@@ -1022,3 +1022,9 @@
 - Added a CI syntax check for the integration probe. The previous full CI run `53313976954` passed regression tests, lint, React production build, and the esbuild bundle of the Cloudflare storage Worker. The latest CI run for the integration-probe syntax check is still running.
 - Read-only Cloudflare settings audit found an existing `medidocs-storage-gateway-staging` Worker with its own staging R2 bucket and staging D1 binding, plus existing B2 and vault/service secrets. It does not yet have Turso bindings. The production Worker still has its production R2 and D1 bindings and an existing Turso auth-token secret; the Turso URL is not configured there. No secret values were read.
 - Next: provision a separate disposable Turso staging database, add its URL and database token to the staging Worker without changing existing staging R2/B2/vault bindings, deploy the bundled branch code to staging only, then run the integration probe and endpoint tests. Do not point the staging Worker at the production `medidocs2` database.
+
+
+## 2027-01-02 — Complete CI validation for the adapter branch
+- CI run `53314127296` passed on commit `801dfb0120daedc9e1a127faecf69f6fb9dec72f`: all 15 regression tests passed, ESLint passed, the React production build passed, the Cloudflare storage Worker bundled successfully with esbuild, and the disposable Turso integration probe passed its syntax check.
+- Draft PR #97 remains open and unmerged. No Render deployment, Cloudflare Worker deployment, production traffic cutover, D1 mutation, or R2/B2 change was performed.
+- The next operational dependency is a disposable Turso staging database. Once provisioned, its URL and database token can be added directly to the staging Worker as a plain-text variable and secret respectively; do not paste the token into chat. Then deploy only to `medidocs-storage-gateway-staging` and run the integration probe before considering any production change.
