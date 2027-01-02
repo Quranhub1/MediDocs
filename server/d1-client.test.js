@@ -7,7 +7,7 @@ function fakeClient(results = []) {
   return {
     calls,
     async execute(statement) {
-      calls.push(statement);
+      calls.push({ type: 'execute', ...statement });
       const result = results.shift() || { columns: [], rows: [], rowsAffected: 0 };
       return {
         ...result,
@@ -17,6 +17,10 @@ function fakeClient(results = []) {
           return row;
         })
       };
+    },
+    async batch(statements, mode) {
+      calls.push({ type: 'batch', statements, mode });
+      return statements.map(() => ({ rowsAffected: 1, rows: [], columns: [] }));
     }
   };
 }
@@ -74,4 +78,31 @@ test('deleteDocument reports affected rows', async () => {
   const client = fakeClient([{ columns: [], rows: [], rowsAffected: 2 }]);
   const result = await createTursoDocumentClient({ client }).deleteDocument('RESOURCES_STUDYPEDIA/course-a');
   assert.deepEqual(result, { success: true, deleted: 2 });
+});
+
+
+test('writeDocuments performs ordered atomic batches and replaces stale document fields', async () => {
+  const client = fakeClient();
+  const db = createTursoDocumentClient({ client });
+  const result = await db.writeDocuments([
+    { path: 'RESOURCES_STUDYPEDIA/course-a', data: { name: 'Course A' } },
+    { path: 'RESOURCES_STUDYPEDIA/course-a/semesters/sem-a', data: { name: 'Semester A' } }
+  ]);
+  assert.deepEqual(result, { success: true, written: 2 });
+  assert.equal(client.calls[0].type, 'batch');
+  assert.equal(client.calls[0].mode, 'write');
+  assert.equal(client.calls[0].statements.length, 2);
+  assert.match(client.calls[0].statements[0].sql, /data_json = excluded\.data_json/);
+});
+
+test('deleteDocumentsUnderPath deletes only the exact path and slash-delimited descendants', async () => {
+  const client = fakeClient([{ columns: [], rows: [], rowsAffected: 3 }]);
+  const result = await createTursoDocumentClient({ client }).deleteDocumentsUnderPath('RESOURCES_STUDYPEDIA/course-a');
+  assert.deepEqual(result, { success: true, deleted: 3 });
+  assert.match(client.calls[0].sql, /substr\(path, 1, length\(\?\) \+ 1\)/);
+  assert.deepEqual(client.calls[0].args, [
+    'RESOURCES_STUDYPEDIA/course-a',
+    'RESOURCES_STUDYPEDIA/course-a',
+    'RESOURCES_STUDYPEDIA/course-a'
+  ]);
 });
