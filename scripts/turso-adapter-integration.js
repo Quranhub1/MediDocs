@@ -1,6 +1,5 @@
 const { randomUUID } = require('node:crypto');
 const { createClient } = require('@libsql/client');
-const { createD1Adapter } = require('../cloudflare/libsql-d1-adapter.mjs');
 
 const url = String(process.env.TURSO_TEST_DATABASE_URL || '').trim();
 const authToken = String(process.env.TURSO_TEST_AUTH_TOKEN || '').trim();
@@ -16,9 +15,9 @@ if (url.replace(/\\/+$/, '').split('?')[0] === productionUrl) {
 const table = '_medidocs_adapter_probe_' + randomUUID().replace(/-/g, '');
 const quotedTable = '"' + table + '"';
 const client = createClient({ url, authToken });
-const db = createD1Adapter(client);
-
 async function main() {
+  const { createD1Adapter } = await import('../cloudflare/libsql-d1-adapter.mjs');
+  const db = createD1Adapter(client);
   let created = false;
   try {
     await client.execute('CREATE TABLE ' + quotedTable + ' (id INTEGER PRIMARY KEY, value TEXT NOT NULL)');
