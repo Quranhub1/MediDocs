@@ -1259,3 +1259,12 @@
 - Cloudflare confirmed the settings update and created a new 100%-traffic Worker version. The deployed Worker source already creates the legacy storage-ledger interface from `@libsql/client/web` using `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`; the interface is an adapter backed by Turso, not a D1 binding.
 - The Worker architecture readback confirms the production Worker is still served on its workers.dev hostname and has the R2 resource binding; D1 resource discovery reports no D1 names.
 - Live `/health` HTTP probe and authenticated storage-route smoke tests remain to be run. No object upload/delete or Turso data mutation was performed in this cutover step. Keep the old D1 database offline as a rollback copy; production Worker no longer has a D1 binding.
+
+
+## 2027-01-02 — Remove D1 compatibility and make Turso the only SQL database
+- Created branch `turso-only-database` for the full cleanup. Replaced the Worker storage-ledger binding name with `TURSO_DB`, instantiated only from `@libsql/client/web` using the required Turso URL and token, and removed the D1 health-status field.
+- Replaced `cloudflare/libsql-d1-adapter.mjs` with `cloudflare/turso-storage-adapter.mjs`. The new query facade accepts only a Turso/libSQL client; there is no D1 client, resource binding, or fallback path in the Worker source.
+- Renamed the application document client and catalogue read route to Turso-specific filenames, updated the server wiring and synchronization module to use `tursoClient`, and removed the old D1-named modules.
+- Removed the staging Worker's D1 resource binding through Cloudflare and re-read settings: D1 binding count is zero. Preserved Turso credentials, R2, Backblaze, staging read-only guard, storage authentication and vault configuration.
+- Updated the staging deployment workflow to reject any D1 binding and never retain D1 binding types.
+- These code changes are on branch `turso-only-database`; production application and Worker deployments are not yet updated from this branch. Run CI/build, review the diff, merge, then verify production Worker health and authenticated storage operations against Turso. No Turso data mutation or object upload/delete was performed in this cleanup.
