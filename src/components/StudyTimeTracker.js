@@ -238,12 +238,18 @@ const StudyTimeTracker = () => {
       }
       active = document.visibilityState === 'visible';
       lastTickRef.current = now;
-      if (!active) void flush(true);
+      if (!active) {
+        void flush(true);
+        if (wasActive) void sendSessionActivity('heartbeat');
+      } else {
+        lastSessionHeartbeatAt = now;
+      }
     };
 
     const handleFocus = () => {
       active = true;
       lastTickRef.current = Date.now();
+      lastSessionHeartbeatAt = lastTickRef.current;
     };
 
     const handleBlur = () => {
@@ -254,6 +260,8 @@ const StudyTimeTracker = () => {
       active = false;
       lastTickRef.current = now;
       void flush(true);
+      void sendSessionActivity('heartbeat');
+      lastSessionHeartbeatAt = now;
     };
 
     intervalId = window.setInterval(() => {
