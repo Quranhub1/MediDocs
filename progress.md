@@ -1274,3 +1274,9 @@
 - Removed the Firestore document-metadata fallback from `GET /api/document/content`. The route now requires configured Turso credentials, reads document metadata from Turso, and returns an unavailable response when Turso cannot be reached or the document is absent. Firestore remains limited to authentication-linked user profiles, entitlements and the free-view transaction.
 - Renamed the remaining document-read variables and logs to Turso terminology. Confirmed the changed runtime files contain no D1 adapter, D1 binding, D1 client, or D1-named module references.
 - Corrected the staging workflow's D1-binding preflight block after static review. GitHub Actions validation is running for the PR revision; no production deployment has been triggered by this branch yet.
+
+
+## 2027-01-02 — Align regression tests and CI with Turso-only modules
+- The first CI run after removing the D1-named runtime modules failed because the test workflow and test files still imported the deleted D1 filenames and passed the old `d1Client` dependency key.
+- Renamed the adapter, document-client and catalogue-read tests to Turso-specific filenames, updated test imports and synchronization fixtures to use `tursoClient`, and updated `.github/workflows/ci.yml` to execute the renamed tests.
+- The previous CI failure was a stale-test wiring failure; a fresh run against the updated test suite is still required. No production deployment or database mutation was performed.
