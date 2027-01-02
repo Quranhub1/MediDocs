@@ -126,7 +126,7 @@ test('deleteDocumentsUnderPath uses an indexed path range for exact descendants'
   const client = fakeClient([{ columns: [], rows: [], rowsAffected: 3 }]);
   const result = await createTursoDocumentClient({ client }).deleteDocumentsUnderPath('RESOURCES_STUDYPEDIA/course-a');
   assert.deepEqual(result, { success: true, deleted: 3 });
-  assert.match(client.calls[0].sql, /path >= \\? AND path < \\?/);
+  assert.ok(client.calls[0].sql.includes('path >= ? AND path < ?'));
   assert.deepEqual(client.calls[0].args, [
     'RESOURCES_STUDYPEDIA/course-a',
     'RESOURCES_STUDYPEDIA/course-a/',
