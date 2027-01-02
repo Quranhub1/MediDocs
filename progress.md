@@ -1251,3 +1251,11 @@
 - Root cause: `package.json` had newer dependencies (`@libsql/client`, `pdfjs-dist`, `esbuild`) and related dependency-tree changes that were absent from the committed `package-lock.json`; npm rejected the lockfile as out of sync.
 - Updated the staging-only workflow to run `npm install --no-audit --no-fund`, allowing npm to reconcile the manifest and lockfile in the ephemeral GitHub Actions runner before building. No application dependency declarations, committed lockfile, Worker bindings, database records, or storage objects were changed by this fix.
 - The failed run did not upload or deploy a Worker. Retry staging validation from this branch after review; retain the read-only staging guard and leave D1 and R2/B2 unchanged.
+
+
+## 2027-01-02 — Switch production storage gateway ledger binding from D1 to Turso
+- Added the production Worker's `TURSO_DATABASE_URL` plain-text binding using the existing Turso database URL; retained the existing `TURSO_AUTH_TOKEN` secret without reading or changing its value.
+- Removed the production Worker's `MEDIDOCS_STORAGE_DB` D1 resource binding. Re-read the live Worker settings after the update and confirmed there is no D1 binding; Turso URL/token, R2 bucket `medidocs-files`, Backblaze archive settings, storage authentication secret, and vault key bindings remain configured.
+- Cloudflare confirmed the settings update and created a new 100%-traffic Worker version. The deployed Worker source already creates the legacy storage-ledger interface from `@libsql/client/web` using `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`; the interface is an adapter backed by Turso, not a D1 binding.
+- The Worker architecture readback confirms the production Worker is still served on its workers.dev hostname and has the R2 resource binding; D1 resource discovery reports no D1 names.
+- Live `/health` HTTP probe and authenticated storage-route smoke tests remain to be run. No object upload/delete or Turso data mutation was performed in this cutover step. Keep the old D1 database offline as a rollback copy; production Worker no longer has a D1 binding.
