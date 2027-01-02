@@ -2444,6 +2444,10 @@ const isValidReportSecret = (provided) => {
   return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 };
 
+let dailyReportCache = null;
+let dailyReportCacheAt = 0;
+const DAILY_REPORT_CACHE_MS = 5 * 60 * 1000;
+
 app.get('/api/daily-report-data', async (req, res) => {
   try {
     const reportSecret = req.headers['x-report-secret'];
@@ -2451,6 +2455,10 @@ app.get('/api/daily-report-data', async (req, res) => {
       if (!(await authenticateAdminRequest(req, res))) return;
     }
     if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available' });
+    if (dailyReportCache && Date.now() - dailyReportCacheAt < DAILY_REPORT_CACHE_MS) {
+      res.setHeader('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
+      return res.json({ ...dailyReportCache, cached: true });
+    }
 
     const now = new Date();
     const previous24Hours = new Date(now.getTime() - 24 * 60 * 60 * 1000);
@@ -2587,9 +2595,16 @@ app.get('/api/daily-report-data', async (req, res) => {
       httpRequests: 'Not tracked', p95Latency: 'Not tracked', cpuUsage: 'Not tracked',
       memoryUsage: `${(memory.rss / 1024 / 1024).toFixed(1)} MB RSS`
     };
+    dailyReportCache = payload;
+    dailyReportCacheAt = Date.now();
+    res.setHeader('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
     return res.json(payload);
   } catch (error) {
     console.error('Daily report data error:', error);
+    if (dailyReportCache) {
+      res.setHeader('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
+      return res.json({ ...dailyReportCache, cached: true, stale: true });
+    }
     return res.status(500).json({ success: false, error: 'Unable to generate daily report data' });
   }
 });
