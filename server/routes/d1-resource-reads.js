@@ -70,7 +70,7 @@ module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
       return counts;
     }, {});
     return {
-      success: true, source: 'cloudflare-d1', data: documents,
+      success: true, source: 'turso', data: documents,
       courseCounts: Object.values(courseCounts).sort((a, b) => b.count - a.count),
       totalDocuments: documents.length, partial: true,
       scanCapped: semestersResult.capped || unitsResult.capped || docsResult.capped
@@ -85,7 +85,7 @@ module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
     return indexPromise;
   };
   app.get('/api/resources/collection', async (req, res, next) => {
-    if (!process.env.MEDIDOCS_D1_API_URL || !process.env.MEDIDOCS_D1_API_SECRET) return res.status(503).json({ success: false, error: 'Authoritative catalogue database is not configured' });
+    if (!!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) return res.status(503).json({ success: false, error: 'Authoritative catalogue database is not configured' });
     try {
       const resourcePath = String(req.query.path || '').replace(/^\/+|\/+$/g, '');
       const parts = resourcePath.split('/');
@@ -106,7 +106,7 @@ module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
         pending = d1Client.listDocuments(collectionName, parentPath, limit, offset).then((result) => {
           const rows = Array.isArray(result.documents) ? result.documents : [];
           const data = collectionName === 'documents' ? rows.map(sanitizeResourceDocument) : rows.map(asData);
-          const payload = { success: true, source: 'cloudflare-d1', partial: true, data, count: data.length, capped: data.length === limit };
+          const payload = { success: true, source: 'turso', partial: true, data, count: data.length, capped: data.length === limit };
           collectionCache.set(cacheKey, { payload, cachedAt: Date.now() });
           // Bound process memory if administrators create many catalogue paths.
           if (collectionCache.size > 300) collectionCache.delete(collectionCache.keys().next().value);
@@ -129,19 +129,19 @@ module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
         throw error;
       }
     } catch (error) {
-      console.error('[D1_RESOURCES] Authoritative collection read failed:', error?.message || error);
+      console.error('[TURSO_RESOURCES] Authoritative collection read failed:', error?.message || error);
       return res.status(502).json({ success: false, error: 'Authoritative catalogue collection is unavailable' });
     }
   });
   app.get('/api/resources/index', async (req, res, next) => {
-    if (!process.env.MEDIDOCS_D1_API_URL || !process.env.MEDIDOCS_D1_API_SECRET) return res.status(503).json({ success: false, error: 'Authoritative catalogue database is not configured' });
+    if (!!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) return res.status(503).json({ success: false, error: 'Authoritative catalogue database is not configured' });
     try {
       const result = await getIndex(req.query.refresh === '1');
       const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ ...result, partial: true, data: result.data.slice(0, limit) });
     } catch (error) {
-      console.error('[D1_RESOURCES] Authoritative index read failed:', error?.message || error);
+      console.error('[TURSO_RESOURCES] Authoritative index read failed:', error?.message || error);
       return res.status(502).json({ success: false, error: 'Authoritative catalogue index is unavailable' });
     }
   });
