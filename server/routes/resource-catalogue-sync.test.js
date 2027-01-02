@@ -118,3 +118,30 @@ test('processPending retries queued canonical upserts and clears completed recor
   assert.equal(writes, 1);
   assert.equal(deletes, 1);
 });
+
+
+test('concurrent catalogue upserts are serialized so an older snapshot cannot overwrite a newer one', async () => {
+  let canonicalValue = 'version-1';
+  const writes = [];
+  const adminDb = {
+    doc: () => ({
+      get: async () => {
+        const value = canonicalValue;
+        return { exists: true, data: () => ({ value }) };
+      }
+    })
+  };
+  const d1Client = {
+    async writeDocument(path, data) {
+      writes.push(data.value);
+      if (data.value === 'version-1') await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+  };
+  const sync = createResourceCatalogueSync({ adminDb, d1Client });
+  const first = sync.syncDocument('RESOURCES_STUDYPEDIA/course-a');
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  canonicalValue = 'version-2';
+  const second = sync.syncDocument('RESOURCES_STUDYPEDIA/course-a');
+  await Promise.all([first, second]);
+  assert.deepEqual(writes, ['version-1', 'version-2']);
+});
