@@ -81,3 +81,21 @@ test('administrator catalogue endpoint authenticates and reads only the Turso in
   assert.equal(response.result.body.courses[0].name, 'Course A');
   assert.equal(response.result.body.totalDocuments, 1);
 });
+
+test('resource count is served from Turso and cached', async () => {
+  const routes = {}, app = { locals: {}, get(route, handler) { routes[route] = handler; } };
+  let reads = 0;
+  registerRoutes(app, {
+    async countCollectionGroup() { reads += 1; return 8857; },
+    async listDocuments() { return { documents: [] }; },
+    async queryCollectionGroup() { return { documents: [] }; }
+  });
+  const first = makeResponse();
+  await routes['/api/resources/count']({}, first);
+  const second = makeResponse();
+  await routes['/api/resources/count']({}, second);
+  assert.equal(first.result.body.source, 'turso');
+  assert.equal(first.result.body.totalDocuments, 8857);
+  assert.equal(second.result.body.cached, true);
+  assert.equal(reads, 1);
+});
