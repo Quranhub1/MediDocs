@@ -1352,3 +1352,7 @@
 
 ## 2027-01-02 — Validate Turso activity SQL
 - Checked the activity-table DDL and all three session upsert statements against SQLite. Corrected the heartbeat upsert's active-status SQL literal before CI; start, heartbeat, end and document activity statements now execute and accumulate 330 session seconds / 60 document seconds in the local SQL validation.
+
+
+## 2027-01-02 — Align active-session reporting with batched heartbeat
+- Adjusted the daily-report active-session window to seven minutes so a user remains marked active between the new five-minute Turso heartbeat writes. Abruptly closed tabs still become inactive after the grace window.
