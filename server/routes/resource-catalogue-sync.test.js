@@ -8,9 +8,10 @@ const {
 
 test('resourceDocumentPath accepts only supported MediDocs hierarchy levels', () => {
   assert.equal(resourceDocumentPath('RESOURCES_STUDYPEDIA/course-a'), 'RESOURCES_STUDYPEDIA/course-a');
+  assert.equal(resourceDocumentPath('RESOURCES_STUDYPEDIA/course.v2'), 'RESOURCES_STUDYPEDIA/course.v2');
   assert.equal(resourceDocumentPath('RESOURCES_STUDYPEDIA/course-a/semesters/sem-a/courseunits/unit-a/documents/doc-a'), 'RESOURCES_STUDYPEDIA/course-a/semesters/sem-a/courseunits/unit-a/documents/doc-a');
   for (const path of [
-    '../secrets', 'RESOURCES_STUDYPEDIA/course-a/semesters',
+    '../secrets', 'RESOURCES_STUDYPEDIA/course-a/semesters', 'RESOURCES_STUDYPEDIA/course\\\\bad',
     'RESOURCES_STUDYPEDIA/course-a/semesters/sem-a/other/unit-a',
     'RESOURCES_STUDYPEDIA/course-a/semesters/../courseunits/unit-a',
     'RESOURCES_STUDYPEDIA/course-a/semesters/sem-a/courseunits/unit-a/documents/doc-a/extra'
