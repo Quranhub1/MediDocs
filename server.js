@@ -2154,9 +2154,10 @@ const getFeaturedTimestampMillis = (value) => {
 
 async function rotateFeaturedDocuments() {
   if (!adminDb || featuredRotationInProgress) return;
-  // Reuse the catalogue snapshot already fetched for the resource index.
-  // Never launch a second collection-group scan just to rotate the carousel.
-  const cachedDocuments = resourceIndexCache.data?.data;
+  // Reuse the cached authoritative Turso catalogue. Never scan Firestore
+  // document collections to assemble the rotation candidate list.
+  const cachedIndex = await app.locals.getTursoResourceIndex?.();
+  const cachedDocuments = cachedIndex?.data;
   if (!Array.isArray(cachedDocuments) || cachedDocuments.length === 0) {
     console.info('[FEATURED] Rotation skipped: resource index is not cached; avoiding a full Firestore scan.');
     return;
@@ -2269,14 +2270,9 @@ async function rotateFeaturedDocuments() {
       console.error('[FEATURED] Firestore rotation completed but Turso catalogue synchronization failed:', syncError?.message || syncError);
     }
 
-    // Keep the in-memory index consistent so rotation does not force another
-    // full collection-group read immediately after the writes.
-    const patchesByPath = new Map(writes.map(({ ref, patch }) => [ref.path, patch]));
-    resourceIndexCache.data.data = resourceIndexCache.data.data.map((item) => {
-      const patch = patchesByPath.get(item.fullPath);
-      return patch ? { ...item, ...patch } : item;
-    });
-    resourceIndexCache.cachedAt = Date.now();
+    // Rotation changed catalogue metadata; invalidate the Turso snapshot so
+    // the next request refreshes it once and shares that refresh across callers.
+    app.locals.invalidateTursoResourceIndex?.();
 
     console.info('[FEATURED] Document rotation completed from cached catalogue:', {
       indexedDocuments: available.length,
