@@ -7,7 +7,6 @@ const app = express();
 const tursoClient = require('./server/turso-client');
 const registerTursoResourceReadRoutes = require('./server/routes/turso-resource-reads');
 const { registerResourceCatalogueSyncRoutes } = require('./server/routes/resource-catalogue-sync');
-const { sanitizeResourceDocument } = require('./server/resource-sanitizer');
 
 app.set('trust proxy', 1);
 
