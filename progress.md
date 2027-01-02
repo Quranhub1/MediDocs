@@ -1094,3 +1094,10 @@
 - The batch rejection test verifies the adapter submits the complete ordered statement list exactly once using libSQL `write` mode and propagates transaction failure without returning partial results.
 - These are mocked contract tests only. They validate adapter delegation and error handling; they do not prove the remote Turso service actually rolls back a failed transaction or handles concurrent writes. The guarded live integration probe remains unrun because no disposable database has been approved.
 - No production database, staging application route, D1 resource, Worker deployment, or R2/B2 object was touched.
+
+
+## 2027-01-02 — Execute expanded offline adapter test suite
+- Recreated the migration branch's adapter implementation and expanded test cases in an isolated local temporary directory and ran them with Node's built-in test runner.
+- Result: 8 tests passed, 0 failed. Coverage includes D1-shaped row/result conversion, write metadata, ordered batch delegation in libSQL `write` mode, invalid input rejection, null/missing first-row values, missing metadata defaults, and propagation of failed batch calls.
+- This offline run does not contact Turso and cannot establish remote transaction rollback or concurrency guarantees. GitHub Actions for the corresponding branch head was observed running; its final result must be checked separately.
+- No live database, production D1, staging storage route, Worker deployment, or R2/B2 object was touched.
