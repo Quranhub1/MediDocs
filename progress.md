@@ -1307,3 +1307,8 @@
 - Added public and administrator read rate limits to the Turso catalogue routes (180 public requests/minute and 60 admin index requests/minute per client IP). Updated route tests to account for Express middleware registration.
 - Public catalogue collection pages now return a cursor token and serve the previous cached page while a refresh is in progress; public routes use bounded browser cache headers, while the authenticated admin index remains private.
 - Latest CI run is queued/in progress against the corrected branch. Do not merge or deploy until tests, lint, production build and Worker bundle checks pass.
+
+
+## 2027-01-02 — Optimize Turso subtree deletion
+- Replaced the subtree-delete predicate using `substr(path, ...)` with an exact-path match plus an indexed lexicographic range (`path >= prefix/` and `path < prefix0`). This keeps descendant selection on the primary path index instead of applying a function to every row.
+- Added regression coverage for the range bounds. CI reruns are in progress for the latest branch head.
