@@ -65,7 +65,10 @@ jobs:
           const current = await api('GET', `${base}/settings`);
           const bindings = current.bindings || [];
           const byName = new Map(bindings.map(binding => [binding.name, binding]));
-          if (bindings.some(binding => binding.type === 'd1')) {\n            throw new Error('Staging still has a D1 resource binding; remove it before deployment.');\n          }\n          const required = [
+          if (bindings.some(binding => binding.type === 'd1')) {
+            throw new Error('Staging still has a D1 resource binding; remove it before deployment.');
+          }
+          const required = [
             ['MEDIDOCS_STAGING_READ_ONLY', 'plain_text', 'true'],
             ['TURSO_DATABASE_URL', 'plain_text', 'libsql://medidocs2-quranhub1.aws-us-west-2.turso.io'],
             ['TURSO_AUTH_TOKEN', 'secret_text'],
