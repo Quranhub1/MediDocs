@@ -1197,3 +1197,8 @@
 - Successful canonical upserts clear stale queued upsert/delete operations for the same path. A queued subtree delete rechecks canonical Firestore state before deleting; if the path has been recreated, it mirrors the current document instead.
 - Added a regression test that deliberately delays an older Turso write and verifies a newer update is applied afterward.
 - Remaining limitation: the serialization lock is process-local. Cross-instance ordering still needs a distributed concurrency/version strategy before running multiple application instances against the same catalogue.
+
+
+## 2027-01-02 — Fix lint warning in serialized retry worker
+- The process-lock changes passed the regression suite, but ESLint flagged a loop closure mutating the outer retry counter. Moved the completion result outside the serialized callback so the loop counter is updated after the callback returns.
+- A fresh full CI run is required for this lint correction.
