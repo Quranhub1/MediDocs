@@ -1034,3 +1034,10 @@
 - Read-only inspection of `medidocs-storage-gateway-staging` confirmed its R2 binding points to `medidocs-staging-files`, but its Backblaze settings point to the production bucket `medidocs-archive` at `s3.us-east-005.backblazeb2.com`.
 - Therefore staging tests must not exercise B2 upload, overwrite, deletion, inventory, or reconciliation paths. Before any such tests, provision a separate staging B2 bucket/account or disable B2 allocation in the staging ledger and verify that it cannot select the production bucket. The existing staging R2 bucket can be used for isolated R2-only tests.
 - No storage operation, Worker deployment, or secret change was performed during this audit.
+
+
+## 2027-01-02 — Add a guarded shared-production-Turso staging mode
+- Per the decision to reuse existing resources, added an explicit `MEDIDOCS_STAGING_READ_ONLY=true` guard to the migration-branch storage Worker. In this mode, only `GET /health` is allowed; every other request is rejected before creating the storage database adapter or reaching storage/document routes.
+- The health route performs a live `SELECT 1` against the configured Turso database. This permits staging connectivity verification against the existing `medidocs2` database without allowing staging to write to its production ledger.
+- This guard is opt-in and must be set on the staging Worker before deploying this branch there. The production Worker must not receive the staging-only flag. No Worker deployment or Cloudflare binding change has been performed yet.
+- Remaining requirement: supply the existing Turso auth token to the staging Worker as a secret through the user's local Wrangler session; Cloudflare does not reveal the value of an existing production secret, so it cannot be copied programmatically. Keep the token out of chat and terminal output.
