@@ -1237,3 +1237,10 @@
 - The workflow expects an existing GitHub Actions repository secret named `CLOUDFLARE_API_TOKEN`. The connected GitHub integration does not expose Actions secret metadata or values, so availability of that secret cannot be verified from this session. If absent, the workflow stops before any Cloudflare upload.
 - The workflow is manual-only and will become dispatchable after its PR is merged to the default branch. PR #97 remains draft and unmerged; no merge or deployment was performed. No D1 query/mutation, Turso write, R2 operation, or B2 operation was performed.
 - Next: verify the existing `CLOUDFLARE_API_TOKEN` repository secret is available in GitHub Actions, merge PR #97 only with explicit approval, then manually dispatch the staging workflow with `DEPLOY_READ_ONLY_STAGING`. Afterward verify `GET /health` and that all non-health paths return HTTP 503 before considering any storage-route test.
+
+
+## 2027-01-02 — Fix production startup import for Turso catalogue synchronization
+- The first Render deployment built successfully but the process exited during startup because `server.js` assigned the entire CommonJS export object from `resource-catalogue-sync.js` to a function variable.
+- Corrected the import to destructure `registerResourceCatalogueSyncRoutes` from the module exports, preserving the complete server entrypoint. The corrected file was committed as `197801081aa5804e725f993257404d7a235c2469`.
+- The initial corrective write was immediately restored from the preceding full `server.js` revision before any further deployment action; the final committed file is the full 188 KB entrypoint with only the import corrected.
+- Production redeployment and runtime verification are pending. D1 remains available for rollback; no D1 query/mutation, Turso write, R2 operation, or B2 operation was performed during this repair.
