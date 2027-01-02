@@ -1189,3 +1189,11 @@
 ## 2027-01-02 — Fix queue-aware thumbnail response lint error
 - CI found that the thumbnail endpoint's catch block referenced `documentPath` outside the scope where it was declared. Removed that unnecessary response field; the client already retains the document path.
 - Regression tests passed in the affected runs; lint stopped the production build on this single scope error. The correction is committed and a fresh full CI run is required.
+
+
+## 2027-01-02 — Serialize concurrent catalogue synchronization
+- Added a process-wide catalogue synchronization lock around canonical Firestore reads, Turso writes, subtree deletes, and retry-queue processing. This prevents two overlapping updates in the same server process from allowing an older Firestore snapshot to overwrite a newer mirror state.
+- Retry records are now persisted while holding the same lock as the failed operation, preventing a delayed failure from enqueueing a stale delete after a newer successful upsert.
+- Successful canonical upserts clear stale queued upsert/delete operations for the same path. A queued subtree delete rechecks canonical Firestore state before deleting; if the path has been recreated, it mirrors the current document instead.
+- Added a regression test that deliberately delays an older Turso write and verifies a newer update is applied afterward.
+- Remaining limitation: the serialization lock is process-local. Cross-instance ordering still needs a distributed concurrency/version strategy before running multiple application instances against the same catalogue.
