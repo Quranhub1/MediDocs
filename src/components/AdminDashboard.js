@@ -147,7 +147,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     totalSemesters: 0,
     totalUnits: 0
   });
-  const [loading] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [paystackPublicKey, setPaystackPublicKey] = useState('');
   const [paystackSecretKey, setPaystackSecretKey] = useState('');
@@ -258,7 +258,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
 
 
   const loadData = useCallback(async () => {
-    if (!currentUser) throw new Error('An authenticated administrator session is required to refresh the live catalogue.');
+    try {
+      if (!currentUser) throw new Error('An authenticated administrator session is required to refresh the live catalogue.');
     const token = await currentUser.getIdToken();
     const response = await fetch('/api/admin/resources/index', {
       cache: 'default',
