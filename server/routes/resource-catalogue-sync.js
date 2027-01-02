@@ -1,11 +1,20 @@
+const rateLimit = require('express-rate-limit');
+
 const RESOURCE_ROOT = 'RESOURCES_STUDYPEDIA';
+const resourceMirrorLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many catalogue synchronization requests. Please retry shortly.' }
+});
 
 function resourceDocumentPath(value) {
   if (typeof value !== 'string' || value.length > 1500) throw new Error('Invalid resource document path');
   const parts = value.split('/');
   const valid = parts[0] === RESOURCE_ROOT &&
     [2, 4, 6, 8].includes(parts.length) &&
-    parts.every((part) => /^[A-Za-z0-9_-]{1,180}$/.test(part)) &&
+    parts.every((part) => part !== '.' && part !== '..' && /^[^/\\\\\\u0000-\\\\u001f]{1,180}$/.test(part)) &&
     (parts.length < 4 || parts[2] === 'semesters') &&
     (parts.length < 6 || parts[4] === 'courseunits') &&
     (parts.length < 8 || parts[6] === 'documents');
@@ -83,7 +92,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
 
 function registerResourceCatalogueSyncRoutes(app, dependencies) {
   const sync = createResourceCatalogueSync(dependencies);
-  app.post('/api/admin/resources/mirror', async (req, res) => {
+  app.post('/api/admin/resources/mirror', resourceMirrorLimiter, async (req, res) => {
     try {
       const actor = await dependencies.authenticateAdminRequest(req, res);
       if (!actor) return;
