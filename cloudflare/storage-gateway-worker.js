@@ -1,5 +1,5 @@
 import { createClient } from "@libsql/client/web";
-import { createD1Adapter } from "./libsql-d1-adapter.mjs";
+import { createTursoStorageAdapter } from "./turso-storage-adapter.mjs";
 const enc = new TextEncoder();
 const MAX_BYTES = 50000000;
 const MAX_FREE_BUCKET_CAPACITY_BYTES = 10000000000;
@@ -54,18 +54,18 @@ const contentDisposition = (filename, download) => {
 };
 
 async function reserveCapacity(env, provider, bytes) {
-  const row = await env.MEDIDOCS_STORAGE_DB.prepare(
+  const row = await env.TURSO_DB.prepare(
     "UPDATE medidocs_storage_usage SET used_bytes = used_bytes + ?, updated_at = ? WHERE provider = ? AND used_bytes + ? <= capacity_bytes RETURNING provider, used_bytes, capacity_bytes"
   ).bind(bytes, new Date().toISOString(), provider, bytes).first();
   return row || null;
 }
 async function releaseCapacity(env, provider, bytes) {
-  await env.MEDIDOCS_STORAGE_DB.prepare(
+  await env.TURSO_DB.prepare(
     "UPDATE medidocs_storage_usage SET used_bytes = MAX(0, used_bytes - ?), updated_at = ? WHERE provider = ?"
   ).bind(bytes, new Date().toISOString(), provider).run();
 }
 async function usage(env) {
-  const result = await env.MEDIDOCS_STORAGE_DB.prepare(
+  const result = await env.TURSO_DB.prepare(
     "SELECT provider, used_bytes, capacity_bytes, updated_at FROM medidocs_storage_usage ORDER BY provider"
   ).all();
   return (result.results || []).map(row => ({
@@ -165,10 +165,10 @@ async function decryptCredentials(env, ciphertext, iv) {
 }
 const makeId = () => crypto.randomUUID();
 async function listRegistry(env) {
-  const accounts = await env.MEDIDOCS_STORAGE_DB.prepare(
+  const accounts = await env.TURSO_DB.prepare(
     "SELECT id,provider,label,account_email,status,priority,created_at,last_verified_at FROM medidocs_storage_accounts ORDER BY priority,created_at"
   ).all();
-  const buckets = await env.MEDIDOCS_STORAGE_DB.prepare(
+  const buckets = await env.TURSO_DB.prepare(
     "SELECT id,account_id,bucket_name,endpoint,region,capacity_bytes,used_bytes,reserved_bytes,inventory_status,inventory_object_count,inventory_bytes,inventory_checked_at,inventory_reason,enabled,priority FROM medidocs_storage_buckets ORDER BY priority,created_at"
   ).all();
   return {accounts:accounts.results||[],buckets:buckets.results||[]};
@@ -194,12 +194,12 @@ async function registerAccount(request,env) {
     fingerprint=await hash(enc.encode(String(body.keyId)));
     encrypted=await encryptCredentials(env,{keyId:String(body.keyId),applicationKey:String(body.applicationKey)});
   }
-  await env.MEDIDOCS_STORAGE_DB.batch([
-    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_accounts(id,provider,label,account_email,credential_ciphertext,credential_iv,credential_fingerprint,status,priority,created_at,updated_at,last_verified_at) VALUES(?,?,?,?,?,?,?, 'paused',?,?,?,NULL)")
+  await env.TURSO_DB.batch([
+    env.TURSO_DB.prepare("INSERT INTO medidocs_storage_accounts(id,provider,label,account_email,credential_ciphertext,credential_iv,credential_fingerprint,status,priority,created_at,updated_at,last_verified_at) VALUES(?,?,?,?,?,?,?, 'paused',?,?,?,NULL)")
       .bind(id,provider,label,provider==="backblaze-b2"?accountEmail:null,encrypted.ciphertext,encrypted.iv,fingerprint,Number(body.priority)||100,now,now),
-    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_buckets(id,account_id,bucket_name,endpoint,region,capacity_bytes,used_bytes,reserved_bytes,enabled,priority,created_at,updated_at) VALUES(?,?,?,?,?,?,0,0,1,?,?,?)")
+    env.TURSO_DB.prepare("INSERT INTO medidocs_storage_buckets(id,account_id,bucket_name,endpoint,region,capacity_bytes,used_bytes,reserved_bytes,enabled,priority,created_at,updated_at) VALUES(?,?,?,?,?,?,0,0,1,?,?,?)")
       .bind(bucketId,id,bucketName,endpoint||null,region||null,capacity,Number(body.priority)||100,now,now),
-    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,details_json,created_at) VALUES(?,?,?,?,?,?)")
+    env.TURSO_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,details_json,created_at) VALUES(?,?,?,?,?,?)")
       .bind(makeId(),"account.bucket.registered",id,bucketId,JSON.stringify({provider,label,bucketName}),now)
   ]);
   return json({success:true,account:{id,provider,label,status:"paused"},bucket:{id:bucketId,bucketName,capacityBytes:capacity}},201);
@@ -207,25 +207,25 @@ async function registerAccount(request,env) {
 async function selectBuckets(env, bytes, requestedBucketId) {
   const base="SELECT b.*,a.provider,a.id AS account_id,a.credential_ciphertext,a.credential_iv,a.status AS account_status FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id ";
   if(requestedBucketId) {
-    const result=await env.MEDIDOCS_STORAGE_DB.prepare(
+    const result=await env.TURSO_DB.prepare(
       base+"WHERE b.id=? AND ((a.provider='cloudflare-r2' AND b.bucket_name='medidocs-files') OR (a.provider='backblaze-b2' AND b.bucket_name='medidocs-archive')) AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes"
     ).bind(requestedBucketId,bytes).all();
     return result.results||[];
   }
   // Atomically alternate preferred provider for each new object. Replacements
   // and thumbnails pass an explicit bucketId and stay beside their source PDF.
-  await env.MEDIDOCS_STORAGE_DB.prepare(
+  await env.TURSO_DB.prepare(
     "CREATE TABLE IF NOT EXISTS medidocs_storage_allocator (id TEXT PRIMARY KEY, next_provider TEXT NOT NULL CHECK(next_provider IN ('cloudflare-r2','backblaze-b2')), updated_at TEXT NOT NULL)"
   ).run();
   const now=new Date().toISOString();
-  await env.MEDIDOCS_STORAGE_DB.prepare(
+  await env.TURSO_DB.prepare(
     "INSERT OR IGNORE INTO medidocs_storage_allocator(id,next_provider,updated_at) VALUES('primary',COALESCE((SELECT CASE WHEN provider='cloudflare-r2' THEN 'backblaze-b2' ELSE 'cloudflare-r2' END FROM medidocs_storage_objects WHERE state='ready' AND visibility='private' ORDER BY created_at DESC LIMIT 1),'cloudflare-r2'),?)"
   ).bind(now).run();
-  const allocation=await env.MEDIDOCS_STORAGE_DB.prepare(
+  const allocation=await env.TURSO_DB.prepare(
     "UPDATE medidocs_storage_allocator SET next_provider=CASE WHEN next_provider='cloudflare-r2' THEN 'backblaze-b2' ELSE 'cloudflare-r2' END,updated_at=? WHERE id='primary' RETURNING next_provider"
   ).bind(now).first();
   const preferredProvider=allocation?.next_provider==='backblaze-b2'?'cloudflare-r2':'backblaze-b2';
-  const result=await env.MEDIDOCS_STORAGE_DB.prepare(
+  const result=await env.TURSO_DB.prepare(
     base+"WHERE ((a.provider='cloudflare-r2' AND b.bucket_name='medidocs-files') OR (a.provider='backblaze-b2' AND b.bucket_name='medidocs-archive')) AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes ORDER BY CASE WHEN a.provider=? THEN 0 ELSE 1 END,b.priority,a.priority,b.used_bytes*1.0/MAX(b.capacity_bytes,1),b.created_at"
   ).bind(bytes,preferredProvider).all();
   return result.results||[];
@@ -233,15 +233,15 @@ async function selectBuckets(env, bytes, requestedBucketId) {
 async function rollbackPendingUpload(env,existing,bucket,key,objectId,reservedBytes,previousUpdatedAt) {
   const now=new Date().toISOString();
   const transition=existing
-    ? env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE id=? AND object_key=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+    ? env.TURSO_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE id=? AND object_key=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
         .bind(previousUpdatedAt,objectId,key,bucket.id)
-    : env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE id=? AND object_key=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+    : env.TURSO_DB.prepare("DELETE FROM medidocs_storage_objects WHERE id=? AND object_key=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
         .bind(objectId,key,bucket.id);
-  const results=await env.MEDIDOCS_STORAGE_DB.batch([
+  const results=await env.TURSO_DB.batch([
     transition,
-    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),updated_at=? WHERE id=? AND changes()=1")
+    env.TURSO_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),updated_at=? WHERE id=? AND changes()=1")
       .bind(reservedBytes,now,bucket.id),
-    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
+    env.TURSO_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
       .bind(makeId(),"object.upload.rejected",bucket.account_id,bucket.id,objectId,0,JSON.stringify({key,reason:"provider_rejected_before_acceptance"}),now)
   ]);
   return Number(results?.[0]?.meta?.changes||0)===1 && Number(results?.[1]?.meta?.changes||0)===1;
@@ -270,7 +270,7 @@ async function s3CompatibleFetch(method,bucket,key,credentials,body,range,queryS
 }
 
 async function verifyAccount(env,accountId) {
-  const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT a.id,a.provider,a.credential_ciphertext,a.credential_iv,b.id AS bucket_id,b.bucket_name,b.endpoint,b.region FROM medidocs_storage_accounts a JOIN medidocs_storage_buckets b ON b.account_id=a.id WHERE a.id=? LIMIT 1").bind(accountId).first();
+  const row=await env.TURSO_DB.prepare("SELECT a.id,a.provider,a.credential_ciphertext,a.credential_iv,b.id AS bucket_id,b.bucket_name,b.endpoint,b.region FROM medidocs_storage_accounts a JOIN medidocs_storage_buckets b ON b.account_id=a.id WHERE a.id=? LIMIT 1").bind(accountId).first();
   if(!row) return json({success:false,error:"Storage account not found."},404);
   try {
     let credentials=null;
@@ -295,14 +295,14 @@ async function verifyAccount(env,accountId) {
       if(!versioning.ok) throw new Error("IDrive e2 bucket versioning check returned HTTP "+versioning.status+".");
       const versioningXml=await versioning.text();
       if(xmlValue(versioningXml,"Status").toLowerCase()!=="enabled") {
-        await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_accounts SET status='paused',last_verified_at=?,updated_at=? WHERE id=?").bind(now,now,accountId).run();
+        await env.TURSO_DB.prepare("UPDATE medidocs_storage_accounts SET status='paused',last_verified_at=?,updated_at=? WHERE id=?").bind(now,now,accountId).run();
         return json({success:true,verified:true,accountId,status:"paused",allocationEnabled:false,reason:"Enable S3 bucket versioning in IDrive e2, then verify again. Version history is required for safe overwrite and deletion accounting."});
       }
     }
-    await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_accounts SET status='active',last_verified_at=?,updated_at=? WHERE id=?").bind(now,now,accountId).run();
+    await env.TURSO_DB.prepare("UPDATE medidocs_storage_accounts SET status='active',last_verified_at=?,updated_at=? WHERE id=?").bind(now,now,accountId).run();
     return json({success:true,verified:true,accountId,lastVerifiedAt:now});
   } catch(error) {
-    await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_accounts SET status='invalid',updated_at=? WHERE id=?").bind(new Date().toISOString(),accountId).run();
+    await env.TURSO_DB.prepare("UPDATE medidocs_storage_accounts SET status='invalid',updated_at=? WHERE id=?").bind(new Date().toISOString(),accountId).run();
     return json({success:false,verified:false,error:error?.message||"Storage account verification failed."},400);
   }
 }
@@ -321,7 +321,7 @@ async function publicAsset(request,env,url) {
 
   // Check authorization state in Turso before every cache lookup. A visibility
   // downgrade or object replacement therefore blocks old cached URLs too.
-  const row=await env.MEDIDOCS_STORAGE_DB.prepare(
+  const row=await env.TURSO_DB.prepare(
     "SELECT o.object_key,o.provider,o.bucket_id,o.size_bytes,o.content_type,o.etag,o.updated_at,o.visibility,o.state,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready' AND o.visibility='public' AND o.updated_at=? AND b.enabled=1 AND a.status='active' LIMIT 1"
   ).bind(key,version).first();
   if(!row) return json({success:false,error:"Public asset not found."},404);
@@ -389,15 +389,15 @@ async function beginPendingUpload(env,existing,bucket,key,bytes,request,visibili
   const contentType=request.headers.get("content-type")||"application/octet-stream";
   const reservedBytes=Math.max(0,bytes.byteLength-oldSize);
   const pendingStatement=existing
-    ? env.MEDIDOCS_STORAGE_DB.prepare(
+    ? env.TURSO_DB.prepare(
         "UPDATE medidocs_storage_objects SET state='pending',pending_previous_updated_at=updated_at,pending_size_bytes=?,pending_content_type=?,pending_visibility=?,pending_reserved_bytes=?,updated_at=? WHERE id=? AND object_key=? AND state='ready' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND ((a.provider='cloudflare-r2' AND b.bucket_name='medidocs-files') OR (a.provider='backblaze-b2' AND b.bucket_name='medidocs-archive')) AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes)"
       ).bind(bytes.byteLength,contentType,visibility,reservedBytes,now,existing.id,key,bucket.id,reservedBytes)
-    : env.MEDIDOCS_STORAGE_DB.prepare(
+    : env.TURSO_DB.prepare(
         "INSERT INTO medidocs_storage_objects(id,provider,account_id,bucket_id,object_key,size_bytes,content_type,visibility,state,created_at,updated_at,pending_size_bytes,pending_content_type,pending_visibility,pending_reserved_bytes,pending_previous_updated_at) SELECT ?,?,?,?,?,0,?,'private','pending',?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=? AND ((a.provider='cloudflare-r2' AND b.bucket_name='medidocs-files') OR (a.provider='backblaze-b2' AND b.bucket_name='medidocs-archive')) AND b.enabled=1 AND a.status='active' AND b.inventory_status='verified' AND b.used_bytes+b.reserved_bytes+?<=b.capacity_bytes)"
       ).bind(objectId,bucket.provider,bucket.account_id,bucket.id,key,contentType,now,now,bytes.byteLength,contentType,visibility,reservedBytes,bucket.id,reservedBytes);
-  const results=await env.MEDIDOCS_STORAGE_DB.batch([
+  const results=await env.TURSO_DB.batch([
     pendingStatement,
-    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=reserved_bytes+?,updated_at=? WHERE id=? AND changes()=1")
+    env.TURSO_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=reserved_bytes+?,updated_at=? WHERE id=? AND changes()=1")
       .bind(reservedBytes,now,bucket.id)
   ]);
   return Number(results?.[0]?.meta?.changes||0)===1 && Number(results?.[1]?.meta?.changes||0)===1;
@@ -406,10 +406,10 @@ async function beginPendingUpload(env,existing,bucket,key,bytes,request,visibili
 
 async function rollbackPendingDelete(env,row,reason) {
   const now=new Date().toISOString();
-  const results=await env.MEDIDOCS_STORAGE_DB.batch([
-    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',pending_operation='upload',pending_previous_updated_at=NULL,updated_at=? WHERE id=? AND state='pending' AND pending_operation='delete' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+  const results=await env.TURSO_DB.batch([
+    env.TURSO_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',pending_operation='upload',pending_previous_updated_at=NULL,updated_at=? WHERE id=? AND state='pending' AND pending_operation='delete' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
       .bind(row.pending_previous_updated_at||row.updated_at, row.id,row.bucket_id),
-    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
+    env.TURSO_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
       .bind(makeId(),"object.delete.rejected",row.account_id,row.bucket_id,row.id,0,JSON.stringify({key:row.object_key,reason}),now)
   ]);
   return Number(results?.[0]?.meta?.changes||0)===1;
@@ -417,18 +417,18 @@ async function rollbackPendingDelete(env,row,reason) {
 async function finalizePendingDelete(env,row,reason) {
   const now=new Date().toISOString();
   const size=Number(row.size_bytes||0);
-  const results=await env.MEDIDOCS_STORAGE_DB.batch([
-    env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE id=? AND state='pending' AND pending_operation='delete' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+  const results=await env.TURSO_DB.batch([
+    env.TURSO_DB.prepare("DELETE FROM medidocs_storage_objects WHERE id=? AND state='pending' AND pending_operation='delete' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
       .bind(row.id,row.bucket_id),
-    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET used_bytes=MAX(0,used_bytes-?),updated_at=? WHERE id=? AND changes()=1")
+    env.TURSO_DB.prepare("UPDATE medidocs_storage_buckets SET used_bytes=MAX(0,used_bytes-?),updated_at=? WHERE id=? AND changes()=1")
       .bind(size,now,row.bucket_id),
-    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
+    env.TURSO_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
       .bind(makeId(),"object.deleted",row.account_id,row.bucket_id,row.id,-size,JSON.stringify({key:row.object_key,sizeBytes:size,reason}),now)
   ]);
   return Number(results?.[0]?.meta?.changes||0)===1 && Number(results?.[1]?.meta?.changes||0)===1;
 }
 async function deleteDynamicObject(env,key,providerVersionId=null) {
-  const row=await env.MEDIDOCS_STORAGE_DB.prepare(
+  const row=await env.TURSO_DB.prepare(
     "SELECT o.*,b.bucket_name,b.endpoint,b.region,b.inventory_scan_id,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready'"
   ).bind(key).first();
   if(!row) return json({success:false,error:"Ready object not found in storage ledger."},404);
@@ -436,7 +436,7 @@ async function deleteDynamicObject(env,key,providerVersionId=null) {
   if(row.inventory_scan_id) return json({success:false,error:"Provider inventory is in progress; deletion is paused until the scan completes."},409);
   if(isVersionedS3Provider(row.provider)) return providerVersionId?deleteB2Version(env,row,key,providerVersionId):json({success:false,error:"Versioned S3 buckets require an exact noncurrent provider versionId; name-only deletion is disabled."},409);
   const previousVersion=row.updated_at;
-  const locked=await env.MEDIDOCS_STORAGE_DB.prepare(
+  const locked=await env.TURSO_DB.prepare(
     "UPDATE medidocs_storage_objects SET state='pending',pending_operation='delete',pending_previous_updated_at=updated_at,updated_at=? WHERE id=? AND state='ready' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=medidocs_storage_objects.bucket_id AND inventory_scan_id IS NULL)"
   ).bind(new Date().toISOString(),row.id).run();
   if(Number(locked?.meta?.changes||0)!==1) return json({success:false,error:"Object changed before deletion could start. Refresh its state."},409);
@@ -472,24 +472,24 @@ async function deleteDynamicObject(env,key,providerVersionId=null) {
 
 async function finalizeB2VersionDelete(env,row,reason) {
   const now=new Date().toISOString();
-  const results=await env.MEDIDOCS_STORAGE_DB.batch([
-    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_object_versions SET state='deleted',updated_at=? WHERE id=? AND state='pending_delete' AND is_latest=0").bind(now,row.id),
-    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET used_bytes=MAX(0,used_bytes-?),updated_at=? WHERE id=? AND changes()=1").bind(Number(row.size_bytes||0),now,row.bucket_id),
-    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1").bind(makeId(),"object.version.deleted",row.account_id,row.bucket_id,row.object_id||null,-Number(row.size_bytes||0),JSON.stringify({key:row.object_key,providerVersionId:row.provider_version_id,reason}),now)
+  const results=await env.TURSO_DB.batch([
+    env.TURSO_DB.prepare("UPDATE medidocs_storage_object_versions SET state='deleted',updated_at=? WHERE id=? AND state='pending_delete' AND is_latest=0").bind(now,row.id),
+    env.TURSO_DB.prepare("UPDATE medidocs_storage_buckets SET used_bytes=MAX(0,used_bytes-?),updated_at=? WHERE id=? AND changes()=1").bind(Number(row.size_bytes||0),now,row.bucket_id),
+    env.TURSO_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1").bind(makeId(),"object.version.deleted",row.account_id,row.bucket_id,row.object_id||null,-Number(row.size_bytes||0),JSON.stringify({key:row.object_key,providerVersionId:row.provider_version_id,reason}),now)
   ]);
   return Number(results?.[0]?.meta?.changes||0)===1&&Number(results?.[1]?.meta?.changes||0)===1&&Number(results?.[2]?.meta?.changes||0)===1;
 }
 async function rollbackB2VersionDelete(env,row,reason) {
   const now=new Date().toISOString();
-  const results=await env.MEDIDOCS_STORAGE_DB.batch([
-    env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_object_versions SET state='ready',updated_at=? WHERE id=? AND state='pending_delete' AND is_latest=0").bind(now,row.id),
-    env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1").bind(makeId(),"object.version.delete_rejected",row.account_id,row.bucket_id,row.object_id||null,0,JSON.stringify({key:row.object_key,providerVersionId:row.provider_version_id,reason}),now)
+  const results=await env.TURSO_DB.batch([
+    env.TURSO_DB.prepare("UPDATE medidocs_storage_object_versions SET state='ready',updated_at=? WHERE id=? AND state='pending_delete' AND is_latest=0").bind(now,row.id),
+    env.TURSO_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1").bind(makeId(),"object.version.delete_rejected",row.account_id,row.bucket_id,row.object_id||null,0,JSON.stringify({key:row.object_key,providerVersionId:row.provider_version_id,reason}),now)
   ]);
   return Number(results?.[0]?.meta?.changes||0)===1;
 }
 async function deleteB2Version(env,logicalRow,key,providerVersionId) {
   if(!providerVersionId||providerVersionId.length>1024) return json({success:false,error:"A valid exact provider versionId is required."},400);
-  const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT v.*,a.provider,b.bucket_name,b.endpoint,b.region,b.inventory_scan_id,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_object_versions v JOIN medidocs_storage_buckets b ON b.id=v.bucket_id JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE v.bucket_id=? AND v.object_key=? AND v.provider_version_id=? AND v.state='ready'").bind(logicalRow.bucket_id,key,providerVersionId).first();
+  const row=await env.TURSO_DB.prepare("SELECT v.*,a.provider,b.bucket_name,b.endpoint,b.region,b.inventory_scan_id,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_object_versions v JOIN medidocs_storage_buckets b ON b.id=v.bucket_id JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE v.bucket_id=? AND v.object_key=? AND v.provider_version_id=? AND v.state='ready'").bind(logicalRow.bucket_id,key,providerVersionId).first();
   if(!row) return json({success:false,error:"Ready provider version not found in the version ledger."},404);
   if(row.account_status!=="active") return json({success:false,error:"Storage account is not active."},409);
   if(row.inventory_scan_id) return json({success:false,error:"Provider inventory is in progress; version deletion is paused."},409);
@@ -501,7 +501,7 @@ async function deleteB2Version(env,logicalRow,key,providerVersionId) {
     return json({success:false,error:"Backblaze credentials could not be decrypted; deletion was not sent."},503);
   }
   if(!credentials) return json({success:false,error:"Backblaze credentials are unavailable; deletion was not sent."},503);
-  const locked=await env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_object_versions SET state='pending_delete',updated_at=? WHERE id=? AND state='ready' AND is_latest=0 AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=? AND inventory_scan_id IS NULL)").bind(new Date().toISOString(),row.id,row.bucket_id).run();
+  const locked=await env.TURSO_DB.prepare("UPDATE medidocs_storage_object_versions SET state='pending_delete',updated_at=? WHERE id=? AND state='ready' AND is_latest=0 AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=? AND inventory_scan_id IS NULL)").bind(new Date().toISOString(),row.id,row.bucket_id).run();
   if(Number(locked?.meta?.changes||0)!==1) return json({success:false,error:"Provider version changed before deletion could start. Refresh its state."},409);
   let response;
   try { response=await s3CompatibleFetch("DELETE",row,key,credentials,null,null,"versionId="+encodeURIComponent(providerVersionId)); }
@@ -517,13 +517,13 @@ async function deleteB2Version(env,logicalRow,key,providerVersionId) {
 }
 async function reconcileB2VersionDelete(request,env) {
   if(request.method==="GET") {
-    const rows=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT id,bucket_id,object_id,object_key,provider_version_id,size_bytes,updated_at FROM medidocs_storage_object_versions WHERE state='pending_delete' ORDER BY updated_at LIMIT 200").all();
+    const rows=await env.TURSO_DB.prepare("SELECT id,bucket_id,object_id,object_key,provider_version_id,size_bytes,updated_at FROM medidocs_storage_object_versions WHERE state='pending_delete' ORDER BY updated_at LIMIT 200").all();
     return json({success:true,pendingVersions:rows.results||[]});
   }
   if(request.method!=="POST") return json({success:false,error:"Method not allowed."},405);
   const body=await request.json(),id=String(body.versionRecordId||"");
   if(!id) return json({success:false,error:"versionRecordId is required."},400);
-  const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT v.*,a.provider,b.bucket_name,b.endpoint,b.region,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_object_versions v JOIN medidocs_storage_buckets b ON b.id=v.bucket_id JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE v.id=? AND v.state='pending_delete' AND v.is_latest=0").bind(id).first();
+  const row=await env.TURSO_DB.prepare("SELECT v.*,a.provider,b.bucket_name,b.endpoint,b.region,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_object_versions v JOIN medidocs_storage_buckets b ON b.id=v.bucket_id JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE v.id=? AND v.state='pending_delete' AND v.is_latest=0").bind(id).first();
   if(!row) return json({success:false,error:"Pending historical version deletion not found."},404);
   const credentials=row.credential_ciphertext?await decryptCredentials(env,row.credential_ciphertext,row.credential_iv):(row.bucket_id==="b2-primary-bucket"&&env.B2_KEY_ID&&env.B2_APPLICATION_KEY?{keyId:env.B2_KEY_ID,applicationKey:env.B2_APPLICATION_KEY}:null);
   if(!credentials) return json({success:false,error:"Backblaze credentials are unavailable; pending state and bytes are unchanged."},503);
@@ -554,22 +554,22 @@ async function dynamicObject(request,env,url) {
     const bytes=await request.arrayBuffer();
     if(!bytes.byteLength||bytes.byteLength>MAX_BYTES) return json({success:false,error:"Upload must be non-empty and no larger than 50 MB."},413);
 
-    const existing=await env.MEDIDOCS_STORAGE_DB.prepare(
+    const existing=await env.TURSO_DB.prepare(
       "SELECT id,provider,account_id,bucket_id,size_bytes,state,updated_at FROM medidocs_storage_objects WHERE object_key=? LIMIT 1"
     ).bind(key).first();
     if(existing?.state==="pending") return json({success:false,error:"This object is already being updated. Retry shortly."},409);
     if(existing) return json({success:false,error:"Storage object keys are immutable. Use a new unique key for every replacement."},409);
     let previous=null;
     if(replaceKey) {
-      previous=await env.MEDIDOCS_STORAGE_DB.prepare(
+      previous=await env.TURSO_DB.prepare(
         "SELECT id,provider,account_id,bucket_id,size_bytes,state,visibility,document_path FROM medidocs_storage_objects WHERE object_key=? LIMIT 1"
       ).bind(replaceKey).first();
       if(!previous || previous.state!=="ready" || previous.visibility!=="private" || previous.document_path!==documentPath) return json({success:false,error:"The previous document object is not ready or is not linked to this document. Refresh the document before replacing it."},409);
-      const bucketState=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT inventory_scan_id FROM medidocs_storage_buckets WHERE id=?").bind(previous.bucket_id).first();
+      const bucketState=await env.TURSO_DB.prepare("SELECT inventory_scan_id FROM medidocs_storage_buckets WHERE id=?").bind(previous.bucket_id).first();
       if(bucketState?.inventory_scan_id) return json({success:false,error:"Storage inventory is running for this bucket. Retry replacement after it completes."},409);
     }
     if(documentPath && !previous) {
-      const linked=await env.MEDIDOCS_STORAGE_DB.prepare(
+      const linked=await env.TURSO_DB.prepare(
         "SELECT id,object_key FROM medidocs_storage_objects WHERE document_path=? AND visibility='private' AND state='ready' LIMIT 1"
       ).bind(documentPath).first();
       if(linked) return json({success:false,error:"This document already has a managed storage object. Refresh its current storage key before replacing it.",existingObjectId:linked.id},409);
@@ -593,7 +593,7 @@ async function dynamicObject(request,env,url) {
         // uniqueness race from a committed batch whose response was lost.
         let current=null;
         try {
-          current=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT state FROM medidocs_storage_objects WHERE object_key=? LIMIT 1").bind(key).first();
+          current=await env.TURSO_DB.prepare("SELECT state FROM medidocs_storage_objects WHERE object_key=? LIMIT 1").bind(key).first();
         } catch {}
         if(current&&current.state!=="pending") return json({success:false,error:"An upload for this object already started or completed. Check its current version before retrying."},409);
         return json({success:false,error:"Unable to confirm the upload reservation state. Check this same object key before retrying; do not use a different key.",objectId,reconciliationRequired:Boolean(current)},503);
@@ -640,27 +640,27 @@ async function dynamicObject(request,env,url) {
         const now=new Date().toISOString();
         const finalizeStatements=[];
         if(previous) finalizeStatements.push(
-          env.MEDIDOCS_STORAGE_DB.prepare(
+          env.TURSO_DB.prepare(
             "UPDATE medidocs_storage_objects SET document_path=NULL,updated_at=? WHERE id=? AND object_key=? AND document_path=? AND state='ready' AND bucket_id=? AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=? AND inventory_scan_id IS NULL)"
           ).bind(now,previous.id,replaceKey,documentPath,previous.bucket_id,previous.bucket_id)
         );
         finalizeStatements.push(
-          env.MEDIDOCS_STORAGE_DB.prepare(
+          env.TURSO_DB.prepare(
             "UPDATE medidocs_storage_objects SET provider=?,account_id=?,bucket_id=?,size_bytes=?,content_type=?,etag=?,visibility=?,document_path=?,state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE object_key=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)"+(previous?" AND changes()=1":"")
           ).bind(bucket.provider,bucket.account_id,bucket.id,bytes.byteLength,request.headers.get("content-type")||"application/octet-stream",result.etag,url.searchParams.get("visibility")==="public"?"public":"private",documentPath||null,now,key,bucket.id),
-          env.MEDIDOCS_STORAGE_DB.prepare(
+          env.TURSO_DB.prepare(
             "UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=? AND changes()=1"
           ).bind(reserveBytes,usageDelta,now,bucket.id),
-          env.MEDIDOCS_STORAGE_DB.prepare(
+          env.TURSO_DB.prepare(
             "INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1"
           ).bind(makeId(),previous?"object.replaced":(existing?"object.overwritten":"object.uploaded"),bucket.account_id,bucket.id,objectId,usageDelta,JSON.stringify({key,previousKey:replaceKey||null,previousObjectId:previous?.id||null,previousSizeBytes:oldSize,newSizeBytes:bytes.byteLength,previousObjectRetained:Boolean(previous)}),now)
         );
         if(isVersionedS3Provider(bucket.provider)) finalizeStatements.push(
-          env.MEDIDOCS_STORAGE_DB.prepare(
+          env.TURSO_DB.prepare(
             "INSERT INTO medidocs_storage_object_versions(id,bucket_id,object_id,object_key,provider_version_id,size_bytes,etag,is_latest,is_delete_marker,last_modified,state,created_at,updated_at) SELECT ?,?,?,?,?,?,?,1,0,NULL,'ready',?,? WHERE changes()=1"
           ).bind(makeId(),bucket.id,objectId,key,result.providerVersionId,bytes.byteLength,result.etag||null,now,now)
         );
-        const finalized=await env.MEDIDOCS_STORAGE_DB.batch(finalizeStatements);
+        const finalized=await env.TURSO_DB.batch(finalizeStatements);
         const offset=previous?1:0;
         if((previous&&Number(finalized?.[0]?.meta?.changes||0)!==1)||Number(finalized?.[offset]?.meta?.changes||0)!==1||Number(finalized?.[offset+1]?.meta?.changes||0)!==1||(isVersionedS3Provider(bucket.provider)&&Number(finalized?.[offset+3]?.meta?.changes||0)!==1)) return json({success:false,error:"The provider accepted the upload, but document replacement or version-ledger finalization was not fully committed. The object remains under reconciliation; do not retry with a different key.",objectId,reconciliationRequired:true},503);
         const isPublic=url.searchParams.get("visibility")==="public";
@@ -689,7 +689,7 @@ async function dynamicObject(request,env,url) {
   }
   if(request.method==="DELETE") return deleteDynamicObject(env,key,url.searchParams.get("versionId"));
   if(request.method==="GET") {
-    const row=await env.MEDIDOCS_STORAGE_DB.prepare(
+    const row=await env.TURSO_DB.prepare(
       "SELECT o.*,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv,a.provider AS account_provider FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.object_key=? AND o.state='ready' AND (? IS NULL OR o.id=?)"
     ).bind(key,url.searchParams.get("objectId")||null,url.searchParams.get("objectId")||null).first();
     if(!row) return json({success:false,error:"Object not found in storage ledger."},404);
@@ -760,16 +760,16 @@ async function inventoryBucket(request,env) {
   const bucketId=String(body.bucketId||"");
   const action=String(body.action||"");
   if(!bucketId||!["start","continue"].includes(action)) return json({success:false,error:"bucketId and action (start or continue) are required."},400);
-  let row=await env.MEDIDOCS_STORAGE_DB.prepare(
+  let row=await env.TURSO_DB.prepare(
     "SELECT b.*,a.provider,a.status AS account_status,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_buckets b JOIN medidocs_storage_accounts a ON a.id=b.account_id WHERE b.id=?"
   ).bind(bucketId).first();
   if(!row) return json({success:false,error:"Storage bucket not found."},404);
   if(row.account_status!=="active"||!row.enabled) return json({success:false,error:"Only enabled buckets on active accounts can be inventoried."},409);
   if(action==="start") {
-    const pending=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT (SELECT COUNT(*) FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending')+(SELECT COUNT(*) FROM medidocs_storage_object_versions WHERE bucket_id=? AND state='pending_delete') AS count").bind(bucketId,bucketId).first();
+    const pending=await env.TURSO_DB.prepare("SELECT (SELECT COUNT(*) FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending')+(SELECT COUNT(*) FROM medidocs_storage_object_versions WHERE bucket_id=? AND state='pending_delete') AS count").bind(bucketId,bucketId).first();
     if(Number(pending?.count||0)>0||Number(row.reserved_bytes||0)>0) return json({success:false,error:"Resolve pending uploads and reservations before starting provider inventory."},409);
     const scanId=makeId(), now=new Date().toISOString();
-    const started=await env.MEDIDOCS_STORAGE_DB.prepare(
+    const started=await env.TURSO_DB.prepare(
       "UPDATE medidocs_storage_buckets SET inventory_status='pending',inventory_object_count=0,inventory_bytes=0,inventory_checked_at=NULL,inventory_reason='Provider inventory scan in progress',inventory_scan_id=?,inventory_scan_cursor=NULL,inventory_scan_object_count=0,inventory_scan_bytes=0,inventory_scan_started_at=?,updated_at=? WHERE id=? AND enabled=1 AND reserved_bytes=0 AND NOT EXISTS (SELECT 1 FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending') AND NOT EXISTS (SELECT 1 FROM medidocs_storage_object_versions WHERE bucket_id=? AND state='pending_delete')"
     ).bind(scanId,now,now,bucketId,bucketId,bucketId).run();
     if(Number(started?.meta?.changes||0)!==1) return json({success:false,error:"Bucket changed before inventory scan could start. Refresh registry state."},409);
@@ -798,15 +798,15 @@ async function inventoryBucket(request,env) {
         const values=chunk.map(()=>"(?,?,?,?,?,?,?,?,?)").join(",");
         const args=[];
         for(const entry of chunk) args.push(row.inventory_scan_id,bucketId,entry.key,entry.versionId,entry.size,entry.etag||null,entry.isLatest?1:0,entry.isDeleteMarker?1:0,entry.lastModified);
-        statements.push(env.MEDIDOCS_STORAGE_DB.prepare(
+        statements.push(env.TURSO_DB.prepare(
           "INSERT INTO medidocs_storage_version_inventory(scan_id,bucket_id,object_key,provider_version_id,size_bytes,etag,is_latest,is_delete_marker,last_modified) VALUES "+values+" ON CONFLICT(scan_id,bucket_id,object_key,provider_version_id) DO NOTHING"
         ).bind(...args));
       }
     }
-    statements.push(env.MEDIDOCS_STORAGE_DB.prepare(
+    statements.push(env.TURSO_DB.prepare(
       "UPDATE medidocs_storage_buckets SET inventory_scan_cursor=?,inventory_scan_object_count=?,inventory_scan_bytes=?,inventory_reason='Provider inventory scan in progress',updated_at=? WHERE id=? AND inventory_scan_id=? AND inventory_scan_cursor IS ?"
     ).bind(page.cursor,totalCount,totalBytes,now,bucketId,row.inventory_scan_id,row.inventory_scan_cursor??null));
-    const results=await env.MEDIDOCS_STORAGE_DB.batch(statements);
+    const results=await env.TURSO_DB.batch(statements);
     const cursorResult=results?.[results.length-1];
     if(Number(cursorResult?.meta?.changes||0)!==1) return json({success:false,error:"Inventory page was superseded by another scan request. Refresh state."},409);
     return json({success:true,complete:false,scanId:row.inventory_scan_id,pageObjects:page.count,totalObjects:totalCount,totalBytes,nextAction:"continue"});
@@ -819,31 +819,31 @@ async function inventoryBucket(request,env) {
       const values=chunk.map(()=>"(?,?,?,?,?,?,?,?,?)").join(",");
       const args=[];
       for(const entry of chunk) args.push(row.inventory_scan_id,bucketId,entry.key,entry.versionId,entry.size,entry.etag||null,entry.isLatest?1:0,entry.isDeleteMarker?1:0,entry.lastModified);
-      statements.push(env.MEDIDOCS_STORAGE_DB.prepare(
+      statements.push(env.TURSO_DB.prepare(
         "INSERT INTO medidocs_storage_version_inventory(scan_id,bucket_id,object_key,provider_version_id,size_bytes,etag,is_latest,is_delete_marker,last_modified) VALUES "+values+" ON CONFLICT(scan_id,bucket_id,object_key,provider_version_id) DO NOTHING"
       ).bind(...args));
     }
     finalCursor="__finalizing__";
-    statements.push(env.MEDIDOCS_STORAGE_DB.prepare(
+    statements.push(env.TURSO_DB.prepare(
       "UPDATE medidocs_storage_buckets SET inventory_scan_cursor=?,inventory_scan_object_count=?,inventory_scan_bytes=?,updated_at=? WHERE id=? AND inventory_scan_id=? AND inventory_scan_cursor IS ?"
     ).bind(finalCursor,totalCount,totalBytes,now,bucketId,row.inventory_scan_id,row.inventory_scan_cursor??null));
-    const staged=await env.MEDIDOCS_STORAGE_DB.batch(statements);
+    const staged=await env.TURSO_DB.batch(statements);
     if(Number(staged?.[staged.length-1]?.meta?.changes||0)!==1) return json({success:false,error:"Final inventory page was superseded by another scan request. Refresh state."},409);
   }
   let ledger,matched,reason,details;
   if(isVersionedS3Provider(row.provider)) {
-    const exact=await env.MEDIDOCS_STORAGE_DB.prepare(
+    const exact=await env.TURSO_DB.prepare(
       "SELECT (SELECT COUNT(*) FROM medidocs_storage_version_inventory WHERE scan_id=? AND bucket_id=?) AS provider_count,(SELECT COALESCE(SUM(size_bytes),0) FROM medidocs_storage_version_inventory WHERE scan_id=? AND bucket_id=?) AS provider_bytes,(SELECT COUNT(*) FROM medidocs_storage_object_versions WHERE bucket_id=? AND state IN ('ready','pending_delete')) AS ledger_count,(SELECT COALESCE(SUM(size_bytes),0) FROM medidocs_storage_object_versions WHERE bucket_id=? AND state IN ('ready','pending_delete')) AS ledger_bytes,(SELECT COUNT(*) FROM medidocs_storage_version_inventory p LEFT JOIN medidocs_storage_object_versions l ON l.bucket_id=p.bucket_id AND l.object_key=p.object_key AND l.provider_version_id=p.provider_version_id AND l.state IN ('ready','pending_delete') WHERE p.scan_id=? AND p.bucket_id=? AND (l.provider_version_id IS NULL OR l.size_bytes<>p.size_bytes OR l.is_delete_marker<>p.is_delete_marker)) AS provider_only_or_different,(SELECT COUNT(*) FROM medidocs_storage_object_versions l LEFT JOIN medidocs_storage_version_inventory p ON p.scan_id=? AND p.bucket_id=l.bucket_id AND p.object_key=l.object_key AND p.provider_version_id=l.provider_version_id WHERE l.bucket_id=? AND l.state IN ('ready','pending_delete') AND p.provider_version_id IS NULL) AS ledger_only"
     ).bind(row.inventory_scan_id,bucketId,row.inventory_scan_id,bucketId,bucketId,bucketId,row.inventory_scan_id,bucketId,row.inventory_scan_id,bucketId).first();
     ledger={object_count:Number(exact?.ledger_count||0),bytes:Number(exact?.ledger_bytes||0),pending_count:0};
     const providerCount=Number(exact?.provider_count||0),providerBytes=Number(exact?.provider_bytes||0);
-    const pending=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT COUNT(*) AS count FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending'").bind(bucketId).first();
+    const pending=await env.TURSO_DB.prepare("SELECT COUNT(*) AS count FROM medidocs_storage_objects WHERE bucket_id=? AND state='pending'").bind(bucketId).first();
     const pendingCount=Number(pending?.count||0);
     matched=pendingCount===0&&providerCount===ledger.object_count&&providerBytes===ledger.bytes&&Number(exact?.provider_only_or_different||0)===0&&Number(exact?.ledger_only||0)===0&&providerCount===totalCount&&providerBytes===totalBytes;
     reason=matched?"Provider version inventory exactly matches the durable B2 version ledger.":`B2 version inventory mismatch: provider versions=${providerCount}, bytes=${providerBytes}; ledger versions=${ledger.object_count}, bytes=${ledger.bytes}; provider-only/different=${Number(exact?.provider_only_or_different||0)}, ledger-only=${Number(exact?.ledger_only||0)}, pending=${pendingCount}.`;
     details={provider:row.provider,objectCount:providerCount,bytes:providerBytes,ledgerObjectCount:ledger.object_count,ledgerBytes:ledger.bytes,providerOnlyOrDifferent:Number(exact?.provider_only_or_different||0),ledgerOnly:Number(exact?.ledger_only||0),pendingCount};
   } else {
-    ledger=await env.MEDIDOCS_STORAGE_DB.prepare(
+    ledger=await env.TURSO_DB.prepare(
       "SELECT COUNT(*) AS object_count,COALESCE(SUM(size_bytes),0) AS bytes,SUM(CASE WHEN state='pending' THEN 1 ELSE 0 END) AS pending_count FROM medidocs_storage_objects WHERE bucket_id=? AND state IN ('ready','pending')"
     ).bind(bucketId).first();
     const ledgerCount=Number(ledger?.object_count||0),ledgerBytes=Number(ledger?.bytes||0),pendingCount=Number(ledger?.pending_count||0);
@@ -851,11 +851,11 @@ async function inventoryBucket(request,env) {
     reason=matched?"Provider inventory matches ready Turso object registry.":`Inventory mismatch: provider objects=${totalCount}, bytes=${totalBytes}; Turso objects=${ledgerCount}, bytes=${ledgerBytes}, pending=${pendingCount}.`;
     details={provider:row.provider,objectCount:totalCount,bytes:totalBytes,ledgerObjectCount:ledgerCount,ledgerBytes,pendingCount};
   }
-  const results=await env.MEDIDOCS_STORAGE_DB.batch([
-    env.MEDIDOCS_STORAGE_DB.prepare(
+  const results=await env.TURSO_DB.batch([
+    env.TURSO_DB.prepare(
       "UPDATE medidocs_storage_buckets SET inventory_status=?,inventory_object_count=?,inventory_bytes=?,inventory_checked_at=?,inventory_reason=?,inventory_scan_id=NULL,inventory_scan_cursor=NULL,inventory_scan_object_count=?,inventory_scan_bytes=?,inventory_scan_started_at=NULL,updated_at=? WHERE id=? AND inventory_scan_id=? AND inventory_scan_cursor IS ?"
     ).bind(matched?"verified":"stale",totalCount,totalBytes,now,reason,totalCount,totalBytes,now,bucketId,row.inventory_scan_id,finalCursor),
-    env.MEDIDOCS_STORAGE_DB.prepare(
+    env.TURSO_DB.prepare(
       "INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,? WHERE changes()=1"
     ).bind(makeId(),matched?"bucket.inventory.verified":"bucket.inventory.mismatch",row.account_id,bucketId,0,JSON.stringify(details),now)
   ]);
@@ -865,7 +865,7 @@ async function inventoryBucket(request,env) {
 
 async function reconcilePending(request,env) {
   if(request.method==="GET") {
-    const rows=await env.MEDIDOCS_STORAGE_DB.prepare(
+    const rows=await env.TURSO_DB.prepare(
       "SELECT o.id,o.object_key,o.provider,o.account_id,o.bucket_id,o.size_bytes,o.pending_operation,o.pending_size_bytes,o.pending_content_type,o.pending_visibility,o.pending_reserved_bytes,o.pending_previous_updated_at,o.updated_at,b.bucket_name FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id WHERE o.state='pending' ORDER BY o.updated_at"
     ).all();
     return json({success:true,pending:rows.results||[]});
@@ -875,7 +875,7 @@ async function reconcilePending(request,env) {
   const objectId=String(body.objectId||"");
   const action=String(body.action||"");
   if(!objectId||!["finalize","rollback"].includes(action)) return json({success:false,error:"objectId and action (finalize or rollback) are required."},400);
-  const row=await env.MEDIDOCS_STORAGE_DB.prepare(
+  const row=await env.TURSO_DB.prepare(
     "SELECT o.*,b.bucket_name,b.endpoint,b.region,a.credential_ciphertext,a.credential_iv FROM medidocs_storage_objects o JOIN medidocs_storage_buckets b ON b.id=o.bucket_id JOIN medidocs_storage_accounts a ON a.id=o.account_id WHERE o.id=? AND o.state='pending'"
   ).bind(objectId).first();
   if(!row) return json({success:false,error:"Pending object not found."},404);
@@ -917,12 +917,12 @@ async function reconcilePending(request,env) {
     if(oldSize===intendedSize&&(!body.confirmSameSizeOverwrite||String(body.reason||"").trim().length<12)) return json({success:false,error:"Same-size overwrite cannot be distinguished by HEAD metadata alone. Verify the provider object, then retry with confirmSameSizeOverwrite=true and a reason of at least 12 characters.",providerSize,intendedSize},409);
     const now=new Date().toISOString();
     const visibility=row.pending_visibility==="public"?"public":"private";
-    const results=await env.MEDIDOCS_STORAGE_DB.batch([
-      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET size_bytes=?,content_type=?,etag=?,visibility=?,state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE id=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+    const results=await env.TURSO_DB.batch([
+      env.TURSO_DB.prepare("UPDATE medidocs_storage_objects SET size_bytes=?,content_type=?,etag=?,visibility=?,state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE id=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
         .bind(intendedSize,row.pending_content_type||"application/octet-stream",providerEtag,visibility,now,objectId,row.bucket_id),
-      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=? AND changes()=1")
+      env.TURSO_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),used_bytes=MAX(0,used_bytes+?),updated_at=? WHERE id=? AND changes()=1")
         .bind(reserved,intendedSize-oldSize,now,row.bucket_id),
-      env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
+      env.TURSO_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
         .bind(makeId(),"object.upload.reconciled",row.account_id,row.bucket_id,objectId,intendedSize-oldSize,JSON.stringify({key:row.object_key,providerSize,action:"finalize",operatorReason:String(body.reason||"").trim()||null,confirmedSameSizeOverwrite:oldSize===intendedSize}),now)
     ]);
     if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1) return json({success:false,error:"Pending object changed during reconciliation; no reservation was released. Refresh the pending-object list."},409);
@@ -942,20 +942,20 @@ async function reconcilePending(request,env) {
   const now=new Date().toISOString();
   if(oldSize>0) {
     if(!row.pending_previous_updated_at) return json({success:false,error:"Previous object version metadata is missing; rollback was refused."},409);
-    const results=await env.MEDIDOCS_STORAGE_DB.batch([
-      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE id=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
+    const results=await env.TURSO_DB.batch([
+      env.TURSO_DB.prepare("UPDATE medidocs_storage_objects SET state='ready',updated_at=?,pending_size_bytes=NULL,pending_content_type=NULL,pending_visibility=NULL,pending_reserved_bytes=0,pending_previous_updated_at=NULL WHERE id=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)")
         .bind(row.pending_previous_updated_at,objectId,row.bucket_id),
-      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),updated_at=? WHERE id=? AND changes()=1")
+      env.TURSO_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),updated_at=? WHERE id=? AND changes()=1")
         .bind(reserved,now,row.bucket_id),
-      env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
+      env.TURSO_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
         .bind(makeId(),"object.upload.reconciled_rollback",row.account_id,row.bucket_id,objectId,0,JSON.stringify({key:row.object_key,providerSize,action:"rollback",operatorReason:String(body.reason||"").trim()||null,confirmedProviderRejected:body.confirmProviderRejected===true}),now)
     ]);
     if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1) return json({success:false,error:"Pending object changed during reconciliation; no reservation was released. Refresh the pending-object list."},409);
   } else {
-    const results=await env.MEDIDOCS_STORAGE_DB.batch([
-      env.MEDIDOCS_STORAGE_DB.prepare("DELETE FROM medidocs_storage_objects WHERE id=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)").bind(objectId,row.bucket_id),
-      env.MEDIDOCS_STORAGE_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),updated_at=? WHERE id=? AND changes()=1").bind(reserved,now,row.bucket_id),
-      env.MEDIDOCS_STORAGE_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
+    const results=await env.TURSO_DB.batch([
+      env.TURSO_DB.prepare("DELETE FROM medidocs_storage_objects WHERE id=? AND state='pending' AND EXISTS (SELECT 1 FROM medidocs_storage_buckets WHERE id=?)").bind(objectId,row.bucket_id),
+      env.TURSO_DB.prepare("UPDATE medidocs_storage_buckets SET reserved_bytes=MAX(0,reserved_bytes-?),updated_at=? WHERE id=? AND changes()=1").bind(reserved,now,row.bucket_id),
+      env.TURSO_DB.prepare("INSERT INTO medidocs_storage_events(id,event_type,account_id,bucket_id,object_id,bytes_delta,details_json,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1")
         .bind(makeId(),"object.upload.reconciled_rollback",row.account_id,row.bucket_id,objectId,0,JSON.stringify({key:row.object_key,providerSize,action:"rollback"}),now)
     ]);
     if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1) return json({success:false,error:"Pending object changed during reconciliation; no reservation was released. Refresh the pending-object list."},409);
@@ -971,7 +971,6 @@ export default {
       const base={
         service:"medidocs-storage-gateway",
         r2BucketConfigured:!!bindings.MEDIDOCS_R2,
-        d1LedgerConfigured:false,
         tursoLedgerConfigured:tursoConfigured,
         backblazeConfigured:!!(bindings.B2_BUCKET_NAME&&bindings.B2_ENDPOINT&&bindings.B2_KEY_ID&&bindings.B2_APPLICATION_KEY),
         serviceAuthenticationConfigured:!!bindings.MEDIDOCS_STORAGE_SECRET,
@@ -994,7 +993,7 @@ export default {
     }
     if(!tursoConfigured) return json({success:false,error:"Turso ledger credentials are not configured."},503);
     const libsql=createClient({url:bindings.TURSO_DATABASE_URL,authToken:bindings.TURSO_AUTH_TOKEN});
-    const env={...bindings,MEDIDOCS_STORAGE_DB:createD1Adapter(libsql)};
+    const env={...bindings,TURSO_DB:createTursoStorageAdapter(libsql)};
     if(url.pathname==="/v1/admin/document-object"&&request.method==="GET") {
       const auth=request.headers.get("authorization")||"";
       if(!env.MEDIDOCS_STORAGE_SECRET||!equal(auth.startsWith("Bearer ")?auth.slice(7):"",env.MEDIDOCS_STORAGE_SECRET)) return json({success:false,error:"Unauthorized."},401);
@@ -1002,7 +1001,7 @@ export default {
       const parts=documentPath.split("/");
       if(parts.length!==8||parts[0]!=="RESOURCES_STUDYPEDIA"||parts[2]!=="semesters"||parts[4]!=="courseunits"||parts[6]!=="documents"||parts.some(part=>!part||part==="."||part===".."||part.includes("\\\\"))) return json({success:false,error:"A valid MediDocs document path is required."},400);
       try {
-        const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT id,object_key,provider,bucket_id,size_bytes,state,updated_at FROM medidocs_storage_objects WHERE document_path=? AND visibility='private' AND state='ready' ORDER BY updated_at DESC LIMIT 1").bind(documentPath).first();
+        const row=await env.TURSO_DB.prepare("SELECT id,object_key,provider,bucket_id,size_bytes,state,updated_at FROM medidocs_storage_objects WHERE document_path=? AND visibility='private' AND state='ready' ORDER BY updated_at DESC LIMIT 1").bind(documentPath).first();
         return row?json({success:true,objectId:row.id,key:row.object_key,provider:row.provider,bucketId:row.bucket_id,sizeBytes:Number(row.size_bytes)||0,updatedAt:row.updated_at}):json({success:false,error:"No ready managed storage object is linked to this document."},404);
       } catch(error) { return json({success:false,error:"Unable to resolve the current managed document object."},503); }
     }
@@ -1046,11 +1045,11 @@ export default {
         const documentPath=String(body.documentPath||"");
         const parts=documentPath.split("/");
         if(!/^[A-Za-z0-9_-]{1,180}$/.test(uid)||parts.length!==8||parts[0]!=="RESOURCES_STUDYPEDIA"||parts[2]!=="semesters"||parts[4]!=="courseunits"||parts[6]!=="documents"||parts.some(p=>!p||p==="."||p===".."||p.includes("\\"))) return json({success:false,allowed:false,error:"Invalid document access selector."},400);
-        const docRow=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT data_json FROM firestore_documents WHERE path=?").bind(documentPath).first();
+        const docRow=await env.TURSO_DB.prepare("SELECT data_json FROM firestore_documents WHERE path=?").bind(documentPath).first();
         if(!docRow) return json({success:false,allowed:false,error:"This document is no longer available."},404);
         const document=JSON.parse(docRow.data_json||"{}");
         if(String(document.status||"").toLowerCase()==="deleted") return json({success:false,allowed:false,error:"This document is no longer available."},404);
-        const profileRow=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT data_json FROM firestore_documents WHERE path=?").bind("users/"+uid).first();
+        const profileRow=await env.TURSO_DB.prepare("SELECT data_json FROM firestore_documents WHERE path=?").bind("users/"+uid).first();
         if(!profileRow) return json({success:false,allowed:false,error:"Your MediDocs account profile could not be verified."},403);
         const profile=JSON.parse(profileRow.data_json||"{}");
         if(profile.banned===true) return json({success:false,allowed:false,error:"This account is not permitted to access documents."},403);
@@ -1058,15 +1057,15 @@ export default {
         const active=profile.subscriptionApproved===true&&profile.subscriptionStatus==="active"&&(!profile.subscriptionExpiry||(Number.isFinite(expiry)&&expiry>Date.now()));
         if(String(document.status||"free").toLowerCase()==="premium"&&!active) return json({success:false,allowed:false,error:"An active subscription is required for this premium document."},403);
         if(active) return json({success:true,allowed:true,source:"turso",subscription:true});
-        const existing=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT 1 AS found FROM medidocs_document_access WHERE user_uid=? AND document_path=?").bind(uid,documentPath).first();
+        const existing=await env.TURSO_DB.prepare("SELECT 1 AS found FROM medidocs_document_access WHERE user_uid=? AND document_path=?").bind(uid,documentPath).first();
         if(existing) return json({success:true,allowed:true,source:"turso",alreadyViewed:true});
         const now=new Date().toISOString(), nowMs=Date.now();
-        const results=await env.MEDIDOCS_STORAGE_DB.batch([
-          env.MEDIDOCS_STORAGE_DB.prepare("INSERT OR IGNORE INTO medidocs_document_access(user_uid,document_path,viewed_at) SELECT ?,?,? WHERE COALESCE((SELECT CAST(json_extract(data_json,'$.freeDocumentViewCount') AS INTEGER) FROM firestore_documents WHERE path=?),0)<3 AND EXISTS(SELECT 1 FROM firestore_documents WHERE path=?)").bind(uid,documentPath,now,"users/"+uid,"users/"+uid),
-          env.MEDIDOCS_STORAGE_DB.prepare("UPDATE firestore_documents SET data_json=json_set(data_json,'$.freeDocumentViewCount',COALESCE(CAST(json_extract(data_json,'$.freeDocumentViewCount') AS INTEGER),0)+1,'$.freeDocumentLastViewedAt',?),updated_at_ms=? WHERE path=? AND changes()=1").bind(now,nowMs,"users/"+uid)
+        const results=await env.TURSO_DB.batch([
+          env.TURSO_DB.prepare("INSERT OR IGNORE INTO medidocs_document_access(user_uid,document_path,viewed_at) SELECT ?,?,? WHERE COALESCE((SELECT CAST(json_extract(data_json,'$.freeDocumentViewCount') AS INTEGER) FROM firestore_documents WHERE path=?),0)<3 AND EXISTS(SELECT 1 FROM firestore_documents WHERE path=?)").bind(uid,documentPath,now,"users/"+uid,"users/"+uid),
+          env.TURSO_DB.prepare("UPDATE firestore_documents SET data_json=json_set(data_json,'$.freeDocumentViewCount',COALESCE(CAST(json_extract(data_json,'$.freeDocumentViewCount') AS INTEGER),0)+1,'$.freeDocumentLastViewedAt',?),updated_at_ms=? WHERE path=? AND changes()=1").bind(now,nowMs,"users/"+uid)
         ]);
         if(Number(results?.[0]?.meta?.changes||0)===1) return json({success:true,allowed:true,source:"turso",alreadyViewed:false});
-        const raced=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT 1 AS found FROM medidocs_document_access WHERE user_uid=? AND document_path=?").bind(uid,documentPath).first();
+        const raced=await env.TURSO_DB.prepare("SELECT 1 AS found FROM medidocs_document_access WHERE user_uid=? AND document_path=?").bind(uid,documentPath).first();
         if(raced) return json({success:true,allowed:true,source:"turso",alreadyViewed:true});
         return json({success:false,allowed:false,error:"Your three free document views have been used. An active subscription is required to continue."},429);
       } catch(error) { return json({success:false,allowed:false,error:error?.message||"Document access could not be verified."},502); }
@@ -1084,7 +1083,7 @@ export default {
       const documentPath=String(deliveryClaims?.documentPath||url.searchParams.get("documentPath")||"");
       if(!documentPath||documentPath.length>1024||documentPath.split("/").some(part=>!part||part==="."||part===".."||/[\\\\?#]/.test(part))) return json({success:false,error:"A valid document path is required."},400);
       try {
-        const row=await env.MEDIDOCS_STORAGE_DB.prepare("SELECT id,object_key,updated_at FROM medidocs_storage_objects WHERE document_path=? AND state='ready' AND visibility='private' ORDER BY updated_at DESC LIMIT 1").bind(documentPath).first();
+        const row=await env.TURSO_DB.prepare("SELECT id,object_key,updated_at FROM medidocs_storage_objects WHERE document_path=? AND state='ready' AND visibility='private' ORDER BY updated_at DESC LIMIT 1").bind(documentPath).first();
         if(!row?.id||!row?.object_key) return json({success:false,error:"Private document is not registered in the storage ledger."},404);
 
         // Express verifies Firebase identity, subscription eligibility, and free-view
@@ -1172,7 +1171,7 @@ export default {
       } catch(e) { return json({success:false,error:e?.message||"Storage read failed."},502); }
     }
     if(request.method==="PUT") {
-      if(!env.MEDIDOCS_STORAGE_DB) return json({success:false,error:"Storage usage ledger is not configured."},503);
+      if(!env.TURSO_DB) return json({success:false,error:"Storage usage ledger is not configured."},503);
       const length=Number(request.headers.get("content-length")||0);
       if(length>MAX_BYTES) return json({success:false,error:"Maximum upload size is 50 MB."},413);
       const bytes=await request.arrayBuffer();
