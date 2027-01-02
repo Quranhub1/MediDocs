@@ -41,7 +41,7 @@ jobs:
           WORKER_NAME: medidocs-storage-gateway-staging
         run: |
           node --input-type=module <<'NODE'
-          import { readFile } from 'node:fs/promises';
+          import { readFile, appendFile } from 'node:fs/promises';
 
           const token = process.env.CLOUDFLARE_API_TOKEN;
           const account = process.env.CLOUDFLARE_ACCOUNT_ID;
@@ -51,7 +51,7 @@ jobs:
           const api = async (method, path, body) => {
             const response = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
               method,
-              headers: { Authorization: `Bearer ${token}`, ...(body ? {} : { Accept: 'application/json' }) },
+              headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(typeof body === 'string' ? { 'Content-Type': 'application/json' } : {}) },
               body
             });
             const payload = await response.json();
@@ -125,8 +125,8 @@ jobs:
             versions: [{ version_id: versionId, percentage: 100 }],
             annotations: { 'workers/message': 'Staging-only guarded Turso migration validation' }
           }));
-          coreOutput('worker_version', versionId);
-          coreOutput('deployment_id', deployment.id);
+          await appendFile(process.env.GITHUB_OUTPUT, `worker_version=${versionId}\\n`);
+          await appendFile(process.env.GITHUB_OUTPUT, `deployment_id=${deployment.id}\\n`);
           console.log(`Deployed staging Worker version ${versionId} at 100% traffic. Read-only guard was verified in the bundle and existing binding types were retained.`);
 
           function coreOutput(name, value) {
