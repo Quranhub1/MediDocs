@@ -382,40 +382,6 @@ const RESOURCE_INDEX_FAILURE_BACKOFF_MS = 15 * 60 * 1000;
 let resourceIndexFailureAt = 0;
 let resourceIndexFailureError = null;
 
-  // Reuse a fresh in-memory result first, but do not let an old tab-local
-  // snapshot mask server changes indefinitely.
-  if (!forceRefresh && memory && Date.now() - memory.cachedAt < COLLECTION_CACHE_MS) {
-    return { success: true, data: memory.data, fromCache: true };
-  }
-
-  try {
-    // getDocs prefers the server and falls back according to the Firestore SDK's
-    // network/cache behavior, unlike getDocsFromCache which always returns stale
-    // local data whenever any cached snapshot exists.
-    const snapshot = await getDocs(ref);
-    const data = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-    collectionCache.set(path, { data, cachedAt: Date.now() });
-    return { success: true, data };
-  } catch (error) {
-    // Preserve offline access: use Firestore's local snapshot, then the last
-    // in-memory result if the SDK has no cached documents for this collection.
-    try {
-      const cached = await getDocsFromCache(ref);
-      if (!cached.empty) {
-        const data = cached.docs.map((item) => ({ id: item.id, ...item.data() }));
-        collectionCache.set(path, { data, cachedAt: Date.now() });
-        return { success: true, data, fromCache: true, stale: true };
-      }
-    } catch (cacheError) {
-      console.info('[CACHE] No local cache for', path);
-    }
-    if (memory?.data?.length) {
-      return { success: true, data: memory.data, fromCache: true, stale: true };
-    }
-    throw error;
-  }
-};
-
 const fetchResourceIndexFromApi = async (maxItems = 50, forceRefresh = false) => {
   let localStaleCache = null;
   if (!forceRefresh) {
