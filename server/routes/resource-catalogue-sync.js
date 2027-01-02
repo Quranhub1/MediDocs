@@ -198,7 +198,7 @@ function createResourceCatalogueSync({ adminDb, tursoClient, invalidate = () => 
     processingQueue = true;
     let processed = 0;
     try {
-      const pending = await adminDb.collection(QUEUE_COLLECTION).orderBy('updatedAt', 'asc').limit(50).get();
+      const pending = await adminDb.collection(QUEUE_COLLECTION).orderBy('updatedAt', 'asc').limit(10).get();
       for (const item of pending.docs) {
         const record = item.data() || {};
         try {
@@ -251,10 +251,31 @@ function createResourceCatalogueSync({ adminDb, tursoClient, invalidate = () => 
 
 function registerResourceCatalogueSyncRoutes(app, dependencies) {
   const sync = createResourceCatalogueSync(dependencies);
-  const retryTimer = setInterval(() => {
-    void sync.processPending().catch((error) => console.error('[RESOURCE_CATALOGUE_SYNC] Retry worker failed:', error?.message || error));
-  }, 60 * 1000);
-  retryTimer.unref?.();
+  const RETRY_BASE_MS = 5 * 60 * 1000;
+  const RETRY_MAX_MS = 60 * 60 * 1000;
+  let retryDelayMs = RETRY_BASE_MS;
+  let retryTimer = null;
+  const scheduleRetry = (delay = RETRY_BASE_MS) => {
+    retryTimer = setTimeout(async () => {
+      try {
+        await sync.processPending();
+        retryDelayMs = RETRY_BASE_MS;
+      } catch (error) {
+        const quotaExhausted = Number(error?.code) === 8 ||
+          String(error?.code || '').toUpperCase() === 'RESOURCE_EXHAUSTED' ||
+          /RESOURCE_EXHAUSTED|quota exceeded/i.test(String(error?.message || ''));
+        retryDelayMs = Math.min(RETRY_MAX_MS, Math.max(RETRY_BASE_MS, retryDelayMs * (quotaExhausted ? 2 : 1.5)));
+        console.warn('[RESOURCE_CATALOGUE_SYNC] Retry worker deferred after failure:', error?.code || error?.message || error, 'next retry in ms:', retryDelayMs);
+      } finally {
+        scheduleRetry(retryDelayMs);
+      }
+    }, delay);
+    retryTimer.unref?.();
+  };
+  // Poll the Firestore retry queue less frequently. Back off up to one hour
+  // when Firebase reports RESOURCE_EXHAUSTED instead of repeatedly consuming
+  // reads while the project quota is unavailable.
+  scheduleRetry();
   app.post('/api/admin/resources/mirror', resourceMirrorLimiter, async (req, res) => {
     try {
       const actor = await dependencies.authenticateAdminRequest(req, res);
