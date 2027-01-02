@@ -104,6 +104,30 @@ function createTursoDocumentClient(options = {}) {
       });
       return { success: true, path: parts.path };
     },
+    async writeDocuments(entries) {
+      if (!Array.isArray(entries) || entries.length > 5000) throw new Error('A document array of at most 5000 items is required');
+      const statements = entries.map((entry) => {
+        const parts = documentParts(entry?.path);
+        if (!isPlainObject(entry?.data)) throw new Error('Every mirrored document must contain an object data value');
+        const now = Date.now();
+        return {
+          sql: 'INSERT INTO firestore_documents (path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms, migrated_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET data_json = excluded.data_json, updated_at_ms = excluded.updated_at_ms',
+          args: [parts.path, parts.collectionName, parts.documentId, parts.parentPath, JSON.stringify(entry.data), now, now, now]
+        };
+      });
+      for (let offset = 0; offset < statements.length; offset += 100) {
+        await getClient().batch(statements.slice(offset, offset + 100), 'write');
+      }
+      return { success: true, written: statements.length };
+    },
+    async deleteDocumentsUnderPath(path) {
+      const parts = documentParts(path);
+      const result = await getClient().execute({
+        sql: "DELETE FROM firestore_documents WHERE path = ? OR substr(path, 1, length(?) + 1) = ? || '/'",
+        args: [parts.path, parts.path, parts.path]
+      });
+      return { success: true, deleted: Number(result.rowsAffected || 0) };
+    },
     async deleteDocument(path) {
       const parts = documentParts(path);
       const result = await getClient().execute({
