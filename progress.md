@@ -1244,3 +1244,10 @@
 - Corrected the import to destructure `registerResourceCatalogueSyncRoutes` from the module exports, preserving the complete server entrypoint. The corrected file was committed as `197801081aa5804e725f993257404d7a235c2469`.
 - The initial corrective write was immediately restored from the preceding full `server.js` revision before any further deployment action; the final committed file is the full 188 KB entrypoint with only the import corrected.
 - Production redeployment and runtime verification are pending. D1 remains available for rollback; no D1 query/mutation, Turso write, R2 operation, or B2 operation was performed during this repair.
+
+
+## 2027-01-02 — Fix staging Worker workflow dependency installation
+- Investigated staging deployment run `53324181936`; it failed during `npm ci` before the Worker build or Cloudflare deployment.
+- Root cause: `package.json` had newer dependencies (`@libsql/client`, `pdfjs-dist`, `esbuild`) and related dependency-tree changes that were absent from the committed `package-lock.json`; npm rejected the lockfile as out of sync.
+- Updated the staging-only workflow to run `npm install --no-audit --no-fund`, allowing npm to reconcile the manifest and lockfile in the ephemeral GitHub Actions runner before building. No application dependency declarations, committed lockfile, Worker bindings, database records, or storage objects were changed by this fix.
+- The failed run did not upload or deploy a Worker. Retry staging validation from this branch after review; retain the read-only staging guard and leave D1 and R2/B2 unchanged.
