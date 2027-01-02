@@ -1211,3 +1211,10 @@
 - Concurrent writes/deletes are serialized within one application process. This does not yet provide distributed locking across multiple server instances; confirm the hosting topology or implement a distributed version/lock mechanism before multi-instance production operation.
 - PR #97 remains open, draft, and unmerged. Staging remains on the health-only read-only Worker. No production deploy/cutover, D1 query/mutation, Turso write, R2 operation, or B2 operation was performed.
 - Next gate: resolve cross-instance concurrency policy, then deploy the full Worker to staging with the read-only guard still enabled and validate application routes without storage writes. Only after that should production cutover be considered.
+
+
+## 2027-01-02 — Confirm current Render deployment topology
+- Inspected the existing Render MediDocs service configuration read-only. Production service `srv-d6stefia214c73c8co3g` deploys branch `main`, uses `node server.js`, has auto-deploy on commit, and currently has exactly **1 instance**.
+- The process-local catalogue synchronization lock therefore matches the currently configured single-instance topology. If the service is scaled above one instance, implement distributed locking or version-conditional writes before doing so.
+- Confirmed this migration branch has not been deployed to Render; the live service remains on `main`. No deployment was triggered.
+- Latest CI run `53321325786` passed: 30 tests, zero failures, ESLint, production build, and Worker bundle/artifact checks all succeeded.
