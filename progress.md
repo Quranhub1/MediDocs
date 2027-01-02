@@ -1158,3 +1158,9 @@
 - Added regression cases for punctuation-bearing IDs and backslash rejection.
 - The previous CI run `53319173756` completed successfully for code commit `8f1ef3a37b80f80bca314a3836a099c49c806930`: regression tests, ESLint, React production build, and Worker bundle build all passed. The additional rate-limit, validator, and deletion-recovery changes committed afterward require a fresh CI run.
 - No live data or deployment actions were performed. Staging remains health-only and read-only; production remains unchanged.
+
+
+## 2027-01-02 — Fix CI-discovered resource path validation issues
+- CI run `53319422645` showed that the initial path-ID validator incorrectly rejected legitimate IDs. Replaced it with explicit length, dot-segment, backslash, and character-code checks.
+- CI run `53319453609` confirmed all 27 regression tests passed but ESLint rejected the control-character regular expression under `no-control-regex`. Replaced the expression with a character-code predicate to retain the validation without suppressing lint.
+- The fresh run for this validator correction is pending. No deployment or live database operation was performed.
