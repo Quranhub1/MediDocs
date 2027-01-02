@@ -3,7 +3,7 @@ import { doc, getDoc, increment, serverTimestamp, setDoc } from 'firebase/firest
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 
-const FLUSH_INTERVAL_MS = 60000;
+const FLUSH_INTERVAL_MS = 5 * 60 * 1000;
 const MIN_TRACKED_SECONDS = 5;
 const QUOTA_BACKOFF_MS = 15 * 60 * 1000;
 
@@ -67,6 +67,7 @@ const StudyTimeTracker = () => {
 
     const studyRef = doc(db, 'userStudyData', currentUser.uid);
     const sessionStorageKey = `medidocs_activity_session_${currentUser.uid}`;
+    let lastSessionHeartbeatAt = Date.now();
     const sessionId = window.crypto?.randomUUID?.() || `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
     try {
       window.sessionStorage.setItem(sessionStorageKey, sessionId);
@@ -78,10 +79,16 @@ const StudyTimeTracker = () => {
         const response = await fetch('/api/activity/session', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ action, sessionId }),
+          body: JSON.stringify({
+            action,
+            sessionId,
+            ...(action === 'heartbeat' ? { elapsedSeconds: Math.min(600, Math.max(0, Math.floor((Date.now() - lastSessionHeartbeatAt) / 1000))) } : {})
+          }),
           keepalive: action === 'end'
         });
         const result = await response.json().catch(() => ({}));
+        if (action === 'start') lastSessionHeartbeatAt = Date.now();
+        if (action === 'heartbeat') lastSessionHeartbeatAt = Date.now();
         if (!response.ok || result.success !== true) {
           throw new Error(result.error || `HTTP ${response.status}`);
         }
