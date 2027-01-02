@@ -62,7 +62,7 @@ test("batch() uses one atomic write transaction and preserves result ordering", 
 });
 
 test("prepare() and batch() reject invalid inputs before calling libSQL", async () => {
-  assert.throws(() => createTursoStorageAdapter(null), /valid Turso/libSQL client/);
+  assert.throws(() => createTursoStorageAdapter(null), /valid Turso\/libSQL client/);
   const client = fakeClient();
   const db = createTursoStorageAdapter(client);
   assert.throws(() => db.prepare("  "), /non-empty string/);
