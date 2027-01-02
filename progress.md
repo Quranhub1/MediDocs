@@ -1218,3 +1218,12 @@
 - The process-local catalogue synchronization lock therefore matches the currently configured single-instance topology. If the service is scaled above one instance, implement distributed locking or version-conditional writes before doing so.
 - Confirmed this migration branch has not been deployed to Render; the live service remains on `main`. No deployment was triggered.
 - Latest CI run `53321325786` passed: 30 tests, zero failures, ESLint, production build, and Worker bundle/artifact checks all succeeded.
+
+
+## 2027-01-02 — Recheck staging Worker deployment handoff
+- Rechecked PR #97: it remains open, draft, and unmerged. The latest validated migration code remains separate from production branch `main`.
+- Re-audited the PR diff for direct `env.D1`, `env.DB`, or `D1_DATABASE` runtime access. None was found in the changed migration code. The Worker's legacy `MEDIDOCS_STORAGE_DB` interface is constructed from the Turso libSQL client and is retained only as a compatibility adapter for existing storage handlers.
+- Confirmed the repository workflow builds and uploads the Worker bundle as a CI artifact but does not deploy it. The connected Cloudflare upload path cannot directly consume the locally retrieved GitHub artifact bytes, and the available GitHub connection does not expose Actions secret values or provide a verified deployment credential path.
+- Therefore did not attempt an improvised upload, add an unverified deployment workflow, alter Worker bindings, or change staging traffic. The active staging Worker remains the known-good health-only script with the read-only health probe; the full migration Worker is still not deployed.
+- No D1 query or mutation, Turso write, production deployment, R2 operation, or B2 operation was performed. The production Render service remains on `main`; PR #97 remains draft.
+- Deployment gate: provide/establish a secret-preserving deployment path for the existing staging Worker (for example, an authorized CI deployment using an already-configured Cloudflare API token and account ID). Keep `MEDIDOCS_STAGING_READ_ONLY=true` and preserve all current bindings. After deployment, verify `GET /health` and confirm non-health routes return 503 before considering any further staging validation.
