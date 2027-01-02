@@ -2419,11 +2419,12 @@ app.post('/api/activity/session', async (req, res) => {
         userAgent: String(req.headers['user-agent'] || '').slice(0, 240)
       }, { merge: true });
     } else if (action === 'heartbeat') {
-      // The client sends one heartbeat per minute. Increment atomically rather
-      // than reading the session document before every heartbeat.
+      // The client batches heartbeats; increment the reported elapsed interval
+      // atomically without reading the session document first.
+      const elapsedSeconds = Math.max(0, Math.min(600, Math.floor(Number(req.body?.elapsedSeconds) || 0)));
       await ref.set({
         lastSeenAt: now,
-        activeSeconds: global.FirestoreFieldValue.increment(60),
+        activeSeconds: global.FirestoreFieldValue.increment(elapsedSeconds),
         status: 'active'
       }, { merge: true });
     } else {
