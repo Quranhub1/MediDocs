@@ -75,10 +75,10 @@ const StudyTimeTracker = () => {
 
     const sendSessionActivity = async (action) => {
       try {
-        const elapsedSeconds = action === 'heartbeat'
+        const elapsedSeconds = action === 'heartbeat' || action === 'end'
           ? Math.min(600, Math.max(0, Math.floor((Date.now() - lastSessionHeartbeatAt) / 1000)))
           : null;
-        if (action === 'heartbeat') lastSessionHeartbeatAt = Date.now();
+        if (action === 'heartbeat' || action === 'end') lastSessionHeartbeatAt = Date.now();
         const token = await currentUser.getIdToken();
         const response = await fetch('/api/activity/session', {
           method: 'POST',
@@ -86,13 +86,13 @@ const StudyTimeTracker = () => {
           body: JSON.stringify({
             action,
             sessionId,
-            ...(action === 'heartbeat' ? { elapsedSeconds } : {})
+            ...((action === 'heartbeat' || action === 'end') ? { elapsedSeconds } : {})
           }),
           keepalive: action === 'end'
         });
         const result = await response.json().catch(() => ({}));
         if (action === 'start') lastSessionHeartbeatAt = Date.now();
-        if (action === 'heartbeat') lastSessionHeartbeatAt = Date.now();
+        if (action === 'heartbeat' || action === 'end') lastSessionHeartbeatAt = Date.now();
         if (!response.ok || result.success !== true) {
           throw new Error(result.error || `HTTP ${response.status}`);
         }
