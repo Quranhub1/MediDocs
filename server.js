@@ -4,8 +4,8 @@ const crypto = require('crypto');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
 const app = express();
-const d1Client = require('./server/d1-client');
-const registerTursoResourceReadRoutes = require('./server/routes/d1-resource-reads');
+const tursoClient = require('./server/turso-client');
+const registerTursoResourceReadRoutes = require('./server/routes/turso-resource-reads');
 const { registerResourceCatalogueSyncRoutes } = require('./server/routes/resource-catalogue-sync');
 const { sanitizeResourceDocument } = require('./server/resource-sanitizer');
 
@@ -62,7 +62,7 @@ app.use((req, res, next) => {
 
 // Serve already-imported production Turso resources first; fall back to Firestore
 // for records that are not in the resumable export yet.
-registerTursoResourceReadRoutes(app, d1Client);
+registerTursoResourceReadRoutes(app, tursoClient);
 
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
 const GROQ_API_KEY = process.env.REACT_APP_OPENAI_API_KEY || process.env.GROQ_API_KEY;
@@ -154,7 +154,7 @@ const authenticateAdminRequest = async (req, res) => {
 
 const resourceCatalogueSync = registerResourceCatalogueSyncRoutes(app, {
   adminDb,
-  d1Client,
+  tursoClient,
   authenticateAdminRequest,
   invalidate: () => app.locals.invalidateTursoResourceIndex?.()
 });
@@ -1528,7 +1528,7 @@ app.get('/api/document/content', async (req, res) => {
     let d1DocumentData = null;
     if (process.env.TURSO_DATABASE_URL && process.env.TURSO_AUTH_TOKEN) {
       try {
-        const d1Result = await d1Client.getDocument(documentPath);
+        const d1Result = await tursoClient.getDocument(documentPath);
         d1DocumentData = d1Result?.document?.data || null;
       } catch (d1Error) {
         console.warn('[DOCUMENT] Turso metadata fallback failed:', d1Error?.message || d1Error);
