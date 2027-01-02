@@ -415,7 +415,7 @@ app.delete('/api/admin/documents', async (req, res) => {
     } catch (syncError) {
       console.error('[ADMIN_DOCUMENT_DELETE] Firestore deleted but Turso catalogue sync failed:', syncError?.message || syncError);
       app.locals.invalidateD1ResourceIndex?.();
-      return res.status(502).json({ success: false, documentDeleted: true, error: 'The document was deleted from Firestore, but the Cloudflare catalogue could not be synchronized. Retry the delete to finish synchronization.' });
+      return res.status(502).json({ success: false, documentDeleted: true, mirrorSyncRequired: true, error: 'The document was deleted from Firestore, but the Turso catalogue could not be synchronized. Retry the catalogue cleanup to finish synchronization.' });
     }
     app.locals.invalidateD1ResourceIndex?.();
     try {
