@@ -1184,3 +1184,8 @@
 - Updated remaining UI/backend labels and comments that still referred to D1 as the catalogue or storage ledger.
 - CI run `53320221191` passed on commit `109c6c2862ac21cb3d4d4ae9894b30c5a04f5944`: 29 regression tests, ESLint, React production build, and Worker bundle build all passed. Subsequent queue-aware response and terminology edits require a fresh CI run.
 - No production or staging deployment, D1 query/mutation, Turso write, R2 operation, or B2 operation was performed.
+
+
+## 2027-01-02 — Fix queue-aware thumbnail response lint error
+- CI found that the thumbnail endpoint's catch block referenced `documentPath` outside the scope where it was declared. Removed that unnecessary response field; the client already retains the document path.
+- Regression tests passed in the affected runs; lint stopped the production build on this single scope error. The correction is committed and a fresh full CI run is required.
