@@ -1285,3 +1285,8 @@
 ## 2027-01-02 — Fix Turso adapter test assertion
 - The updated regression suite passed 22 of 23 tests; the only failure was a malformed JavaScript regex in the renamed adapter test because the slash in `Turso/libSQL` was not escaped.
 - Escaped the slash in the assertion. Re-run the full CI workflow before merge; production remains on the existing deployment until all checks pass.
+
+
+## 2027-01-02 — Align Turso input-validation test
+- The next CI run passed 22 of 23 tests; the remaining failure was only an outdated assertion expecting the former D1 adapter's longer error wording. The Turso adapter correctly returns `SQL statement must be non-empty.`.
+- Updated the assertion to match the Turso adapter's validation contract. A final CI rerun is required before merge.
