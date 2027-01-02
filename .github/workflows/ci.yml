@@ -32,6 +32,9 @@ jobs:
       - name: Production build
         run: npm run build
 
+      - name: Bundle Cloudflare storage Worker
+        run: npm run build:storage-worker
+
       - name: Verify build output exists
         run: |
           if [ ! -d build ]; then echo "Build directory missing"; exit 1; fi
