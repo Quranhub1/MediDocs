@@ -615,7 +615,11 @@ const AdminDashboard = ({ user, onViewChange }) => {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.success) {
-        throw new Error(data.error || ('Request failed with status ' + response.status));
+        if (data.firestoreDeleted && data.mirrorSyncRequired) {
+          await syncResourceCatalogue('RESOURCES_STUDYPEDIA/' + courseId, 'deleteTree');
+        } else {
+          throw new Error(data.error || ('Request failed with status ' + response.status));
+        }
       }
       setCourses((items) => items.filter((item) => item.id !== courseId));
       setSemesters((items) => items.filter((item) => item.courseId !== courseId));
@@ -1001,7 +1005,13 @@ const AdminDashboard = ({ user, onViewChange }) => {
         body: JSON.stringify({ path: document.fullPath, title: document.title || document.id || '' })
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.success) throw new Error(result.error || 'The document could not be removed from the catalogue.');
+      if (!response.ok || !result.success) {
+        if (result.documentDeleted && result.mirrorSyncRequired) {
+          await syncResourceCatalogue(document.fullPath, 'deleteTree');
+        } else {
+          throw new Error(result.error || 'The document could not be removed from the catalogue.');
+        }
+      }
       setDocuments((items) => items.filter((item) => item.fullPath !== document.fullPath));
       await loadData();
       showDocumentNotice('Document deleted', 'The document was removed from Firestore and the Cloudflare catalogue.');
