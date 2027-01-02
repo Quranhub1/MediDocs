@@ -1101,3 +1101,11 @@
 - Result: 8 tests passed, 0 failed. Coverage includes D1-shaped row/result conversion, write metadata, ordered batch delegation in libSQL `write` mode, invalid input rejection, null/missing first-row values, missing metadata defaults, and propagation of failed batch calls.
 - This offline run does not contact Turso and cannot establish remote transaction rollback or concurrency guarantees. GitHub Actions for the corresponding branch head was observed running; its final result must be checked separately.
 - No live database, production D1, staging storage route, Worker deployment, or R2/B2 object was touched.
+
+
+## 2027-01-02 — Confirm CI and retrieve validated Worker artifact
+- GitHub Actions run `53317347145` completed successfully for code/test commit `6d56294554f1859dfdfdeaf9a6bcc2477acdf8d3`; its `build-and-inspect` job succeeded. The subsequent branch-head commit `b46aca3696b11d3bac69f02cc58efdd6ba2c2a42` only appends this progress record and does not change application code or tests.
+- Retrieved the CI artifact `medidocs-storage-worker` (50,986-byte ZIP; contains `medidocs-storage-gateway.js`, 257,351 bytes). The artifact is available locally for inspection.
+- Reviewed the full Worker's health handler: it reports binding-presence booleans and executes only `SELECT 1 AS ok`; the staging read-only guard immediately follows it and blocks every other route before Turso adapter construction and storage route dispatch.
+- Full Worker deployment was not attempted in this step. The current staging Worker remains the known-good health-only deployment; no code version, binding, production resource, database row, D1 resource, or object-storage object was changed.
+- Next: inspect the retrieved bundle and verify its embedded guard and build identity, then determine whether it can be safely uploaded as a staging-only version while preserving existing bindings and keeping `MEDIDOCS_STAGING_READ_ONLY=true`.
