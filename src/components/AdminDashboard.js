@@ -66,8 +66,12 @@ const AdminDashboard = ({ user, onViewChange }) => {
       body: JSON.stringify({ operation, path })
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.success) {
+    if ((!response.ok || !result.success) && !result.retryQueued) {
       throw new Error(result.error || 'Firestore was updated, but Turso catalogue synchronization failed (HTTP ' + response.status + ').');
+    }
+    if (result.pending || result.retryQueued) {
+      window.alert('The Firestore change is saved. Turso catalogue synchronization has been queued and will retry automatically.');
+      return { ...result, success: true, pending: true };
     }
     return result;
   };
@@ -102,14 +106,14 @@ const AdminDashboard = ({ user, onViewChange }) => {
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.success) throw new Error(data.error || ('Request failed with status ' + response.status));
+      if ((!response.ok || !data.success) && !data.retryQueued) throw new Error(data.error || ('Request failed with status ' + response.status));
       setSeedCompleted(true);
       await loadData();
       try {
         localStorage.setItem('medidocs_placeholder_seeding_completed_v1', 'true');
       } catch {}
       setSeedResult({
-        message: 'Placeholder seeding complete: ' + data.created + ' created, ' + data.skipped + ' already present.',
+        message: 'Placeholder seeding complete: ' + data.created + ' created, ' + data.skipped + ' already present.' + (data.pending || data.retryQueued ? ' Turso catalogue synchronization is queued for automatic retry.' : ''),
         processedUnits: data.processedUnits,
         created: data.created,
         skipped: data.skipped,
@@ -627,7 +631,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       setDocuments((items) => items.filter((item) => item.courseId !== courseId));
       if (newDoc.courseId === courseId) setNewDoc((item) => ({ ...item, courseId: '', semesterId: '', unitId: '' }));
       await loadData();
-      alert('Course "' + courseName + '" and all nested Firestore content were deleted successfully.');
+      alert('Course "' + courseName + '" and all nested Firestore content were deleted successfully.' + (data.pending ? ' Turso catalogue cleanup is queued for automatic retry.' : ''));
     } catch (error) {
       console.error('Error deleting course hierarchy:', error);
       alert('Course deletion failed: ' + error.message);
@@ -762,7 +766,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
             const catalogueResult = await catalogueResponse.json().catch(() => ({}));
             if (!catalogueResponse.ok || !catalogueResult.success) throw new Error(catalogueResult.error || 'Cloudflare D1 thumbnail metadata sync failed (HTTP ' + catalogueResponse.status + ').');
             replacementThumbnailUrl = managedThumbnail.publicUrl;
-            setReplacementThumbnailProgress({ percent: 100, phase: 'Thumbnail generated, stored, and published to Cloudflare D1', fileName: replacementFile.name, complete: true });
+            setReplacementThumbnailProgress({ percent: 100, phase: catalogueResult.pending ? 'Thumbnail metadata saved to Firestore · Turso synchronization queued for automatic retry' : 'Thumbnail generated, stored, and published to Turso', fileName: replacementFile.name, complete: true });
           } catch (thumbnailError) {
             setReplacementThumbnailProgress({ percent: 0, phase: 'Thumbnail generation failed: ' + thumbnailError.message, fileName: replacementFile.name, failed: true });
             throw new Error('Replacement thumbnail generation failed. The document details were not marked successful: ' + thumbnailError.message);
@@ -927,8 +931,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
           });
           const catalogueResult = await catalogueResponse.json().catch(() => ({}));
           if (!catalogueResponse.ok || !catalogueResult.success) throw new Error(catalogueResult.error || 'Cloudflare D1 thumbnail metadata sync failed (HTTP ' + catalogueResponse.status + ').');
-          setThumbnailProgress({ percent: 100, phase: 'Thumbnail generated, stored, and published to Cloudflare D1 · document cards can now fetch it', fileName: file.name, complete: true });
-          thumbnailStatus = 'thumbnail generated and published to Cloudflare';
+          setThumbnailProgress({ percent: 100, phase: catalogueResult.pending ? 'Thumbnail stored · Turso catalogue synchronization queued for automatic retry' : 'Thumbnail generated, stored, and published to Turso · document cards can now fetch it', fileName: file.name, complete: true });
+          thumbnailStatus = catalogueResult.pending ? 'thumbnail stored; Turso catalogue synchronization queued' : 'thumbnail generated and published to Turso';
         } catch (thumbnailError) {
           console.error('[AdminDashboard] Automatic thumbnail generation failed after PDF upload:', thumbnailError);
           setThumbnailProgress({ percent: 0, phase: 'PDF upload succeeded, but thumbnail generation failed: ' + thumbnailError.message, fileName: file.name, failed: true });
@@ -1014,7 +1018,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       }
       setDocuments((items) => items.filter((item) => item.fullPath !== document.fullPath));
       await loadData();
-      showDocumentNotice('Document deleted', 'The document was removed from Firestore and the Cloudflare catalogue.');
+      showDocumentNotice(result.pending ? 'Document deleted · catalogue cleanup queued' : 'Document deleted', result.pending ? 'The document was removed from Firestore. Turso catalogue cleanup is queued for automatic retry.' : 'The document was removed from Firestore and the Turso catalogue.');
     } catch (error) {
       console.error('Error deleting document:', error);
       try { await loadData(); } catch (refreshError) {
