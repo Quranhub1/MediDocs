@@ -8,7 +8,7 @@ function fakeClient(results = []) {
     calls,
     async execute(statement) {
       calls.push({ type: 'execute', ...(typeof statement === 'string' ? { sql: statement } : statement) });
-      if (typeof statement === 'string' && statement.startsWith('CREATE INDEX IF NOT EXISTS')) {
+      if (typeof statement === 'string' && (statement.startsWith('CREATE INDEX IF NOT EXISTS') || statement.startsWith('CREATE TABLE IF NOT EXISTS'))) {
         return { columns: [], rows: [], rowsAffected: 0 };
       }
       const result = results.shift() || { columns: [], rows: [], rowsAffected: 0 };
@@ -133,4 +133,43 @@ test('deleteDocumentsUnderPath uses an indexed path range for exact descendants'
     'RESOURCES_STUDYPEDIA/course-a/',
     'RESOURCES_STUDYPEDIA/course-a0'
   ]);
+});
+
+test('activity session start, heartbeat and end are Turso upserts without reads', async () => {
+  const client = fakeClient([]);
+  const db = createTursoDocumentClient({ client });
+  await db.recordActivitySession({ uid: 'user-1', sessionId: 'session-1', action: 'start', email: 'user@example.com', name: 'User', nowMs: 1000 });
+  await db.recordActivitySession({ uid: 'user-1', sessionId: 'session-1', action: 'heartbeat', elapsedSeconds: 300, nowMs: 301000 });
+  await db.recordActivitySession({ uid: 'user-1', sessionId: 'session-1', action: 'end', elapsedSeconds: 30, nowMs: 331000 });
+  const writes = client.calls.filter((call) => call.sql && call.sql.startsWith('INSERT INTO medidocs_activity_sessions'));
+  assert.equal(writes.length, 3);
+  assert.equal(writes[1].args[6], 300);
+  assert.equal(writes[2].args[7], 30);
+  assert.equal(client.calls.some((call) => call.sql && call.sql.startsWith('SELECT')), false);
+});
+
+test('document activity aggregates seconds with an upsert', async () => {
+  const client = fakeClient([]);
+  const db = createTursoDocumentClient({ client });
+  await db.recordDocumentActivity({ uid: 'user-1', sessionId: 'session-1', documentId: 'doc-1', title: 'Anatomy', courseName: 'Pharmacy', seconds: 60, nowMs: 1000 });
+  const write = client.calls.find((call) => call.sql && call.sql.startsWith('INSERT INTO medidocs_document_activity'));
+  assert.ok(write.sql.includes('seconds = medidocs_document_activity.seconds + excluded.seconds'));
+  assert.deepEqual(write.args.slice(0, 7), ['user-1', 'session-1', 'doc-1', 'Anatomy', 'Pharmacy', 60, 1000]);
+});
+
+test('recent activity reports use bounded indexed Turso queries', async () => {
+  const sessionRow = { uid: 'user-1', session_id: 'session-1', email: 'user@example.com', name: 'User', started_at_ms: 1000, last_seen_at_ms: 2000, ended_at_ms: null, active_seconds: 300, status: 'active', user_agent: '' };
+  const docRow = { uid: 'user-1', session_id: 'session-1', document_id: 'doc-1', title: 'Anatomy', course_name: 'Pharmacy', seconds: 60, last_read_at_ms: 2000 };
+  const client = fakeClient([
+    { columns: Object.keys(sessionRow), rows: [Object.values(sessionRow)] },
+    { columns: Object.keys(docRow), rows: [Object.values(docRow)] }
+  ]);
+  const db = createTursoDocumentClient({ client });
+  const sessions = await db.listRecentActivitySessions(0, 3000, 100);
+  const documents = await db.listRecentDocumentActivity(0, 3000, 500);
+  assert.equal(sessions[0].session_id, 'session-1');
+  assert.equal(documents[0].document_id, 'doc-1');
+  const selects = client.calls.filter((call) => call.sql && call.sql.startsWith('SELECT'));
+  assert.equal(selects.length, 2);
+  assert.ok(selects.every((call) => call.sql.includes('LIMIT ?')));
 });

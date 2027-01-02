@@ -1341,3 +1341,22 @@
 
 ## 2027-01-02 — Complete dashboard loading transition
 - Verified the admin loader's `finally { setLoading(false); }` block is present after the authenticated catalogue request, including failed requests. The React production build in the current PR will validate this change before deployment.
+
+
+## 2027-01-02 — Move study activity analytics to Turso
+- The production Firestore quota error also affected session analytics. Moved `/api/activity/session` and `/api/activity/document-progress` writes from Firestore to dedicated Turso tables, using upserts and atomic seconds accumulation. The existing five-minute client batching remains in place.
+- Added indexed Turso activity tables for session start/last-seen reporting and per-document reading progress. Daily report activity queries now read those Turso tables with bounded date ranges and limits; user profiles, subscriptions and payments remain in Firebase/Firestore.
+- Added tests for start/heartbeat/end upserts, document activity aggregation, and bounded report reads. No Firestore fallback is used for activity events.
+- Changes are on branch `turso-activity-tracking`; CI and production deployment are pending.
+
+
+## 2027-01-02 — Validate Turso activity SQL
+- Checked the activity-table DDL and all three session upsert statements against SQLite. Corrected the heartbeat upsert's active-status SQL literal before CI; start, heartbeat, end and document activity statements now execute and accumulate 330 session seconds / 60 document seconds in the local SQL validation.
+
+
+## 2027-01-02 — Align active-session reporting with batched heartbeat
+- Adjusted the daily-report active-session window to seven minutes so a user remains marked active between the new five-minute Turso heartbeat writes. Abruptly closed tabs still become inactive after the grace window.
+
+
+## 2027-01-02 — Cache daily administrator report
+- Added a five-minute in-process cache for the authenticated daily report, including stale-cache service if Firebase count queries fail. This avoids repeating six Firestore aggregate queries and the recent-payment read on every report request while activity details come from Turso.

@@ -63,6 +63,27 @@ function createTursoDocumentClient(options = {}) {
     return database;
   }
 
+  let activitySchemaReady = false;
+  let activitySchemaPromise = null;
+  async function getActivityReadyClient() {
+    const database = getClient();
+    if (activitySchemaReady) return database;
+    if (!activitySchemaPromise) {
+      activitySchemaPromise = (async () => {
+        await database.execute("CREATE TABLE IF NOT EXISTS medidocs_activity_sessions (uid TEXT NOT NULL, session_id TEXT NOT NULL, email TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '', started_at_ms INTEGER NOT NULL, last_seen_at_ms INTEGER NOT NULL, ended_at_ms INTEGER, active_seconds INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', user_agent TEXT NOT NULL DEFAULT '', PRIMARY KEY (uid, session_id))");
+        await database.execute("CREATE INDEX IF NOT EXISTS idx_medidocs_activity_sessions_started ON medidocs_activity_sessions(started_at_ms DESC, uid, session_id)");
+        await database.execute("CREATE TABLE IF NOT EXISTS medidocs_document_activity (uid TEXT NOT NULL, session_id TEXT NOT NULL, document_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', course_name TEXT NOT NULL DEFAULT '', seconds INTEGER NOT NULL DEFAULT 0, last_read_at_ms INTEGER NOT NULL, PRIMARY KEY (uid, session_id, document_id))");
+        await database.execute("CREATE INDEX IF NOT EXISTS idx_medidocs_document_activity_last_read ON medidocs_document_activity(last_read_at_ms DESC, uid, session_id)");
+        activitySchemaReady = true;
+      })().catch((error) => {
+        activitySchemaPromise = null;
+        throw error;
+      });
+    }
+    await activitySchemaPromise;
+    return database;
+  }
+
   async function listDocuments(collectionName, parentPath = '', limit = 100, offset = 0) {
     const name = String(collectionName || '');
     const parent = String(parentPath || '').split('/').filter(Boolean).join('/');
@@ -128,6 +149,67 @@ function createTursoDocumentClient(options = {}) {
         args: [name]
       });
       return Number(result.rows[0]?.count) || 0;
+    },
+    async recordActivitySession(event) {
+      if (!isPlainObject(event)) throw new Error('Activity session event must be an object');
+      const uid = String(event.uid || '').trim();
+      const sessionId = String(event.sessionId || '').trim();
+      const action = String(event.action || '');
+      if (!uid || uid.length > 180 || !sessionId || sessionId.length > 100 || !['start', 'heartbeat', 'end'].includes(action)) throw new Error('Invalid activity session event');
+      const now = Math.max(0, Number(event.nowMs) || Date.now());
+      const elapsed = Math.max(0, Math.min(600, Math.floor(Number(event.elapsedSeconds) || 0)));
+      const email = String(event.email || '').slice(0, 254);
+      const name = String(event.name || email || 'Unknown user').slice(0, 120);
+      const userAgent = String(event.userAgent || '').slice(0, 240);
+      const database = await getActivityReadyClient();
+      if (action === 'start') {
+        await database.execute({
+          sql: "INSERT INTO medidocs_activity_sessions (uid, session_id, email, name, started_at_ms, last_seen_at_ms, ended_at_ms, active_seconds, status, user_agent) VALUES (?, ?, ?, ?, ?, ?, NULL, 0, 'active', ?) ON CONFLICT(uid, session_id) DO UPDATE SET email = excluded.email, name = excluded.name, started_at_ms = excluded.started_at_ms, last_seen_at_ms = excluded.last_seen_at_ms, ended_at_ms = NULL, active_seconds = 0, status = 'active', user_agent = excluded.user_agent",
+          args: [uid, sessionId, email, name, now, now, userAgent]
+        });
+      } else if (action === 'heartbeat') {
+        await database.execute({
+          sql: "INSERT INTO medidocs_activity_sessions (uid, session_id, email, name, started_at_ms, last_seen_at_ms, active_seconds, status, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?) ON CONFLICT(uid, session_id) DO UPDATE SET last_seen_at_ms = excluded.last_seen_at_ms, active_seconds = medidocs_activity_sessions.active_seconds + excluded.active_seconds, status = 'active'",
+          args: [uid, sessionId, email, name, now, now, elapsed, userAgent]
+        });
+      } else {
+        await database.execute({
+          sql: "INSERT INTO medidocs_activity_sessions (uid, session_id, email, name, started_at_ms, last_seen_at_ms, ended_at_ms, active_seconds, status, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ended', ?) ON CONFLICT(uid, session_id) DO UPDATE SET last_seen_at_ms = excluded.last_seen_at_ms, ended_at_ms = excluded.ended_at_ms, active_seconds = medidocs_activity_sessions.active_seconds + excluded.active_seconds, status = 'ended'",
+          args: [uid, sessionId, email, name, now, now, now, elapsed, userAgent]
+        });
+      }
+      return { success: true };
+    },
+    async recordDocumentActivity(event) {
+      if (!isPlainObject(event)) throw new Error('Document activity event must be an object');
+      const uid = String(event.uid || '').trim();
+      const sessionId = String(event.sessionId || '').trim();
+      const documentId = String(event.documentId || '').trim();
+      if (!uid || uid.length > 180 || !sessionId || sessionId.length > 100 || !documentId || documentId.length > 500) throw new Error('Invalid document activity event');
+      const now = Math.max(0, Number(event.nowMs) || Date.now());
+      const seconds = Math.max(0, Math.min(90, Math.floor(Number(event.seconds) || 0)));
+      const database = await getActivityReadyClient();
+      await database.execute({
+        sql: 'INSERT INTO medidocs_document_activity (uid, session_id, document_id, title, course_name, seconds, last_read_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(uid, session_id, document_id) DO UPDATE SET title = excluded.title, course_name = excluded.course_name, seconds = medidocs_document_activity.seconds + excluded.seconds, last_read_at_ms = excluded.last_read_at_ms',
+        args: [uid, sessionId, documentId, String(event.title || 'Untitled document').slice(0, 240), String(event.courseName || '').slice(0, 160), seconds, now]
+      });
+      return { success: true };
+    },
+    async listRecentActivitySessions(startMs, endMs, limit = 100) {
+      const start = Math.max(0, Number(startMs) || 0), end = Math.max(start, Number(endMs) || Date.now());
+      const result = await (await getActivityReadyClient()).execute({
+        sql: 'SELECT uid, session_id, email, name, started_at_ms, last_seen_at_ms, ended_at_ms, active_seconds, status, user_agent FROM medidocs_activity_sessions WHERE started_at_ms >= ? AND started_at_ms <= ? ORDER BY started_at_ms DESC LIMIT ?',
+        args: [start, end, Math.max(1, Math.min(500, Number(limit) || 100))]
+      });
+      return result.rows.map((row) => Object.fromEntries(result.columns.map((column, index) => [column, row[index]])));
+    },
+    async listRecentDocumentActivity(startMs, endMs, limit = 500) {
+      const start = Math.max(0, Number(startMs) || 0), end = Math.max(start, Number(endMs) || Date.now());
+      const result = await (await getActivityReadyClient()).execute({
+        sql: 'SELECT uid, session_id, document_id, title, course_name, seconds, last_read_at_ms FROM medidocs_document_activity WHERE last_read_at_ms >= ? AND last_read_at_ms <= ? ORDER BY last_read_at_ms DESC LIMIT ?',
+        args: [start, end, Math.max(1, Math.min(2000, Number(limit) || 500))]
+      });
+      return result.rows.map((row) => Object.fromEntries(result.columns.map((column, index) => [column, row[index]])));
     },
     async getDocument(path) {
       const parts = documentParts(path);
