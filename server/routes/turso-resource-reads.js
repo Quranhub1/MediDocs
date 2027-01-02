@@ -24,6 +24,8 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient, opti
   let indexCache = null, indexCachedAt = 0, indexPromise = null;
   const collectionCache = new Map();
   const collectionPromises = new Map();
+  let documentCountCache = null;
+  let documentCountCachedAt = 0;
   app.locals.invalidateTursoResourceIndex = () => { indexCache = null; indexCachedAt = 0; };
   const readGroup = async (collectionName) => {
     const documents = [];
@@ -128,6 +130,24 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient, opti
       throw error;
     }
   };
+  app.locals.getTursoResourceIndex = () => getIndex(false);
+  app.get('/api/resources/count', async (req, res) => {
+    if (documentCountCache !== null && Date.now() - documentCountCachedAt < CACHE_MS) {
+      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      return res.json({ success: true, source: 'turso', totalDocuments: documentCountCache, cached: true });
+    }
+    try {
+      const totalDocuments = await tursoClient.countCollectionGroup('documents');
+      documentCountCache = totalDocuments;
+      documentCountCachedAt = Date.now();
+      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      return res.json({ success: true, source: 'turso', totalDocuments });
+    } catch (error) {
+      console.error('[TURSO_RESOURCES] Document count failed:', error?.message || error);
+      if (documentCountCache !== null) return res.json({ success: true, source: 'turso', totalDocuments: documentCountCache, cached: true, stale: true });
+      return res.status(503).json({ success: false, source: 'turso', totalDocuments: 0, error: 'Turso resource count is unavailable' });
+    }
+  });
   app.get('/api/resources/collection', async (req, res, next) => {
     if (!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) return res.status(503).json({ success: false, error: 'Authoritative catalogue database is not configured' });
     try {
