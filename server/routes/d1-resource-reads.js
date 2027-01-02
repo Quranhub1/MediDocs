@@ -85,7 +85,7 @@ module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
     return indexPromise;
   };
   app.get('/api/resources/collection', async (req, res, next) => {
-    if (!!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) return res.status(503).json({ success: false, error: 'Authoritative catalogue database is not configured' });
+    if (!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) return res.status(503).json({ success: false, error: 'Authoritative catalogue database is not configured' });
     try {
       const resourcePath = String(req.query.path || '').replace(/^\/+|\/+$/g, '');
       const parts = resourcePath.split('/');
@@ -134,7 +134,7 @@ module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
     }
   });
   app.get('/api/resources/index', async (req, res, next) => {
-    if (!!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) return res.status(503).json({ success: false, error: 'Authoritative catalogue database is not configured' });
+    if (!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) return res.status(503).json({ success: false, error: 'Authoritative catalogue database is not configured' });
     try {
       const result = await getIndex(req.query.refresh === '1');
       const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
