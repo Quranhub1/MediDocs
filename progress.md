@@ -1080,3 +1080,10 @@
 - Confirmed Firebase/Firestore still performs authentication, user profile/subscription/ban checks, the three-free-document-view transaction, admin audit logging, and canonical document deletion. Those responsibilities are outside the D1-to-Turso replacement and must remain intact unless separately redesigned and approved.
 - Found legacy D1 naming in route/module names and comments, including a stale comment describing the catalogue as D1. These labels should be cleaned up only after behavioural validation; they do not themselves indicate a live D1 connection.
 - No production endpoint, database, Worker, D1 resource, or object-storage provider was changed. No live database query was issued. Next: inspect all remaining D1 references and the migration PR's CI status, then close any functional gaps before cutover planning.
+
+
+## 2027-01-02 — Verify Worker database routing and migration CI
+- Enumerated the migration-branch storage Worker routes: health, admin document-object/inventory/version-deletion/reconciliation/registry/accounts, document access, public assets, document/object delivery, and usage. The Worker creates its database adapter from the Turso URL/token and has no direct D1 binding access in the source.
+- Confirmed the staging read-only guard is positioned before all non-health route dispatch, so the shared-production-Turso staging mode cannot reach upload, versioning, access, accounting, registry, or reconciliation handlers.
+- Re-read PR #97 after the progress commits: it remains open, draft, unmerged, and mergeable. CI for head `593b2a268d3c8835e1dd3f2b03f5c7093e5e4597` was still running at the time of inspection; no passing result is claimed for that head yet.
+- No deployment, production traffic change, D1 query, Turso write, or R2/B2 operation was performed. The next gate remains offline contract-test strengthening and a passing CI run before any full Worker staging deployment.
