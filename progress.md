@@ -1300,3 +1300,10 @@
 - The `StudyTimeTracker` session endpoint previously read the user profile on start and read the session document on every heartbeat. Removed those reads; start uses verified token claims, heartbeat/end use atomic merge writes, and heartbeat duration is supplied by the client. Session analytics failures are best-effort (HTTP 202 with `tracked:false`) and no longer surface as application-breaking console errors.
 - Increased study-time persistence and session heartbeat cadence from 60 seconds to five minutes, reducing periodic activity writes by approximately 80% while preserving immediate flushes on blur, hidden-tab transitions and unmount. Daily streak reconciliation remains once per calendar day.
 - Added/updated regression tests for keyset pagination, indexed count, admin Turso route, and cached count. CI, production build, authenticated live admin catalogue test and live Turso query-plan inspection are pending. No production deployment or database data mutation was performed in this work.
+
+
+## 2027-01-02 — Final read-path hardening and CI correction
+- CI caught an invalid escaped regular expression in the new Turso parent-path normalization. Replaced it with deterministic slash-segment normalization using `split('/').filter(Boolean).join('/')`; the fix is committed on the active PR branch.
+- Added public and administrator read rate limits to the Turso catalogue routes (180 public requests/minute and 60 admin index requests/minute per client IP). Updated route tests to account for Express middleware registration.
+- Public catalogue collection pages now return a cursor token and serve the previous cached page while a refresh is in progress; public routes use bounded browser cache headers, while the authenticated admin index remains private.
+- Latest CI run is queued/in progress against the corrected branch. Do not merge or deploy until tests, lint, production build and Worker bundle checks pass.
