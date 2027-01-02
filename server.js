@@ -2428,8 +2428,10 @@ app.post('/api/activity/session', async (req, res) => {
         status: 'active'
       }, { merge: true });
     } else {
+      const elapsedSeconds = Math.max(0, Math.min(600, Math.floor(Number(req.body?.elapsedSeconds) || 0)));
       await ref.set({
         lastSeenAt: now,
+        ...(elapsedSeconds > 0 ? { activeSeconds: global.FirestoreFieldValue.increment(elapsedSeconds) } : {}),
         endedAt: now,
         status: 'ended'
       }, { merge: true });
