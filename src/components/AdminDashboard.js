@@ -733,7 +733,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       let previousStorageKey = editingDocument.storageObjectKey || (String(editingDocument.fileUrl || editingDocument.filePath || '').startsWith('medidocs-storage://') ? String(editingDocument.fileUrl || editingDocument.filePath).slice('medidocs-storage://'.length) : '');
       if (replacementFile) {
         // The public resource catalogue intentionally strips private storage metadata.
-        // Resolve the authoritative key from Cloudflare Turso instead of trusting a stale catalogue copy.
+        // Resolve the authoritative key from Turso instead of trusting a stale catalogue copy.
         const currentObject = await getManagedDocumentStorageObject(docPath);
         if (!currentObject.success || !currentObject.key) throw new Error(currentObject.error || 'Could not resolve the current managed storage key. Refresh the document list and try again.');
         previousStorageKey = currentObject.key;
@@ -757,14 +757,14 @@ const AdminDashboard = ({ user, onViewChange }) => {
               setReplacementThumbnailProgress((current) => ({ ...(current || {}), percent: Math.min(75, 35 + Math.round((Number(progress.percent) || 0) * 0.4)), phase: 'Uploading thumbnail to the same managed storage bucket' }));
             });
             if (!managedThumbnail.success || !managedThumbnail.publicUrl) throw new Error(managedThumbnail.error || 'Thumbnail storage upload failed.');
-            setReplacementThumbnailProgress({ percent: 85, phase: 'Thumbnail stored · publishing metadata to Cloudflare Turso', fileName: replacementFile.name });
+            setReplacementThumbnailProgress({ percent: 85, phase: 'Thumbnail stored · publishing metadata to Turso', fileName: replacementFile.name });
             const catalogueResponse = await fetch('/api/admin/resources/thumbnail-metadata', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await currentUser.getIdToken() },
               body: JSON.stringify({ documentPath: docPath, thumbnailUrl: managedThumbnail.publicUrl, thumbnailStorageProvider: managedThumbnail.provider, thumbnailStorageBucketId: managedThumbnail.bucketId, thumbnailStorageObjectId: managedThumbnail.objectId, thumbnailStorageObjectKey: managedThumbnail.key, thumbnailStorageVisibility: 'public' })
             });
             const catalogueResult = await catalogueResponse.json().catch(() => ({}));
-            if (!catalogueResponse.ok || !catalogueResult.success) throw new Error(catalogueResult.error || 'Cloudflare Turso thumbnail metadata sync failed (HTTP ' + catalogueResponse.status + ').');
+            if (!catalogueResponse.ok || !catalogueResult.success) throw new Error(catalogueResult.error || 'Turso thumbnail metadata sync failed (HTTP ' + catalogueResponse.status + ').');
             replacementThumbnailUrl = managedThumbnail.publicUrl;
             setReplacementThumbnailProgress({ percent: 100, phase: catalogueResult.pending ? 'Thumbnail metadata saved to Firestore · Turso synchronization queued for automatic retry' : 'Thumbnail generated, stored, and published to Turso', fileName: replacementFile.name, complete: true });
           } catch (thumbnailError) {
@@ -915,7 +915,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
             setThumbnailProgress((current) => ({ ...(current || {}), percent: Math.min(75, 35 + Math.round((Number(progress.percent) || 0) * 0.4)), phase: 'Uploading thumbnail to the same Cloudflare storage bucket' }));
           });
           if (!managedThumbnail.success || !managedThumbnail.publicUrl) throw new Error(managedThumbnail.error || 'Thumbnail storage upload failed.');
-          setThumbnailProgress({ percent: 85, phase: 'Thumbnail stored · publishing metadata to Cloudflare Turso', fileName: file.name });
+          setThumbnailProgress({ percent: 85, phase: 'Thumbnail stored · publishing metadata to Turso', fileName: file.name });
           const thumbnailMetadata = {
             thumbnailUrl: managedThumbnail.publicUrl,
             thumbnailStorageProvider: managedThumbnail.provider,
@@ -930,7 +930,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
             body: JSON.stringify({ documentPath, ...thumbnailMetadata })
           });
           const catalogueResult = await catalogueResponse.json().catch(() => ({}));
-          if (!catalogueResponse.ok || !catalogueResult.success) throw new Error(catalogueResult.error || 'Cloudflare Turso thumbnail metadata sync failed (HTTP ' + catalogueResponse.status + ').');
+          if (!catalogueResponse.ok || !catalogueResult.success) throw new Error(catalogueResult.error || 'Turso thumbnail metadata sync failed (HTTP ' + catalogueResponse.status + ').');
           setThumbnailProgress({ percent: 100, phase: catalogueResult.pending ? 'Thumbnail stored · Turso catalogue synchronization queued for automatic retry' : 'Thumbnail generated, stored, and published to Turso · document cards can now fetch it', fileName: file.name, complete: true });
           thumbnailStatus = catalogueResult.pending ? 'thumbnail stored; Turso catalogue synchronization queued' : 'thumbnail generated and published to Turso';
         } catch (thumbnailError) {
@@ -1875,7 +1875,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Upload document to MediDocs storage (max 50 MB)</label>
                         <input ref={fileInputRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={addingDoc} onChange={handleDocumentFileChange} className="w-full text-sm" />
-                        <p className="text-xs text-gray-500 mt-1">After the PDF upload completes, its first page is rendered and the preview is stored in the same provider bucket. Thumbnail metadata is published directly to Cloudflare Turso.</p>
+                        <p className="text-xs text-gray-500 mt-1">After the PDF upload completes, its first page is rendered and the preview is stored in the same provider bucket. Thumbnail metadata is published directly to Turso.</p>
                       </div>
                       <div>
                       </div>
