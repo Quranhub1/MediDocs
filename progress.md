@@ -1337,3 +1337,7 @@
 - Browser inspection after the Turso deployment showed the administrator page still displayed its initial loading screen. The root cause was `const [loading] = useState(true)` with no setter and no completion transition in `loadData`.
 - Added the loading-state setter and a `finally` completion transition around the authenticated Turso catalogue fetch. A failed request now also releases the blocking loading screen instead of leaving the dashboard permanently spinning.
 - Included this UI repair in the Firestore retry-backoff follow-up PR; CI must pass before its deployment.
+
+
+## 2027-01-02 — Complete dashboard loading transition
+- Verified the admin loader's `finally { setLoading(false); }` block is present after the authenticated catalogue request, including failed requests. The React production build in the current PR will validate this change before deployment.
