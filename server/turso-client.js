@@ -166,8 +166,8 @@ function createTursoDocumentClient(options = {}) {
     async deleteDocumentsUnderPath(path) {
       const parts = documentParts(path);
       const result = await getClient().execute({
-        sql: "DELETE FROM firestore_documents WHERE path = ? OR substr(path, 1, length(?) + 1) = ? || '/'",
-        args: [parts.path, parts.path, parts.path]
+        sql: 'DELETE FROM firestore_documents WHERE path = ? OR (path >= ? AND path < ?)',
+        args: [parts.path, parts.path + '/', parts.path + '0']
       });
       return { success: true, deleted: Number(result.rowsAffected || 0) };
     },
