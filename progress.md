@@ -1041,3 +1041,10 @@
 - The health route performs a live `SELECT 1` against the configured Turso database. This permits staging connectivity verification against the existing `medidocs2` database without allowing staging to write to its production ledger.
 - This guard is opt-in and must be set on the staging Worker before deploying this branch there. The production Worker must not receive the staging-only flag. No Worker deployment or Cloudflare binding change has been performed yet.
 - Remaining requirement: supply the existing Turso auth token to the staging Worker as a secret through the user's local Wrangler session; Cloudflare does not reveal the value of an existing production secret, so it cannot be copied programmatically. Keep the token out of chat and terminal output.
+
+
+## 2027-01-02 — Stage Turso connectivity deployment preparation
+- Confirmed the staging Worker now has the non-secret `TURSO_DATABASE_URL` variable and the `TURSO_AUTH_TOKEN` secret binding. Cloudflare exposed binding names only; the secret value was not read.
+- Added a one-day GitHub Actions artifact for the esbuild-produced Worker bundle so the exact, CI-validated migration-branch output can be uploaded through Cloudflare's version API while preserving existing secret bindings.
+- The current staging Worker still has production Backblaze B2 configuration. The migration branch's `MEDIDOCS_STAGING_READ_ONLY=true` guard must be enabled in the same version upload as the code; no storage routes or B2 operations may run in staging.
+- CI for commit `edb57323149dc6b047fa2ac5a9f50aeabc0b5675` is running. No Worker deployment, production change, D1 query, Turso write, or R2/B2 operation has been performed in this step.
