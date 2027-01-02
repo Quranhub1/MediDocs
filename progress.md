@@ -1259,3 +1259,68 @@
 - Cloudflare confirmed the settings update and created a new 100%-traffic Worker version. The deployed Worker source already creates the legacy storage-ledger interface from `@libsql/client/web` using `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`; the interface is an adapter backed by Turso, not a D1 binding.
 - The Worker architecture readback confirms the production Worker is still served on its workers.dev hostname and has the R2 resource binding; D1 resource discovery reports no D1 names.
 - Live `/health` HTTP probe and authenticated storage-route smoke tests remain to be run. No object upload/delete or Turso data mutation was performed in this cutover step. Keep the old D1 database offline as a rollback copy; production Worker no longer has a D1 binding.
+
+
+## 2027-01-02 — Remove D1 compatibility and make Turso the only SQL database
+- Created branch `turso-only-database` for the full cleanup. Replaced the Worker storage-ledger binding name with `TURSO_DB`, instantiated only from `@libsql/client/web` using the required Turso URL and token, and removed the D1 health-status field.
+- Replaced `cloudflare/libsql-d1-adapter.mjs` with `cloudflare/turso-storage-adapter.mjs`. The new query facade accepts only a Turso/libSQL client; there is no D1 client, resource binding, or fallback path in the Worker source.
+- Renamed the application document client and catalogue read route to Turso-specific filenames, updated the server wiring and synchronization module to use `tursoClient`, and removed the old D1-named modules.
+- Removed the staging Worker's D1 resource binding through Cloudflare and re-read settings: D1 binding count is zero. Preserved Turso credentials, R2, Backblaze, staging read-only guard, storage authentication and vault configuration.
+- Updated the staging deployment workflow to reject any D1 binding and never retain D1 binding types.
+- These code changes are on branch `turso-only-database`; production application and Worker deployments are not yet updated from this branch. Run CI/build, review the diff, merge, then verify production Worker health and authenticated storage operations against Turso. No Turso data mutation or object upload/delete was performed in this cleanup.
+
+
+## 2027-01-02 — Enforce Turso-only document metadata reads
+- Removed the Firestore document-metadata fallback from `GET /api/document/content`. The route now requires configured Turso credentials, reads document metadata from Turso, and returns an unavailable response when Turso cannot be reached or the document is absent. Firestore remains limited to authentication-linked user profiles, entitlements and the free-view transaction.
+- Renamed the remaining document-read variables and logs to Turso terminology. Confirmed the changed runtime files contain no D1 adapter, D1 binding, D1 client, or D1-named module references.
+- Corrected the staging workflow's D1-binding preflight block after static review. GitHub Actions validation is running for the PR revision; no production deployment has been triggered by this branch yet.
+
+
+## 2027-01-02 — Align regression tests and CI with Turso-only modules
+- The first CI run after removing the D1-named runtime modules failed because the test workflow and test files still imported the deleted D1 filenames and passed the old `d1Client` dependency key.
+- Renamed the adapter, document-client and catalogue-read tests to Turso-specific filenames, updated test imports and synchronization fixtures to use `tursoClient`, and updated `.github/workflows/ci.yml` to execute the renamed tests.
+- The previous CI failure was a stale-test wiring failure; a fresh run against the updated test suite is still required. No production deployment or database mutation was performed.
+
+
+## 2027-01-02 — Fix Turso adapter test assertion
+- The updated regression suite passed 22 of 23 tests; the only failure was a malformed JavaScript regex in the renamed adapter test because the slash in `Turso/libSQL` was not escaped.
+- Escaped the slash in the assertion. Re-run the full CI workflow before merge; production remains on the existing deployment until all checks pass.
+
+
+## 2027-01-02 — Align Turso input-validation test
+- The next CI run passed 22 of 23 tests; the remaining failure was only an outdated assertion expecting the former D1 adapter's longer error wording. The Turso adapter correctly returns `SQL statement must be non-empty.`.
+- Updated the assertion to match the Turso adapter's validation contract. A final CI rerun is required before merge.
+
+
+## 2027-01-02 — Turso read optimization and runtime error repair
+- Root cause of the administrator catalogue error: `AdminDashboard` calls `GET /api/admin/resources/index`, but the route in the prior cutover branch still performed a fresh Firestore hierarchy scan. The dashboard therefore was not reading the authoritative Turso catalogue.
+- Registered the authenticated admin catalogue endpoint through the Turso read module, removed the old Firestore-backed admin/public resource index and resource-count endpoints, and switched SEO catalogue metadata and featured-rotation candidate reads to the shared Turso index. The admin response now includes documents, courses, semesters and units expected by the dashboard.
+- Added indexed read paths on `firestore_documents`: `(collection_name, path)` and `(collection_name, parent_path, path)`. Collection-group and parent-collection reads now support keyset pagination using `path > ?` and avoid large `OFFSET` scans for the index build and cursor-based collection API. Added cursor/nextCursor support to `/api/resources/collection`.
+- The Turso catalogue index is cached for 15 minutes, concurrent cold reads are coalesced, stale snapshots are served while refresh runs, and authenticated admin/browser responses receive short private cache headers. Resource count now uses a cached indexed Turso aggregate instead of a Firestore collection-group count. Catalogue mutations invalidate the index and count caches.
+- The `StudyTimeTracker` session endpoint previously read the user profile on start and read the session document on every heartbeat. Removed those reads; start uses verified token claims, heartbeat/end use atomic merge writes, and heartbeat duration is supplied by the client. Session analytics failures are best-effort (HTTP 202 with `tracked:false`) and no longer surface as application-breaking console errors.
+- Increased study-time persistence and session heartbeat cadence from 60 seconds to five minutes, reducing periodic activity writes by approximately 80% while preserving immediate flushes on blur, hidden-tab transitions and unmount. Daily streak reconciliation remains once per calendar day.
+- Added/updated regression tests for keyset pagination, indexed count, admin Turso route, and cached count. CI, production build, authenticated live admin catalogue test and live Turso query-plan inspection are pending. No production deployment or database data mutation was performed in this work.
+
+
+## 2027-01-02 — Final read-path hardening and CI correction
+- CI caught an invalid escaped regular expression in the new Turso parent-path normalization. Replaced it with deterministic slash-segment normalization using `split('/').filter(Boolean).join('/')`; the fix is committed on the active PR branch.
+- Added public and administrator read rate limits to the Turso catalogue routes (180 public requests/minute and 60 admin index requests/minute per client IP). Updated route tests to account for Express middleware registration.
+- Public catalogue collection pages now return a cursor token and serve the previous cached page while a refresh is in progress; public routes use bounded browser cache headers, while the authenticated admin index remains private.
+- Latest CI run is queued/in progress against the corrected branch. Do not merge or deploy until tests, lint, production build and Worker bundle checks pass.
+
+
+## 2027-01-02 — Optimize Turso subtree deletion
+- Replaced the subtree-delete predicate using `substr(path, ...)` with an exact-path match plus an indexed lexicographic range (`path >= prefix/` and `path < prefix0`). This keeps descendant selection on the primary path index instead of applying a function to every row.
+- Added regression coverage for the range bounds. CI reruns are in progress for the latest branch head.
+
+
+## 2027-01-02 — Turso read-path regression status
+- Latest completed regression-test step on the read-optimization branch passed, and ESLint passed. The production build and Cloudflare Worker bundle steps were still running at the time of this note.
+- Added UID/session ID fields to heartbeat and end writes so a session record remains identifiable even if the initial best-effort start write was skipped.
+- No production deploy yet; continue only after the full production build and Worker bundle checks pass, then run authenticated live admin-catalogue and storage health smoke tests.
+
+
+## 2027-01-02 — Turso read optimization CI passed
+- The full GitHub Actions validation completed successfully on the current code: resource projection/Turso regression tests, ESLint, production React build, Cloudflare storage Worker bundle, and build artifact verification all passed.
+- CodeQL and workflow analysis checks also passed. PR #106 is mergeable with a clean merge state.
+- Remaining verification is post-merge deployment and live smoke testing: confirm Render starts with Turso, authenticate to `/api/admin/resources/index` and confirm `source: turso`, verify the session endpoint behavior, and inspect live Turso query plans/usage. No production deployment has yet been triggered from this PR.

@@ -3,7 +3,7 @@ import { doc, getDoc, increment, serverTimestamp, setDoc } from 'firebase/firest
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 
-const FLUSH_INTERVAL_MS = 60000;
+const FLUSH_INTERVAL_MS = 5 * 60 * 1000;
 const MIN_TRACKED_SECONDS = 5;
 const QUOTA_BACKOFF_MS = 15 * 60 * 1000;
 
@@ -67,6 +67,7 @@ const StudyTimeTracker = () => {
 
     const studyRef = doc(db, 'userStudyData', currentUser.uid);
     const sessionStorageKey = `medidocs_activity_session_${currentUser.uid}`;
+    let lastSessionHeartbeatAt = Date.now();
     const sessionId = window.crypto?.randomUUID?.() || `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
     try {
       window.sessionStorage.setItem(sessionStorageKey, sessionId);
@@ -74,21 +75,35 @@ const StudyTimeTracker = () => {
 
     const sendSessionActivity = async (action) => {
       try {
+        const elapsedSeconds = action === 'heartbeat' || action === 'end'
+          ? Math.min(600, Math.max(0, Math.floor((Date.now() - lastSessionHeartbeatAt) / 1000)))
+          : null;
+        if (action === 'heartbeat' || action === 'end') lastSessionHeartbeatAt = Date.now();
         const token = await currentUser.getIdToken();
         const response = await fetch('/api/activity/session', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ action, sessionId }),
+          body: JSON.stringify({
+            action,
+            sessionId,
+            ...((action === 'heartbeat' || action === 'end') ? { elapsedSeconds } : {})
+          }),
           keepalive: action === 'end'
         });
         const result = await response.json().catch(() => ({}));
+        if (action === 'start') lastSessionHeartbeatAt = Date.now();
+        if (action === 'heartbeat' || action === 'end') lastSessionHeartbeatAt = Date.now();
         if (!response.ok || result.success !== true) {
           throw new Error(result.error || `HTTP ${response.status}`);
+        }
+        if (result.tracked === false) {
+          console.warn('[ACTIVITY] Session analytics skipped:', action, result.reason || 'temporarily unavailable');
+          return false;
         }
         console.info('[ACTIVITY] Session event recorded:', action);
         return true;
       } catch (error) {
-        console.error('[ACTIVITY] Session event failed:', action, error?.message || error);
+        console.warn('[ACTIVITY] Session analytics request skipped:', action, error?.message || error);
         return false;
       }
     };
@@ -222,17 +237,24 @@ const StudyTimeTracker = () => {
 
     const handleVisibilityChange = () => {
       const now = Date.now();
+      const wasActive = active;
       if (active) {
         pendingSecondsRef.current += Math.max(0, (now - (lastTickRef.current || now)) / 1000);
       }
       active = document.visibilityState === 'visible';
       lastTickRef.current = now;
-      if (!active) void flush(true);
+      if (!active) {
+        void flush(true);
+        if (wasActive) void sendSessionActivity('heartbeat');
+      } else {
+        lastSessionHeartbeatAt = now;
+      }
     };
 
     const handleFocus = () => {
       active = true;
       lastTickRef.current = Date.now();
+      lastSessionHeartbeatAt = lastTickRef.current;
     };
 
     const handleBlur = () => {
@@ -243,6 +265,8 @@ const StudyTimeTracker = () => {
       active = false;
       lastTickRef.current = now;
       void flush(true);
+      void sendSessionActivity('heartbeat');
+      lastSessionHeartbeatAt = now;
     };
 
     intervalId = window.setInterval(() => {

@@ -261,8 +261,8 @@ const AdminDashboard = ({ user, onViewChange }) => {
     if (!currentUser) throw new Error('An authenticated administrator session is required to refresh the live catalogue.');
     const token = await currentUser.getIdToken();
     const response = await fetch('/api/admin/resources/index', {
-      cache: 'no-store',
-      headers: { Authorization: 'Bearer ' + token, 'Cache-Control': 'no-cache' }
+      cache: 'default',
+      headers: { Authorization: 'Bearer ' + token }
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.success) throw new Error(result.error || 'The document catalogue could not be refreshed.');

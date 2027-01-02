@@ -4,10 +4,9 @@ const crypto = require('crypto');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
 const app = express();
-const d1Client = require('./server/d1-client');
-const registerTursoResourceReadRoutes = require('./server/routes/d1-resource-reads');
+const tursoClient = require('./server/turso-client');
+const registerTursoResourceReadRoutes = require('./server/routes/turso-resource-reads');
 const { registerResourceCatalogueSyncRoutes } = require('./server/routes/resource-catalogue-sync');
-const { sanitizeResourceDocument } = require('./server/resource-sanitizer');
 
 app.set('trust proxy', 1);
 
@@ -60,9 +59,7 @@ app.use((req, res, next) => {
   return express.static(path.join(__dirname, 'build'))(req, res, next);
 });
 
-// Serve already-imported production Turso resources first; fall back to Firestore
-// for records that are not in the resumable export yet.
-registerTursoResourceReadRoutes(app, d1Client);
+// Serve the authoritative production resource catalogue from Turso.
 
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
 const GROQ_API_KEY = process.env.REACT_APP_OPENAI_API_KEY || process.env.GROQ_API_KEY;
@@ -152,9 +149,11 @@ const authenticateAdminRequest = async (req, res) => {
   return decodedToken;
 };
 
+registerTursoResourceReadRoutes(app, tursoClient, { authenticateAdminRequest });
+
 const resourceCatalogueSync = registerResourceCatalogueSyncRoutes(app, {
   adminDb,
-  d1Client,
+  tursoClient,
   authenticateAdminRequest,
   invalidate: () => app.locals.invalidateTursoResourceIndex?.()
 });
@@ -1517,83 +1516,68 @@ app.get('/api/document/content', async (req, res) => {
 
   const isAdmin = isConfiguredAdmin(decodedToken.email || '');
   try {
-    const documentRef = adminDb.doc(documentPath);
     const userRef = adminDb.collection('users').doc(decodedToken.uid);
     const accessId = require('crypto').createHash('sha256').update(documentPath).digest('hex');
     const accessRef = userRef.collection('freeDocumentViews').doc(accessId);
 
-    // Turso is the active resource catalogue for migrated documents. Keep the
-    // Firestore lookup first, but fall back to the same canonical Turso path when
-    // a migrated document no longer has a Firestore document.
-    let d1DocumentData = null;
-    if (process.env.TURSO_DATABASE_URL && process.env.TURSO_AUTH_TOKEN) {
-      try {
-        const d1Result = await d1Client.getDocument(documentPath);
-        d1DocumentData = d1Result?.document?.data || null;
-      } catch (d1Error) {
-        console.warn('[DOCUMENT] Turso metadata fallback failed:', d1Error?.message || d1Error);
-      }
+    // Document metadata is authoritative in Turso. Firestore is used only for
+    // authentication-related user state and the free-view transaction.
+    if (!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) {
+      return res.status(503).json({ success: false, error: 'Turso document catalogue is not configured.' });
+    }
+    let tursoDocumentData = null;
+    try {
+      const tursoResult = await tursoClient.getDocument(documentPath);
+      tursoDocumentData = tursoResult?.document?.data || null;
+    } catch (tursoError) {
+      console.error('[DOCUMENT] Turso metadata read failed:', tursoError?.message || tursoError);
+      return res.status(502).json({ success: false, error: 'The Turso document catalogue is unavailable.' });
+    }
+    if (!tursoDocumentData || String(tursoDocumentData.status || '').toLowerCase() === 'deleted') {
+      return res.status(404).json({ success: false, error: 'This document is no longer available.' });
     }
 
-    // Managed documents already registered in Turso do not need a duplicate
-    // Firestore document read. Configured administrators also do not need a
-    // Firestore profile/free-view transaction, so Turso-backed admin delivery
-    // remains available during Firestore quota exhaustion.
-    const accessResult = isAdmin && d1DocumentData
-      ? { documentData: d1DocumentData }
+    const accessResult = isAdmin
+      ? { documentData: tursoDocumentData }
       : await adminDb.runTransaction(async (transaction) => {
-      const [documentSnapshot, userSnapshot, accessSnapshot] = await Promise.all([
-        d1DocumentData ? Promise.resolve(null) : transaction.get(documentRef),
-        isAdmin ? Promise.resolve(null) : transaction.get(userRef),
-        isAdmin ? Promise.resolve(null) : transaction.get(accessRef)
-      ]);
-
-      const documentData = d1DocumentData || (documentSnapshot?.exists ? (documentSnapshot.data() || {}) : null);
-      if (!documentData) return { errorStatus: 404, error: 'This document is no longer available.' };
-      if (String(documentData.status || '').toLowerCase() === 'deleted') {
-        return { errorStatus: 404, error: 'This document is no longer available.' };
-      }
-      if (isAdmin) return { documentData };
-
-      if (!userSnapshot?.exists) {
-        return { errorStatus: 403, error: 'Your MediDocs account profile could not be verified.' };
-      }
-      const profile = userSnapshot.data() || {};
-      if (profile.banned === true) {
-        return { errorStatus: 403, error: 'This account is not permitted to access documents.' };
-      }
-
-      const expiry = toDate(profile.subscriptionExpiry);
-      const hasActiveSubscription =
-        profile.subscriptionApproved === true &&
-        profile.subscriptionStatus === 'active' &&
-        (!profile.subscriptionExpiry || (expiry && expiry.getTime() > Date.now()));
-      const isPremiumDocument = String(documentData.status || 'free').toLowerCase() === 'premium';
-
-      if (isPremiumDocument && !hasActiveSubscription) {
-        return { errorStatus: 403, error: 'An active subscription is required for this premium document.' };
-      }
-
-      // Enforce the same three-distinct-document free allowance on the server.
-      // The transaction makes concurrent requests for different documents safe.
-      if (!hasActiveSubscription && !accessSnapshot.exists) {
-        const freeDocumentViewCount = Math.max(0, Number(profile.freeDocumentViewCount) || 0);
-        if (freeDocumentViewCount >= 3) {
-          return { errorStatus: 429, error: 'Your three free document views have been used. An active subscription is required to continue.' };
+        const [userSnapshot, accessSnapshot] = await Promise.all([
+          transaction.get(userRef),
+          transaction.get(accessRef)
+        ]);
+        if (!userSnapshot?.exists) {
+          return { errorStatus: 403, error: 'Your MediDocs account profile could not be verified.' };
         }
-        const timestamp = global.FirestoreFieldValue.serverTimestamp();
-        transaction.create(accessRef, {
-          documentPath,
-          viewedAt: timestamp
-        });
-        transaction.update(userRef, {
-          freeDocumentViewCount: freeDocumentViewCount + 1,
-          freeDocumentLastViewedAt: timestamp
-        });
-      }
+        const profile = userSnapshot.data() || {};
+        if (profile.banned === true) {
+          return { errorStatus: 403, error: 'This account is not permitted to access documents.' };
+        }
 
-      return { documentData };
-    });
+        const expiry = toDate(profile.subscriptionExpiry);
+        const hasActiveSubscription =
+          profile.subscriptionApproved === true &&
+          profile.subscriptionStatus === 'active' &&
+          (!profile.subscriptionExpiry || (expiry && expiry.getTime() > Date.now()));
+        const isPremiumDocument = String(tursoDocumentData.status || 'free').toLowerCase() === 'premium';
+
+        if (isPremiumDocument && !hasActiveSubscription) {
+          return { errorStatus: 403, error: 'An active subscription is required for this premium document.' };
+        }
+
+        // Keep the existing Firestore transaction for user entitlement state only.
+        if (!hasActiveSubscription && !accessSnapshot.exists) {
+          const freeDocumentViewCount = Math.max(0, Number(profile.freeDocumentViewCount) || 0);
+          if (freeDocumentViewCount >= 3) {
+            return { errorStatus: 429, error: 'Your three free document views have been used. An active subscription is required to continue.' };
+          }
+          const timestamp = global.FirestoreFieldValue.serverTimestamp();
+          transaction.create(accessRef, { documentPath, viewedAt: timestamp });
+          transaction.update(userRef, {
+            freeDocumentViewCount: freeDocumentViewCount + 1,
+            freeDocumentLastViewedAt: timestamp
+          });
+        }
+        return { documentData: tursoDocumentData };
+      });
 
     if (accessResult.errorStatus) {
       return res.status(accessResult.errorStatus).json({
@@ -1971,53 +1955,15 @@ const toDate = (value) => {
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
-const resourceIndexCache = { data: null, cachedAt: 0 };
-const RESOURCE_INDEX_CACHE_MS = 6 * 60 * 60 * 1000; // Reuse the catalogue index for six hours to reduce repeated full collection-group scans.
-const RESOURCE_INDEX_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
-
-const sanitizePublicResourceIndex = (index) => ({
-  ...index,
-  data: (Array.isArray(index?.data) ? index.data : []).map((record) =>
-    sanitizeResourceDocument({
-      id: record?.id,
-      path: record?.fullPath || record?.path || '',
-      data: record
-    })
-  )
-});
-let resourceIndexFailureAt = 0;
-let resourceIndexFailureError = null;
-// Prevent several users hitting the first-load cache miss from launching
-// identical Firestore hierarchy scans at the same time.
-let resourceIndexRefreshPromise = null;
-let resourceCountCache = { value: null, cachedAt: 0 };
-const RESOURCE_COUNT_CACHE_MS = 6 * 60 * 60 * 1000;
-
-
-// Reuse the existing six-hour resource index for public SEO metadata. This
-// deliberately does not perform a second Firestore traversal or read document
-// contents into the HTML; only course and unit names are used on public pages.
 async function getSeoResourceIndex() {
-  if (resourceIndexCache.data && Date.now() - resourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
-    return resourceIndexCache.data;
-  }
-  if (resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
-    return resourceIndexCache.data || null;
-  }
-  if (!resourceIndexRefreshPromise) {
-    resourceIndexRefreshPromise = buildResourceIndex()
-      .then((result) => {
-        resourceIndexCache.data = result;
-        resourceIndexCache.cachedAt = Date.now();
-        return result;
-      })
-      .finally(() => { resourceIndexRefreshPromise = null; });
-  }
   try {
-    return await resourceIndexRefreshPromise;
+    if (typeof app.locals.getTursoResourceIndex !== 'function') {
+      throw new Error('Turso resource index is not registered');
+    }
+    return await app.locals.getTursoResourceIndex();
   } catch (error) {
-    console.error('[SEO] Could not refresh cached course catalogue:', error?.message || error);
-    return resourceIndexCache.data || null;
+    console.error('[SEO] Could not load the authoritative Turso catalogue:', error?.message || error);
+    return null;
   }
 }
 
@@ -2188,123 +2134,6 @@ const renderDynamicSeoPage = (page, base) => {
     '</main></body></html>';
 };
 
-async function buildResourceIndex() {
-  if (!adminDb) throw new Error('Firebase Admin SDK is not initialized');
-
-  // Read the document catalogue once. The previous implementation separately
-  // scanned courses, semesters, units and documents, multiplying Firestore
-  // reads on every cold start. Derive hierarchy metadata from document paths
-  // and document fields, while retaining the small top-level course lookup.
-  const [coursesSnapshot, documentsSnapshot] = await Promise.all([
-    adminDb.collection('RESOURCES_STUDYPEDIA').get(),
-    adminDb.collectionGroup('documents').get()
-  ]);
-
-  const courses = coursesSnapshot.docs.map((item) => ({
-    id: item.id,
-    name: item.data()?.name || item.data()?.title || item.id
-  }));
-  const courseNames = new Map(courses.map((item) => [item.id, item.name]));
-  const semestersByKey = new Map();
-  const unitsByKey = new Map();
-
-  const toMillis = (value) => {
-    if (!value) return 0;
-    if (typeof value.toMillis === 'function') return value.toMillis();
-    if (typeof value.toDate === 'function') return value.toDate().getTime();
-    const parsed = new Date(value).getTime();
-    return Number.isFinite(parsed) ? parsed : 0;
-  };
-
-  const allDocuments = documentsSnapshot.docs
-    .filter((document) => {
-      const parts = document.ref.path.split('/');
-      return parts.length === 8 &&
-        parts[0] === 'RESOURCES_STUDYPEDIA' &&
-        parts[2] === 'semesters' &&
-        parts[4] === 'courseunits' &&
-        parts[6] === 'documents';
-    })
-    .map((document) => {
-    const data = document.data() || {};
-    const parts = document.ref.path.split('/');
-    const courseId = parts[1] || data.courseId || '';
-    const semesterId = parts[3] || data.semesterId || '';
-    const unitId = parts[4] === 'courseunits' ? parts[5] : (data.unitId || null);
-    const courseName = data.courseName || data.course || courseNames.get(courseId) || courseId;
-    const semesterName = data.semesterName || semesterId;
-    const unitName = unitId ? (data.unitName || unitId) : null;
-
-    if (courseId && semesterId) {
-      const key = courseId + '/' + semesterId;
-      if (!semestersByKey.has(key)) {
-        semestersByKey.set(key, { id: semesterId, name: semesterName, courseId });
-      }
-    }
-    if (courseId && semesterId && unitId) {
-      const key = courseId + '/' + semesterId + '/' + unitId;
-      if (!unitsByKey.has(key)) {
-        unitsByKey.set(key, { id: unitId, name: unitName, courseId, semesterId });
-      }
-    }
-
-    return {
-      id: document.id,
-      ...data,
-      courseId,
-      courseName,
-      semesterId,
-      semesterName,
-      unitId,
-      unitName,
-      fullPath: document.ref.path
-    };
-  });
-
-  allDocuments.sort((a, b) => {
-    if (a.time === 'latest' && b.time !== 'latest') return -1;
-    if (a.time !== 'latest' && b.time === 'latest') return 1;
-    return toMillis(b.createdAt) - toMillis(a.createdAt);
-  });
-
-  const courseCounts = Object.values(allDocuments.reduce((counts, item) => {
-    const key = item.courseId || item.courseName || 'Other';
-    if (!counts[key]) {
-      counts[key] = {
-        courseId: key,
-        courseName: item.courseName || key,
-        count: 0
-      };
-    }
-    counts[key].count += 1;
-    return counts;
-  }, {})).sort((a, b) => b.count - a.count);
-
-  const data = allDocuments.map((item) => {
-    const createdAtMillis = toMillis(item.createdAt);
-    return {
-      ...item,
-      createdAtDate: createdAtMillis
-        ? new Date(createdAtMillis).toISOString()
-        : null
-    };
-  });
-
-  return {
-    success: true,
-    data,
-    courses,
-    semesters: Array.from(semestersByKey.values()),
-    units: Array.from(unitsByKey.values()),
-    courseCounts,
-    totalCourses: courses.length,
-    totalSemesters: semestersByKey.size,
-    totalUnits: unitsByKey.size,
-    totalDocuments: data.length,
-    generatedAt: new Date().toISOString()
-  };
-}
-
 // Rotate homepage featured documents across the complete Firestore hierarchy.
 // Each document remains featured for 30 days. Documents never featured before
 // are selected first (oldest first); after the full catalogue has appeared,
@@ -2324,9 +2153,10 @@ const getFeaturedTimestampMillis = (value) => {
 
 async function rotateFeaturedDocuments() {
   if (!adminDb || featuredRotationInProgress) return;
-  // Reuse the catalogue snapshot already fetched for the resource index.
-  // Never launch a second collection-group scan just to rotate the carousel.
-  const cachedDocuments = resourceIndexCache.data?.data;
+  // Reuse the cached authoritative Turso catalogue. Never scan Firestore
+  // document collections to assemble the rotation candidate list.
+  const cachedIndex = await app.locals.getTursoResourceIndex?.();
+  const cachedDocuments = cachedIndex?.data;
   if (!Array.isArray(cachedDocuments) || cachedDocuments.length === 0) {
     console.info('[FEATURED] Rotation skipped: resource index is not cached; avoiding a full Firestore scan.');
     return;
@@ -2439,14 +2269,9 @@ async function rotateFeaturedDocuments() {
       console.error('[FEATURED] Firestore rotation completed but Turso catalogue synchronization failed:', syncError?.message || syncError);
     }
 
-    // Keep the in-memory index consistent so rotation does not force another
-    // full collection-group read immediately after the writes.
-    const patchesByPath = new Map(writes.map(({ ref, patch }) => [ref.path, patch]));
-    resourceIndexCache.data.data = resourceIndexCache.data.data.map((item) => {
-      const patch = patchesByPath.get(item.fullPath);
-      return patch ? { ...item, ...patch } : item;
-    });
-    resourceIndexCache.cachedAt = Date.now();
+    // Rotation changed catalogue metadata; invalidate the Turso snapshot so
+    // the next request refreshes it once and shares that refresh across callers.
+    app.locals.invalidateTursoResourceIndex?.();
 
     console.info('[FEATURED] Document rotation completed from cached catalogue:', {
       indexedDocuments: available.length,
@@ -2537,133 +2362,9 @@ app.post('/api/admin/resources/thumbnail-metadata', async (req, res) => {
   }
 });
 
-app.get('/api/resources/count', async (req, res) => {
-  if (resourceCountCache.value !== null && Date.now() - resourceCountCache.cachedAt < RESOURCE_COUNT_CACHE_MS) {
-    return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true });
-  }
-  try {
-    if (!adminDb) return res.status(503).json({ success: false, error: 'Reporting database is not available', totalDocuments: 0 });
-
-    // Firestore aggregation counts index entries without downloading all
-    // 8,000+ document payloads. Keep this endpoint independent from the
-    // full resource-index build so the homepage count stays inexpensive.
-    const snapshot = await adminDb.collectionGroup('documents').count().get();
-    const totalDocuments = Number(snapshot.data().count) || 0;
-    resourceCountCache = { value: totalDocuments, cachedAt: Date.now() };
-    console.info('[RESOURCES] Aggregate resource count refreshed:', totalDocuments);
-    return res.json({ success: true, totalDocuments });
-  } catch (error) {
-    const quotaExceeded = error?.code === 8 ||
-      String(error?.message || '').includes('RESOURCE_EXHAUSTED') ||
-      String(error?.message || '').includes('Quota exceeded');
-    console.error('[RESOURCES] Aggregate resource count failed:', { code: error?.code, message: error?.message });
-    if (resourceCountCache.value !== null) {
-      return res.json({ success: true, totalDocuments: resourceCountCache.value, cached: true, stale: true });
-    }
-    if (resourceIndexCache.data && Number.isFinite(Number(resourceIndexCache.data.totalDocuments))) {
-      const totalDocuments = Number(resourceIndexCache.data.totalDocuments) || 0;
-      resourceCountCache = { value: totalDocuments, cachedAt: resourceIndexCache.cachedAt };
-      return res.json({ success: true, totalDocuments, cached: true, stale: true });
-    }
-    return res.status(quotaExceeded ? 503 : 500).json({
-      success: false,
-      quotaExceeded,
-      totalDocuments: 0,
-      error: quotaExceeded ? 'Firestore quota temporarily exceeded' : 'Resource count unavailable'
-    });
-  }
-});
-
-app.get('/api/admin/resources/index', async (req, res) => {
-  try {
-    const actor = await authenticateAdminRequest(req, res);
-    if (!actor) return;
-    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
-    res.setHeader('Pragma', 'no-cache');
-    if (!adminDb) return res.status(503).json({ success: false, error: 'Admin Firestore is not configured.' });
-    // Administrator catalogue reads always query the current Firestore hierarchy.
-    // The public catalogue may use its separate performance cache; admin actions
-    // must never silently receive an old snapshot or a stale fallback.
-    const freshIndex = await buildResourceIndex();
-    return res.json(sanitizePublicResourceIndex(freshIndex));
-  } catch (error) {
-    console.error('[ADMIN_RESOURCES] Fresh catalogue read failed:', error?.message || error);
-    return res.status(503).json({
-      success: false,
-      error: 'The live administrator catalogue is temporarily unavailable. No cached data was returned.'
-    });
-  }
-});
-
-app.get('/api/resources/index', async (req, res) => {
-  const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
-  try {
-    if (resourceIndexCache.data && Date.now() - resourceIndexCache.cachedAt < RESOURCE_INDEX_CACHE_MS) {
-      const safeIndex = sanitizePublicResourceIndex(resourceIndexCache.data);
-      return res.json({ ...safeIndex, data: safeIndex.data.slice(0, limit) });
-    }
-
-    if (resourceIndexFailureAt && Date.now() - resourceIndexFailureAt < RESOURCE_INDEX_FAILURE_BACKOFF_MS) {
-      if (resourceIndexCache.data) {
-        const safeIndex = sanitizePublicResourceIndex(resourceIndexCache.data);
-        return res.json({ ...safeIndex, stale: true, data: safeIndex.data.slice(0, limit) });
-      }
-      return res.status(503).json({ success: false, quotaExceeded: true, error: resourceIndexFailureError || 'Resource index temporarily unavailable', data: [], courseCounts: [], totalDocuments: 0 });
-    }
-
-    if (!resourceIndexRefreshPromise) {
-      resourceIndexRefreshPromise = buildResourceIndex()
-        .then((result) => {
-          resourceIndexCache.data = result;
-          resourceIndexCache.cachedAt = Date.now();
-          console.info('[RESOURCES] Resource index refreshed:', {
-            totalDocuments: result.totalDocuments,
-            courses: result.courseCounts.length
-          });
-          return result;
-        })
-        .finally(() => {
-          resourceIndexRefreshPromise = null;
-        });
-    }
-
-    const result = await resourceIndexRefreshPromise;
-    const safeIndex = sanitizePublicResourceIndex(result);
-    return res.json({ ...safeIndex, data: safeIndex.data.slice(0, limit) });
-  } catch (error) {
-    console.error('[RESOURCES] Resource index failed:', {
-      code: error?.code,
-      message: error?.message
-    });
-    if (error?.code === 8 || String(error?.message || '').includes('RESOURCE_EXHAUSTED') || String(error?.message || '').includes('Quota exceeded')) {
-      resourceIndexFailureAt = Date.now();
-      resourceIndexFailureError = 'Firestore quota temporarily exceeded';
-    }
-
-    // Keep serving the last known index during a temporary Firestore quota
-    // incident instead of making every request fail.
-    if (resourceIndexCache.data) {
-      return res.json({
-        ...sanitizePublicResourceIndex(resourceIndexCache.data),
-        stale: true,
-        data: sanitizePublicResourceIndex(resourceIndexCache.data).data.slice(0, limit)
-      });
-    }
-
-    return res.status(503).json({
-      success: false,
-      error: 'Resource index temporarily unavailable',
-      data: [],
-      courseCounts: [],
-      totalDocuments: 0
-    });
-  }
-});
-
-
 const verifyActivityUser = async (req, res) => {
-  if (!adminAuth || !adminDb) {
-    res.status(503).json({ success: false, error: 'Activity tracking is not configured' });
+  if (!adminAuth) {
+    res.status(503).json({ success: false, error: 'Activity authentication is not configured' });
     return null;
   }
   const header = req.headers.authorization || '';
@@ -2692,59 +2393,57 @@ app.post('/api/activity/session', async (req, res) => {
   try {
     const user = await verifyActivityUser(req, res);
     if (!user) return;
+    if (!adminDb || !global.FirestoreFieldValue) {
+      return res.status(202).json({ success: true, tracked: false, reason: 'Activity persistence is temporarily unavailable' });
+    }
     const sessionId = safeActivityId(req.body?.sessionId);
     const action = String(req.body?.action || '');
     if (!sessionId || !['start', 'heartbeat', 'end'].includes(action)) {
       return res.status(400).json({ success: false, error: 'Invalid session activity payload' });
     }
     const ref = activitySessionRef(user.uid, sessionId);
-    const now = new Date();
+    const now = global.FirestoreFieldValue.serverTimestamp();
     if (action === 'start') {
-      // Profile data is needed only once when a session starts. Reading it on
-      // every heartbeat multiplied Firestore reads for every active user.
-      const profileSnap = await adminDb.collection('users').doc(user.uid).get();
-      const profile = profileSnap.exists ? profileSnap.data() || {} : {};
-      const identity = {
-        uid: user.uid,
-        email: String(user.email || profile.email || '').slice(0, 254),
-        name: String(profile.name || user.name || user.email || 'Unknown user').slice(0, 120),
-        subscription: profile.subscriptionPlan || profile.subscription || 'free',
-        subscriptionStatus: profile.subscriptionStatus || (profile.subscriptionApproved ? 'active' : 'inactive'),
-        subscriptionApproved: profile.subscriptionApproved === true,
-        subscriptionExpiry: profile.subscriptionExpiry || null
-      };
+      // Session analytics are best-effort. Use signed token claims and avoid a
+      // profile read on session start so quota pressure cannot block login.
       await ref.set({
-        ...identity,
+        uid: user.uid,
+        email: String(user.email || '').slice(0, 254),
+        name: String(user.name || user.email || 'Unknown user').slice(0, 120),
         sessionId,
-        startedAt: global.FirestoreFieldValue.serverTimestamp(),
-        lastSeenAt: global.FirestoreFieldValue.serverTimestamp(),
+        startedAt: now,
+        lastSeenAt: now,
         endedAt: null,
         activeSeconds: 0,
         status: 'active',
         userAgent: String(req.headers['user-agent'] || '').slice(0, 240)
       }, { merge: true });
+    } else if (action === 'heartbeat') {
+      // The client batches heartbeats; increment the reported elapsed interval
+      // atomically without reading the session document first.
+      const elapsedSeconds = Math.max(0, Math.min(600, Math.floor(Number(req.body?.elapsedSeconds) || 0)));
+      await ref.set({
+        uid: user.uid,
+        sessionId,
+        lastSeenAt: now,
+        activeSeconds: global.FirestoreFieldValue.increment(elapsedSeconds),
+        status: 'active'
+      }, { merge: true });
     } else {
-      const snap = await ref.get();
-      if (!snap.exists) return res.status(404).json({ success: false, error: 'Session not found' });
-      const previous = snap.data() || {};
-      if (previous.endedAt) return res.json({ success: true, closed: true });
-      const lastSeen = previous.lastSeenAt?.toDate?.() || now;
-      const elapsedSinceHeartbeat = Math.floor((now.getTime() - lastSeen.getTime()) / 1000);
-      const elapsed = elapsedSinceHeartbeat >= 0 && elapsedSinceHeartbeat <= 90 ? elapsedSinceHeartbeat : 0;
-      const patch = {
-        lastSeenAt: global.FirestoreFieldValue.serverTimestamp(),
-        activeSeconds: global.FirestoreFieldValue.increment(elapsed)
-      };
-      if (action === 'end') {
-        patch.endedAt = global.FirestoreFieldValue.serverTimestamp();
-        patch.status = 'ended';
-      }
-      await ref.set(patch, { merge: true });
+      const elapsedSeconds = Math.max(0, Math.min(600, Math.floor(Number(req.body?.elapsedSeconds) || 0)));
+      await ref.set({
+        uid: user.uid,
+        sessionId,
+        lastSeenAt: now,
+        ...(elapsedSeconds > 0 ? { activeSeconds: global.FirestoreFieldValue.increment(elapsedSeconds) } : {}),
+        endedAt: now,
+        status: 'ended'
+      }, { merge: true });
     }
-    return res.json({ success: true });
+    return res.json({ success: true, tracked: true });
   } catch (error) {
-    console.error('[ACTIVITY] Session tracking failed:', error);
-    return res.status(500).json({ success: false, error: 'Unable to record session activity' });
+    console.warn('[ACTIVITY] Session analytics write skipped:', error?.code || error?.message || error);
+    return res.status(202).json({ success: true, tracked: false, reason: 'Session analytics write was skipped' });
   }
 });
 

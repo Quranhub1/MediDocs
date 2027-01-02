@@ -35,7 +35,7 @@ function serializeFirestoreValue(value) {
   return output;
 }
 
-function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} }) {
+function createResourceCatalogueSync({ adminDb, tursoClient, invalidate = () => {} }) {
   let processingQueue = false;
   let catalogueTail = Promise.resolve();
   const withCatalogueLock = async (operation) => {
@@ -122,14 +122,14 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
   };
 
   async function syncDocument(path) {
-    if (!adminDb || !d1Client) throw new Error('Firestore and Turso clients are not configured');
+    if (!adminDb || !tursoClient) throw new Error('Firestore and Turso clients are not configured');
     const safePath = resourceDocumentPath(path);
     await withCatalogueLock(async () => {
       try {
         await retry(async () => {
           const snapshot = await adminDb.doc(safePath).get();
           if (!snapshot.exists) throw new Error('The canonical Firestore resource document does not exist');
-          await d1Client.writeDocument(safePath, serializeFirestoreValue(snapshot.data() || {}), false);
+          await tursoClient.writeDocument(safePath, serializeFirestoreValue(snapshot.data() || {}), false);
         });
         await clearQueued(safePath, 'upsert');
         await clearQueued(safePath, 'deleteTree');
@@ -144,7 +144,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
   }
 
   async function syncDocuments(paths) {
-    if (!adminDb || !d1Client) throw new Error('Firestore and Turso clients are not configured');
+    if (!adminDb || !tursoClient) throw new Error('Firestore and Turso clients are not configured');
     if (!Array.isArray(paths) || paths.length > 5000) throw new Error('A resource path array of at most 5000 items is required');
     const uniquePaths = [...new Set(paths.map(resourceDocumentPath))];
     let synced = 0;
@@ -159,7 +159,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
             data: serializeFirestoreValue(snapshot.data() || {})
           }));
           if (entries.length !== chunk.length) throw new Error('One or more canonical Firestore documents disappeared during catalogue synchronization');
-          await retry(() => d1Client.writeDocuments(entries));
+          await retry(() => tursoClient.writeDocuments(entries));
           synced += entries.length;
         }
         await clearQueuedMany(uniquePaths, 'upsert');
@@ -175,11 +175,11 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
   }
 
   async function deleteSubtree(path) {
-    if (!d1Client) throw new Error('Turso catalogue client is not configured');
+    if (!tursoClient) throw new Error('Turso catalogue client is not configured');
     const safePath = resourceDocumentPath(path);
     const result = await withCatalogueLock(async () => {
       try {
-        const deleted = await retry(() => d1Client.deleteDocumentsUnderPath(safePath));
+        const deleted = await retry(() => tursoClient.deleteDocumentsUnderPath(safePath));
         await clearQueued(safePath, 'deleteTree');
         await clearQueued(safePath, 'upsert');
         return deleted;
@@ -194,7 +194,7 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
   }
 
   async function processPending() {
-    if (!adminDb || !d1Client || processingQueue) return { success: true, processed: 0 };
+    if (!adminDb || !tursoClient || processingQueue) return { success: true, processed: 0 };
     processingQueue = true;
     let processed = 0;
     try {
@@ -207,16 +207,16 @@ function createResourceCatalogueSync({ adminDb, d1Client, invalidate = () => {} 
             if (record.operation === 'deleteTree') {
               const snapshot = await adminDb.doc(path).get();
               if (snapshot.exists) {
-                await retry(() => d1Client.writeDocument(path, serializeFirestoreValue(snapshot.data() || {}), false));
+                await retry(() => tursoClient.writeDocument(path, serializeFirestoreValue(snapshot.data() || {}), false));
               } else {
-                await retry(() => d1Client.deleteDocumentsUnderPath(path));
+                await retry(() => tursoClient.deleteDocumentsUnderPath(path));
               }
             } else if (record.operation === 'upsert') {
               const snapshot = await adminDb.doc(path).get();
               if (snapshot.exists) {
-                await retry(() => d1Client.writeDocument(path, serializeFirestoreValue(snapshot.data() || {}), false));
+                await retry(() => tursoClient.writeDocument(path, serializeFirestoreValue(snapshot.data() || {}), false));
               } else {
-                await retry(() => d1Client.deleteDocumentsUnderPath(path));
+                await retry(() => tursoClient.deleteDocumentsUnderPath(path));
               }
             } else {
               throw new Error('Unknown queued catalogue synchronization operation');
