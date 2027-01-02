@@ -109,7 +109,7 @@ test('processPending retries queued canonical upserts and clears completed recor
     ref: { get: async () => ({ exists: true, data: () => ({ operation: 'upsert', updatedAt: 123 }) }), delete: async () => { deletes += 1; }, set: async () => {} }
   };
   const adminDb = {
-    collection: () => ({ orderBy: () => ({ limit: () => ({ get: async () => ({ docs: [item] }) }) }) }),
+    collection: () => ({ orderBy: () => ({ limit: (value) => { assert.equal(value, 10); return { get: async () => ({ docs: [item] }) }; } }) }),
     doc: () => ({ get: async () => ({ exists: true, data: () => ({ name: 'Canonical' }) }) })
   };
   const tursoClient = { async writeDocument() { writes += 1; } };
