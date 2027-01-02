@@ -75,6 +75,10 @@ const StudyTimeTracker = () => {
 
     const sendSessionActivity = async (action) => {
       try {
+        const elapsedSeconds = action === 'heartbeat'
+          ? Math.min(600, Math.max(0, Math.floor((Date.now() - lastSessionHeartbeatAt) / 1000)))
+          : null;
+        if (action === 'heartbeat') lastSessionHeartbeatAt = Date.now();
         const token = await currentUser.getIdToken();
         const response = await fetch('/api/activity/session', {
           method: 'POST',
@@ -82,7 +86,7 @@ const StudyTimeTracker = () => {
           body: JSON.stringify({
             action,
             sessionId,
-            ...(action === 'heartbeat' ? { elapsedSeconds: Math.min(600, Math.max(0, Math.floor((Date.now() - lastSessionHeartbeatAt) / 1000))) } : {})
+            ...(action === 'heartbeat' ? { elapsedSeconds } : {})
           }),
           keepalive: action === 'end'
         });
