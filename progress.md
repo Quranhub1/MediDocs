@@ -1063,3 +1063,12 @@
 - This confirms the staging Worker can authenticate to `medidocs2` and execute the read-only `SELECT 1` health probe.
 - Staging remains health-only with `MEDIDOCS_STAGING_READ_ONLY=true`; application storage routes are not enabled. Production remains unchanged. No writes or D1 queries were performed.
 - Next migration gate: validate the full application adapter and storage workflows in a genuinely isolated test environment before enabling any non-health staging route or considering production cutover.
+
+
+## 2027-01-02 — Audit the next Turso cutover validation gate
+- Re-read the migration-branch storage Worker, libSQL D1-compatibility adapter, adapter tests, Node document-client tests, CI workflow, and guarded integration probe.
+- Confirmed the Worker checks `MEDIDOCS_STAGING_READ_ONLY=true` immediately after its read-only `GET /health` handler and before constructing the storage adapter or dispatching any application route. This is the required safety barrier for any full-Worker staging deployment against the shared production Turso database.
+- Confirmed the current adapter tests use a mocked libSQL client and cover D1-shaped row/result mapping, prepared-statement binding, batch ordering, and the request for libSQL write-transaction mode. They do not prove real libSQL transaction rollback, `changes()` compatibility, or concurrent-write behaviour.
+- The separate live integration probe does cover those semantics but requires a disposable Turso database and explicitly refuses the production `medidocs2` URL. It has not been run. No additional database will be created without user approval.
+- Identified an isolation constraint: the staging Worker has production B2 configuration. Its current health-only script is safe; any future full-Worker deployment must retain the read-only guard, and must not invoke storage routes or B2 operations.
+- No code, database, Worker, R2/B2 object, production service, or D1 resource was changed in this audit. Next: strengthen offline adapter contract tests and review the Node/Worker application database call sites before requesting approval for any deployment or cutover.
