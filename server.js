@@ -60,8 +60,7 @@ app.use((req, res, next) => {
   return express.static(path.join(__dirname, 'build'))(req, res, next);
 });
 
-// Serve already-imported production Turso resources first; fall back to Firestore
-// for records that are not in the resumable export yet.
+// Serve the authoritative production resource catalogue from Turso.
 registerTursoResourceReadRoutes(app, tursoClient);
 
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
@@ -1525,13 +1524,13 @@ app.get('/api/document/content', async (req, res) => {
     // Turso is the active resource catalogue for migrated documents. Keep the
     // Firestore lookup first, but fall back to the same canonical Turso path when
     // a migrated document no longer has a Firestore document.
-    let d1DocumentData = null;
+    let tursoDocumentData = null;
     if (process.env.TURSO_DATABASE_URL && process.env.TURSO_AUTH_TOKEN) {
       try {
-        const d1Result = await tursoClient.getDocument(documentPath);
-        d1DocumentData = d1Result?.document?.data || null;
-      } catch (d1Error) {
-        console.warn('[DOCUMENT] Turso metadata fallback failed:', d1Error?.message || d1Error);
+        const tursoResult = await tursoClient.getDocument(documentPath);
+        tursoDocumentData = tursoResult?.document?.data || null;
+      } catch (tursoError) {
+        console.warn('[DOCUMENT] Turso metadata fallback failed:', tursoError?.message || tursoError);
       }
     }
 
@@ -1539,16 +1538,16 @@ app.get('/api/document/content', async (req, res) => {
     // Firestore document read. Configured administrators also do not need a
     // Firestore profile/free-view transaction, so Turso-backed admin delivery
     // remains available during Firestore quota exhaustion.
-    const accessResult = isAdmin && d1DocumentData
-      ? { documentData: d1DocumentData }
+    const accessResult = isAdmin && tursoDocumentData
+      ? { documentData: tursoDocumentData }
       : await adminDb.runTransaction(async (transaction) => {
       const [documentSnapshot, userSnapshot, accessSnapshot] = await Promise.all([
-        d1DocumentData ? Promise.resolve(null) : transaction.get(documentRef),
+        tursoDocumentData ? Promise.resolve(null) : transaction.get(documentRef),
         isAdmin ? Promise.resolve(null) : transaction.get(userRef),
         isAdmin ? Promise.resolve(null) : transaction.get(accessRef)
       ]);
 
-      const documentData = d1DocumentData || (documentSnapshot?.exists ? (documentSnapshot.data() || {}) : null);
+      const documentData = tursoDocumentData || (documentSnapshot?.exists ? (documentSnapshot.data() || {}) : null);
       if (!documentData) return { errorStatus: 404, error: 'This document is no longer available.' };
       if (String(documentData.status || '').toLowerCase() === 'deleted') {
         return { errorStatus: 404, error: 'This document is no longer available.' };
