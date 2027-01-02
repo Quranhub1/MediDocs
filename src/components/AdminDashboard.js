@@ -4,7 +4,6 @@ import {
   uploadManagedDocument,
   getManagedDocumentStorageObject,
   uploadManagedThumbnail,
-  deleteManagedDocumentObject,
   listStorageFiles,
   deleteStorageFile,
   createStorageFolder,
@@ -129,7 +128,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     totalSemesters: 0,
     totalUnits: 0
   });
-  const [loading, setLoading] = useState(true);
+  const [loading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [paystackPublicKey, setPaystackPublicKey] = useState('');
   const [paystackSecretKey, setPaystackSecretKey] = useState('');
@@ -239,10 +238,6 @@ const AdminDashboard = ({ user, onViewChange }) => {
   const [seedError, setSeedError] = useState(null);
 
 
-  // Resource totals are cached locally so a temporary Firestore quota outage
-  // never turns known course structure into misleading zero counts.
-  const RESOURCE_COUNTS_CACHE_KEY = 'medidocs_admin_resource_counts_v1';
-
   const loadData = useCallback(async () => {
     if (!currentUser) throw new Error('An authenticated administrator session is required to refresh the live catalogue.');
     const token = await currentUser.getIdToken();
@@ -288,7 +283,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     });
 
     return () => { mounted = false; };
-  }, [isAdmin, db, currentUser, loadData]);
+  }, [isAdmin, currentUser, loadData]);
 
   // User and payment collections are expensive, full-collection realtime
   // listeners. Keep them attached only while their management screens (or
