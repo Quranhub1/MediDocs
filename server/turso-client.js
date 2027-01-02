@@ -111,6 +111,15 @@ function createTursoDocumentClient(options = {}) {
   return {
     listDocuments,
     queryCollectionGroup,
+    async countCollectionGroup(collectionName) {
+      const name = String(collectionName || '');
+      if (!/^[A-Za-z0-9_-]{1,180}$/.test(name)) throw new Error('Invalid collection selector');
+      const result = await (await getReadReadyClient()).execute({
+        sql: 'SELECT COUNT(*) AS count FROM firestore_documents WHERE collection_name = ?',
+        args: [name]
+      });
+      return Number(result.rows[0]?.count) || 0;
+    },
     async getDocument(path) {
       const parts = documentParts(path);
       const result = await (await getReadReadyClient()).execute({
