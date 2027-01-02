@@ -26,7 +26,7 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient, opti
   const collectionPromises = new Map();
   let documentCountCache = null;
   let documentCountCachedAt = 0;
-  app.locals.invalidateTursoResourceIndex = () => { indexCache = null; indexCachedAt = 0; };
+  app.locals.invalidateTursoResourceIndex = () => { indexCache = null; indexCachedAt = 0; documentCountCache = null; documentCountCachedAt = 0; };
   const readGroup = async (collectionName) => {
     const documents = [];
     let afterPath = '';
@@ -181,13 +181,13 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient, opti
 
       try {
         const payload = await pending;
-        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
         return res.json(payload);
       } catch (error) {
         // Preserve the last successful authoritative snapshot during a transient
         // Turso outage. Never query Firestore or silently switch catalogue sources.
         if (cached?.payload) {
-          res.setHeader('Cache-Control', 'no-store');
+          res.setHeader('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
           return res.json({ ...cached.payload, cached: true, stale: true });
         }
         throw error;
@@ -216,7 +216,7 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient, opti
     try {
       const result = await getIndex(req.query.refresh === '1');
       const limit = Math.max(1, Math.min(10000, Number(req.query.limit) || 50));
-      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
       return res.json({ ...result, partial: true, data: result.data.slice(0, limit) });
     } catch (error) {
       console.error('[TURSO_RESOURCES] Authoritative index read failed:', error?.message || error);
