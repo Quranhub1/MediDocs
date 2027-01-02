@@ -1516,83 +1516,68 @@ app.get('/api/document/content', async (req, res) => {
 
   const isAdmin = isConfiguredAdmin(decodedToken.email || '');
   try {
-    const documentRef = adminDb.doc(documentPath);
     const userRef = adminDb.collection('users').doc(decodedToken.uid);
     const accessId = require('crypto').createHash('sha256').update(documentPath).digest('hex');
     const accessRef = userRef.collection('freeDocumentViews').doc(accessId);
 
-    // Turso is the active resource catalogue for migrated documents. Keep the
-    // Firestore lookup first, but fall back to the same canonical Turso path when
-    // a migrated document no longer has a Firestore document.
+    // Document metadata is authoritative in Turso. Firestore is used only for
+    // authentication-related user state and the free-view transaction.
+    if (!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) {
+      return res.status(503).json({ success: false, error: 'Turso document catalogue is not configured.' });
+    }
     let tursoDocumentData = null;
-    if (process.env.TURSO_DATABASE_URL && process.env.TURSO_AUTH_TOKEN) {
-      try {
-        const tursoResult = await tursoClient.getDocument(documentPath);
-        tursoDocumentData = tursoResult?.document?.data || null;
-      } catch (tursoError) {
-        console.warn('[DOCUMENT] Turso metadata fallback failed:', tursoError?.message || tursoError);
-      }
+    try {
+      const tursoResult = await tursoClient.getDocument(documentPath);
+      tursoDocumentData = tursoResult?.document?.data || null;
+    } catch (tursoError) {
+      console.error('[DOCUMENT] Turso metadata read failed:', tursoError?.message || tursoError);
+      return res.status(502).json({ success: false, error: 'The Turso document catalogue is unavailable.' });
+    }
+    if (!tursoDocumentData || String(tursoDocumentData.status || '').toLowerCase() === 'deleted') {
+      return res.status(404).json({ success: false, error: 'This document is no longer available.' });
     }
 
-    // Managed documents already registered in Turso do not need a duplicate
-    // Firestore document read. Configured administrators also do not need a
-    // Firestore profile/free-view transaction, so Turso-backed admin delivery
-    // remains available during Firestore quota exhaustion.
-    const accessResult = isAdmin && tursoDocumentData
+    const accessResult = isAdmin
       ? { documentData: tursoDocumentData }
       : await adminDb.runTransaction(async (transaction) => {
-      const [documentSnapshot, userSnapshot, accessSnapshot] = await Promise.all([
-        tursoDocumentData ? Promise.resolve(null) : transaction.get(documentRef),
-        isAdmin ? Promise.resolve(null) : transaction.get(userRef),
-        isAdmin ? Promise.resolve(null) : transaction.get(accessRef)
-      ]);
-
-      const documentData = tursoDocumentData || (documentSnapshot?.exists ? (documentSnapshot.data() || {}) : null);
-      if (!documentData) return { errorStatus: 404, error: 'This document is no longer available.' };
-      if (String(documentData.status || '').toLowerCase() === 'deleted') {
-        return { errorStatus: 404, error: 'This document is no longer available.' };
-      }
-      if (isAdmin) return { documentData };
-
-      if (!userSnapshot?.exists) {
-        return { errorStatus: 403, error: 'Your MediDocs account profile could not be verified.' };
-      }
-      const profile = userSnapshot.data() || {};
-      if (profile.banned === true) {
-        return { errorStatus: 403, error: 'This account is not permitted to access documents.' };
-      }
-
-      const expiry = toDate(profile.subscriptionExpiry);
-      const hasActiveSubscription =
-        profile.subscriptionApproved === true &&
-        profile.subscriptionStatus === 'active' &&
-        (!profile.subscriptionExpiry || (expiry && expiry.getTime() > Date.now()));
-      const isPremiumDocument = String(documentData.status || 'free').toLowerCase() === 'premium';
-
-      if (isPremiumDocument && !hasActiveSubscription) {
-        return { errorStatus: 403, error: 'An active subscription is required for this premium document.' };
-      }
-
-      // Enforce the same three-distinct-document free allowance on the server.
-      // The transaction makes concurrent requests for different documents safe.
-      if (!hasActiveSubscription && !accessSnapshot.exists) {
-        const freeDocumentViewCount = Math.max(0, Number(profile.freeDocumentViewCount) || 0);
-        if (freeDocumentViewCount >= 3) {
-          return { errorStatus: 429, error: 'Your three free document views have been used. An active subscription is required to continue.' };
+        const [userSnapshot, accessSnapshot] = await Promise.all([
+          transaction.get(userRef),
+          transaction.get(accessRef)
+        ]);
+        if (!userSnapshot?.exists) {
+          return { errorStatus: 403, error: 'Your MediDocs account profile could not be verified.' };
         }
-        const timestamp = global.FirestoreFieldValue.serverTimestamp();
-        transaction.create(accessRef, {
-          documentPath,
-          viewedAt: timestamp
-        });
-        transaction.update(userRef, {
-          freeDocumentViewCount: freeDocumentViewCount + 1,
-          freeDocumentLastViewedAt: timestamp
-        });
-      }
+        const profile = userSnapshot.data() || {};
+        if (profile.banned === true) {
+          return { errorStatus: 403, error: 'This account is not permitted to access documents.' };
+        }
 
-      return { documentData };
-    });
+        const expiry = toDate(profile.subscriptionExpiry);
+        const hasActiveSubscription =
+          profile.subscriptionApproved === true &&
+          profile.subscriptionStatus === 'active' &&
+          (!profile.subscriptionExpiry || (expiry && expiry.getTime() > Date.now()));
+        const isPremiumDocument = String(tursoDocumentData.status || 'free').toLowerCase() === 'premium';
+
+        if (isPremiumDocument && !hasActiveSubscription) {
+          return { errorStatus: 403, error: 'An active subscription is required for this premium document.' };
+        }
+
+        // Keep the existing Firestore transaction for user entitlement state only.
+        if (!hasActiveSubscription && !accessSnapshot.exists) {
+          const freeDocumentViewCount = Math.max(0, Number(profile.freeDocumentViewCount) || 0);
+          if (freeDocumentViewCount >= 3) {
+            return { errorStatus: 429, error: 'Your three free document views have been used. An active subscription is required to continue.' };
+          }
+          const timestamp = global.FirestoreFieldValue.serverTimestamp();
+          transaction.create(accessRef, { documentPath, viewedAt: timestamp });
+          transaction.update(userRef, {
+            freeDocumentViewCount: freeDocumentViewCount + 1,
+            freeDocumentLastViewedAt: timestamp
+          });
+        }
+        return { documentData: tursoDocumentData };
+      });
 
     if (accessResult.errorStatus) {
       return res.status(accessResult.errorStatus).json({
