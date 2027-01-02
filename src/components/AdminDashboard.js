@@ -56,6 +56,21 @@ const deleteCollectionInBatches = async (collectionPath) => {
 
 const AdminDashboard = ({ user, onViewChange }) => {
   const { createUser, banUser, currentUser, isAdmin } = useAuth();
+
+  const syncResourceCatalogue = async (path, operation = 'upsert') => {
+    if (!currentUser) throw new Error('A signed-in administrator is required to synchronize the catalogue.');
+    const token = await currentUser.getIdToken();
+    const response = await fetch('/api/admin/resources/mirror', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ operation, path })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) {
+      throw new Error(result.error || 'Firestore was updated, but Turso catalogue synchronization failed (HTTP ' + response.status + ').');
+    }
+    return result;
+  };
   const [activeTab, setActiveTab] = useState(() => {
     try {
       return localStorage.getItem('medidocs_admin_tab') || 'overview';
@@ -498,6 +513,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         name: newCourseName.trim(),
         createdAt: serverTimestamp()
       });
+      await syncResourceCatalogue(createdCourse.path);
       await recordAdminAuditEvent('course.created', 'course', createdCourse.id, { name: newCourseName.trim() });
       await loadData();
       setNewCourseName('');
@@ -520,6 +536,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         name: newSemesterName.trim(),
         createdAt: serverTimestamp()
       });
+      await syncResourceCatalogue(createdSemester.path);
       await recordAdminAuditEvent('semester.created', 'semester', createdSemester.id, { courseId: newDoc.courseId, name: newSemesterName.trim() });
       await loadData();
       setNewSemesterName('');
@@ -542,6 +559,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         name: newUnitName.trim(),
         createdAt: serverTimestamp()
       });
+      await syncResourceCatalogue(createdUnit.path);
       await recordAdminAuditEvent('unit.created', 'unit', createdUnit.id, { courseId: newDoc.courseId, semesterId: newDoc.semesterId, name: newUnitName.trim() });
       await loadData();
       setNewUnitName('');
@@ -563,6 +581,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${editingCourse.id}`), {
         name: editCourseName.trim()
       });
+      await syncResourceCatalogue(`RESOURCES_STUDYPEDIA/${editingCourse.id}`);
       await recordAdminAuditEvent('course.updated', 'course', editingCourse.id, { name: editCourseName.trim() });
       await loadData();
       setCourses((items) => items.map((item) => item.id === editingCourse.id ? { ...item, name: editCourseName.trim() } : item));
@@ -619,6 +638,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${editingSemester.id}`), {
         name: editSemesterName.trim()
       });
+      await syncResourceCatalogue(`RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${editingSemester.id}`);
       await loadData();
       setSemesters((items) => items.map((item) => item.id === editingSemester.id && item.courseId === newDoc.courseId ? { ...item, name: editSemesterName.trim() } : item));
       setEditingSemester(null);
@@ -642,6 +662,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         await deleteDoc(unit.ref);
       }
       await deleteDoc(docRef(db, semesterPath));
+      await syncResourceCatalogue(semesterPath, 'deleteTree');
       await loadData();
       setSemesters((items) => items.filter((item) => !(item.id === semesterId && item.courseId === courseId)));
       setUnits((items) => items.filter((item) => !(item.semesterId === semesterId && item.courseId === courseId)));
@@ -661,6 +682,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       await updateDoc(docRef(db, `RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${editingUnit.id}`), {
         name: editUnitName.trim()
       });
+      await syncResourceCatalogue(`RESOURCES_STUDYPEDIA/${newDoc.courseId}/semesters/${newDoc.semesterId}/courseunits/${editingUnit.id}`);
       await loadData();
       setUnits((items) => items.map((item) => item.id === editingUnit.id && item.courseId === newDoc.courseId && item.semesterId === newDoc.semesterId ? { ...item, name: editUnitName.trim() } : item));
       setEditingUnit(null);
@@ -680,6 +702,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       const unitPath = `RESOURCES_STUDYPEDIA/${courseId}/semesters/${semesterId}/courseunits/${unitId}`;
       await deleteCollectionInBatches(`${unitPath}/documents`);
       await deleteDoc(docRef(db, unitPath));
+      await syncResourceCatalogue(unitPath, 'deleteTree');
       await loadData();
       setUnits((items) => items.filter((item) => item.id !== unitId));
       setDocuments((items) => items.filter((item) => item.unitId !== unitId || item.semesterId !== semesterId || item.courseId !== courseId));
@@ -756,6 +779,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         time: editDocForm.time,
         status: editDocForm.status
       });
+      await syncResourceCatalogue(docPath);
       if (replacement) {
         setReplacementProgress({ percent: 100, phase: 'Replacement complete · new object active; previous versions retained and accounted for', fileName: replacementFile.name, complete: true });
       }
@@ -867,6 +891,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       };
       setUploadProgress({ percent: 98, phase: 'Registering the uploaded PDF in the document catalogue', fileName: file.name });
       await setDoc(createdDocumentRef, documentData);
+      await syncResourceCatalogue(documentPath);
       setUploadProgress({ percent: 100, phase: 'PDF upload complete · document registered', fileName: file.name, complete: true });
 
       let thumbnailStatus = 'not generated';
@@ -939,6 +964,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     try {
       const docRefUpdate = docRef(db, document.fullPath);
       await updateDoc(docRefUpdate, { time: 'latest' });
+      await syncResourceCatalogue(document.fullPath);
       await recordAdminAuditEvent('document.updated', 'document', document.fullPath, { time: 'latest' });
       setDocuments((items) => items.map((item) => item.fullPath === document.fullPath ? { ...item, time: 'latest' } : item));
       showDocumentNotice('Document updated', 'This document is now marked as the latest version.');
@@ -953,6 +979,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
     try {
       const docRefUpdate = docRef(db, document.fullPath);
       await updateDoc(docRefUpdate, { time: 'normal' });
+      await syncResourceCatalogue(document.fullPath);
       await recordAdminAuditEvent('document.updated', 'document', document.fullPath, { time: 'normal' });
       setDocuments((items) => items.map((item) => item.fullPath === document.fullPath ? { ...item, time: 'normal' } : item));
       showDocumentNotice('Document updated', 'The latest-version label has been removed.');
