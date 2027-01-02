@@ -121,7 +121,7 @@ module.exports = function registerD1ResourceReadRoutes(app, d1Client) {
         return res.json(payload);
       } catch (error) {
         // Preserve the last successful authoritative snapshot during a transient
-        // D1 outage. Never query Firestore or silently switch catalogue sources.
+        // Turso outage. Never query Firestore or silently switch catalogue sources.
         if (cached?.payload) {
           res.setHeader('Cache-Control', 'no-store');
           return res.json({ ...cached.payload, cached: true, stale: true });
