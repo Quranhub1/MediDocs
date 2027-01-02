@@ -415,7 +415,8 @@ app.delete('/api/admin/documents', async (req, res) => {
     } catch (syncError) {
       console.error('[ADMIN_DOCUMENT_DELETE] Firestore deleted but Turso catalogue sync failed:', syncError?.message || syncError);
       app.locals.invalidateD1ResourceIndex?.();
-      return res.status(502).json({ success: false, documentDeleted: true, mirrorSyncRequired: true, retryQueued: syncError.retryQueued === true, error: 'The document was deleted from Firestore, but the Turso catalogue could not be synchronized. Retry the catalogue cleanup to finish synchronization.' });
+      if (syncError.retryQueued) return res.status(202).json({ success: true, pending: true, documentDeleted: true, path: documentPath, mirrorSyncRequired: true });
+      return res.status(502).json({ success: false, documentDeleted: true, mirrorSyncRequired: true, retryQueued: false, error: 'The document was deleted from Firestore, but Turso synchronization could not be queued. Retry the catalogue cleanup.' });
     }
     app.locals.invalidateD1ResourceIndex?.();
     try {
@@ -568,7 +569,8 @@ app.post('/api/admin/seed-placeholder-documents', async (req, res) => {
       await resourceCatalogueSync.syncDocuments(pendingRefs.map((item) => item.ref.path));
     } catch (syncError) {
       console.error('[PLACEHOLDER_SEEDER] Firestore documents were created but Turso synchronization failed:', syncError?.message || syncError);
-      return res.status(502).json({ success: false, firestoreCreated: created, mirrorSyncRequired: true, retryQueued: syncError.retryQueued === true, error: 'Placeholder documents were created in Firestore but could not all be synchronized to Turso. Retry catalogue synchronization before relying on the public catalogue.' });
+      if (syncError.retryQueued) return res.status(202).json({ success: true, pending: true, firestoreCreated: created, processedUnits, created, skipped, excludedCourses, totalPlaceholders: created + skipped });
+      return res.status(502).json({ success: false, firestoreCreated: created, mirrorSyncRequired: true, retryQueued: false, error: 'Placeholder documents were created in Firestore but Turso synchronization could not be queued. Repair the catalogue mirror before relying on it.' });
     }
 
     try {
@@ -620,7 +622,8 @@ app.post('/api/admin/delete-course', async (req, res) => {
       await resourceCatalogueSync.deleteSubtree(courseRef.path);
     } catch (syncError) {
       console.error('[ADMIN_DELETE_COURSE] Firestore course was deleted but Turso synchronization failed:', syncError?.message || syncError);
-      return res.status(502).json({ success: false, firestoreDeleted: true, mirrorSyncRequired: true, retryQueued: syncError.retryQueued === true, deletedCourseId: courseId, error: 'The course was deleted from Firestore but its Turso catalogue records could not be removed. Retry the catalogue deletion operation.' });
+      if (syncError.retryQueued) return res.status(202).json({ success: true, pending: true, firestoreDeleted: true, deletedCourseId: courseId, mirrorSyncRequired: true });
+      return res.status(502).json({ success: false, firestoreDeleted: true, mirrorSyncRequired: true, retryQueued: false, deletedCourseId: courseId, error: 'The course was deleted from Firestore but Turso cleanup could not be queued. Retry the catalogue deletion operation.' });
     }
     try {
       await writeAdminAuditLog(decodedToken, 'course.deleted', 'course', courseId, req);
@@ -2529,7 +2532,8 @@ app.post('/api/admin/resources/thumbnail-metadata', async (req, res) => {
     return res.json({ success: true, documentPath });
   } catch (error) {
     console.error('[THUMBNAIL] Turso catalogue sync failed:', error?.message || error);
-    return res.status(500).json({ success: false, error: 'Unable to sync thumbnail metadata to the document catalogue' });
+    if (error?.retryQueued) return res.status(202).json({ success: true, pending: true, retryQueued: true, documentPath });
+    return res.status(500).json({ success: false, retryQueued: false, error: 'Unable to sync thumbnail metadata to the document catalogue' });
   }
 });
 
