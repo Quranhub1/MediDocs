@@ -1109,3 +1109,10 @@
 - Reviewed the full Worker's health handler: it reports binding-presence booleans and executes only `SELECT 1 AS ok`; the staging read-only guard immediately follows it and blocks every other route before Turso adapter construction and storage route dispatch.
 - Full Worker deployment was not attempted in this step. The current staging Worker remains the known-good health-only deployment; no code version, binding, production resource, database row, D1 resource, or object-storage object was changed.
 - Next: inspect the retrieved bundle and verify its embedded guard and build identity, then determine whether it can be safely uploaded as a staging-only version while preserving existing bindings and keeping `MEDIDOCS_STAGING_READ_ONLY=true`.
+
+
+## 2027-01-02 — Inspect the CI-built Worker bundle
+- Extracted the CI artifact locally and ran `node --check` successfully against `medidocs-storage-gateway.js`.
+- Verified the built bundle contains exactly one staging read-only guard, exactly one `SELECT 1 AS ok` health probe, and the expected non-health rejection message. Inspected the emitted code to confirm the guard executes immediately after the health handler and before Turso adapter construction.
+- The artifact is syntactically valid and contains the safety guard. This is static validation only; the full Worker has not been deployed and no storage route has been exercised.
+- Staging remains on the existing health-only Worker. Production remains unchanged; no D1 query, Turso write, R2 operation, or B2 operation was performed.
