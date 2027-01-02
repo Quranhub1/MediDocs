@@ -733,7 +733,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
       let previousStorageKey = editingDocument.storageObjectKey || (String(editingDocument.fileUrl || editingDocument.filePath || '').startsWith('medidocs-storage://') ? String(editingDocument.fileUrl || editingDocument.filePath).slice('medidocs-storage://'.length) : '');
       if (replacementFile) {
         // The public resource catalogue intentionally strips private storage metadata.
-        // Resolve the authoritative key from Cloudflare D1 instead of trusting a stale catalogue copy.
+        // Resolve the authoritative key from Cloudflare Turso instead of trusting a stale catalogue copy.
         const currentObject = await getManagedDocumentStorageObject(docPath);
         if (!currentObject.success || !currentObject.key) throw new Error(currentObject.error || 'Could not resolve the current managed storage key. Refresh the document list and try again.');
         previousStorageKey = currentObject.key;
@@ -743,7 +743,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         // transfers the document_path link after the new provider object and version ledger are ready.
         const newKey = `documents/${editDocForm.courseId}/${editDocForm.semesterId}/${editDocForm.unitId}/${Date.now()}_${crypto.randomUUID()}_${safeName}`;
         setReplacementProgress({ percent: 0, phase: 'Uploading replacement document', fileName: replacementFile.name });
-        replacement = await uploadManagedDocument(replacementFile, newKey, docPath, (progress) => setReplacementProgress({ percent: Math.min(95, Math.max(0, Number(progress.percent) || 0)), phase: progress.phase === 'finalizing' ? 'Regulator confirming provider storage and D1 readiness' : 'Uploading replacement', fileName: replacementFile.name }), { replaceKey: previousStorageKey });
+        replacement = await uploadManagedDocument(replacementFile, newKey, docPath, (progress) => setReplacementProgress({ percent: Math.min(95, Math.max(0, Number(progress.percent) || 0)), phase: progress.phase === 'finalizing' ? 'Regulator confirming provider storage and Turso readiness' : 'Uploading replacement', fileName: replacementFile.name }), { replaceKey: previousStorageKey });
         if (!replacement.success) throw new Error(replacement.error || 'Replacement upload failed.');
         if (replacementFile.type === 'application/pdf' || /\.pdf$/i.test(replacementFile.name)) {
           try {
@@ -757,14 +757,14 @@ const AdminDashboard = ({ user, onViewChange }) => {
               setReplacementThumbnailProgress((current) => ({ ...(current || {}), percent: Math.min(75, 35 + Math.round((Number(progress.percent) || 0) * 0.4)), phase: 'Uploading thumbnail to the same managed storage bucket' }));
             });
             if (!managedThumbnail.success || !managedThumbnail.publicUrl) throw new Error(managedThumbnail.error || 'Thumbnail storage upload failed.');
-            setReplacementThumbnailProgress({ percent: 85, phase: 'Thumbnail stored · publishing metadata to Cloudflare D1', fileName: replacementFile.name });
+            setReplacementThumbnailProgress({ percent: 85, phase: 'Thumbnail stored · publishing metadata to Cloudflare Turso', fileName: replacementFile.name });
             const catalogueResponse = await fetch('/api/admin/resources/thumbnail-metadata', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await currentUser.getIdToken() },
               body: JSON.stringify({ documentPath: docPath, thumbnailUrl: managedThumbnail.publicUrl, thumbnailStorageProvider: managedThumbnail.provider, thumbnailStorageBucketId: managedThumbnail.bucketId, thumbnailStorageObjectId: managedThumbnail.objectId, thumbnailStorageObjectKey: managedThumbnail.key, thumbnailStorageVisibility: 'public' })
             });
             const catalogueResult = await catalogueResponse.json().catch(() => ({}));
-            if (!catalogueResponse.ok || !catalogueResult.success) throw new Error(catalogueResult.error || 'Cloudflare D1 thumbnail metadata sync failed (HTTP ' + catalogueResponse.status + ').');
+            if (!catalogueResponse.ok || !catalogueResult.success) throw new Error(catalogueResult.error || 'Cloudflare Turso thumbnail metadata sync failed (HTTP ' + catalogueResponse.status + ').');
             replacementThumbnailUrl = managedThumbnail.publicUrl;
             setReplacementThumbnailProgress({ percent: 100, phase: catalogueResult.pending ? 'Thumbnail metadata saved to Firestore · Turso synchronization queued for automatic retry' : 'Thumbnail generated, stored, and published to Turso', fileName: replacementFile.name, complete: true });
           } catch (thumbnailError) {
@@ -878,7 +878,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
         setUploadProgress((current) => ({
           ...(current || {}),
           percent: Math.min(95, Math.max(0, Number(progress.percent) || 0)),
-          phase: progress.phase === 'finalizing' ? 'Cloudflare storage regulator is confirming the PDF and D1 storage record' : 'Uploading PDF to its assigned storage bucket'
+          phase: progress.phase === 'finalizing' ? 'Cloudflare storage regulator is confirming the PDF and Turso storage record' : 'Uploading PDF to its assigned storage bucket'
         }));
       });
       if (!managedUpload.success) {
@@ -915,7 +915,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
             setThumbnailProgress((current) => ({ ...(current || {}), percent: Math.min(75, 35 + Math.round((Number(progress.percent) || 0) * 0.4)), phase: 'Uploading thumbnail to the same Cloudflare storage bucket' }));
           });
           if (!managedThumbnail.success || !managedThumbnail.publicUrl) throw new Error(managedThumbnail.error || 'Thumbnail storage upload failed.');
-          setThumbnailProgress({ percent: 85, phase: 'Thumbnail stored · publishing metadata to Cloudflare D1', fileName: file.name });
+          setThumbnailProgress({ percent: 85, phase: 'Thumbnail stored · publishing metadata to Cloudflare Turso', fileName: file.name });
           const thumbnailMetadata = {
             thumbnailUrl: managedThumbnail.publicUrl,
             thumbnailStorageProvider: managedThumbnail.provider,
@@ -930,7 +930,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
             body: JSON.stringify({ documentPath, ...thumbnailMetadata })
           });
           const catalogueResult = await catalogueResponse.json().catch(() => ({}));
-          if (!catalogueResponse.ok || !catalogueResult.success) throw new Error(catalogueResult.error || 'Cloudflare D1 thumbnail metadata sync failed (HTTP ' + catalogueResponse.status + ').');
+          if (!catalogueResponse.ok || !catalogueResult.success) throw new Error(catalogueResult.error || 'Cloudflare Turso thumbnail metadata sync failed (HTTP ' + catalogueResponse.status + ').');
           setThumbnailProgress({ percent: 100, phase: catalogueResult.pending ? 'Thumbnail stored · Turso catalogue synchronization queued for automatic retry' : 'Thumbnail generated, stored, and published to Turso · document cards can now fetch it', fileName: file.name, complete: true });
           thumbnailStatus = catalogueResult.pending ? 'thumbnail stored; Turso catalogue synchronization queued' : 'thumbnail generated and published to Turso';
         } catch (thumbnailError) {
@@ -1784,7 +1784,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
 
                 <div className="bg-gradient-to-br from-blue-50 via-sky-50 to-white dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 rounded-xl shadow-md p-6 border border-blue-200 dark:border-slate-700 ring-1 ring-blue-100 dark:ring-slate-800">
                   <h3 className="text-lg font-semibold text-blue-950 mb-2">Add Document Entry</h3>
-                  <p className="text-sm text-gray-600 dark:text-slate-300 mb-6">Create a document entry. Uploaded files are sent through the MediDocs storage regulator and registered in D1 before the entry is saved.</p>
+                  <p className="text-sm text-gray-600 dark:text-slate-300 mb-6">Create a document entry. Uploaded files are sent through the MediDocs storage regulator and registered in Turso before the entry is saved.</p>
                   {(uploadProgress || thumbnailProgress) && (
                     <div className="mb-6 space-y-4 rounded-xl border border-blue-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800 p-4 shadow-sm" role="status" aria-live="polite">
                       {uploadProgress && (
@@ -1875,7 +1875,7 @@ const AdminDashboard = ({ user, onViewChange }) => {
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Upload document to MediDocs storage (max 50 MB)</label>
                         <input ref={fileInputRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" disabled={addingDoc} onChange={handleDocumentFileChange} className="w-full text-sm" />
-                        <p className="text-xs text-gray-500 mt-1">After the PDF upload completes, its first page is rendered and the preview is stored in the same provider bucket. Thumbnail metadata is published directly to Cloudflare D1.</p>
+                        <p className="text-xs text-gray-500 mt-1">After the PDF upload completes, its first page is rendered and the preview is stored in the same provider bucket. Thumbnail metadata is published directly to Cloudflare Turso.</p>
                       </div>
                       <div>
                       </div>
