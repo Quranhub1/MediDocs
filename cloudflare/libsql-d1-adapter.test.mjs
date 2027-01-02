@@ -38,7 +38,7 @@ test("all() returns D1-compatible results and metadata", async () => {
 test("run() maps write metadata to the D1 shape", async () => {
   const client = fakeClient({ executeResult: { columns: [], rows: [], rowsAffected: 3, lastInsertRowid: 42n } });
   const result = await createD1Adapter(client).prepare("DELETE FROM sample").run();
-  assert.deepEqual(result, { success: true, meta: { changes: 3, last_row_id: 42n } });
+  assert.deepEqual(result, { success: true, meta: { changes: 3, last_row_id: 42 } });
 });
 
 test("batch() uses one atomic write transaction and preserves result ordering", async () => {
