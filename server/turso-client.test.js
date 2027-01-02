@@ -61,8 +61,9 @@ test('queryCollectionGroup binds JSON path and filter value instead of interpola
   const client = fakeClient([{ columns: Object.keys(sampleRow), rows: [Object.values(sampleRow)] }]);
   const db = createTursoDocumentClient({ client });
   await db.queryCollectionGroup('documents', [{ field: 'status', op: '==', value: 'premium' }], 25, 10);
-  assert.match(client.calls[0].sql, /json_extract\(data_json, \?\) = \?/);
-  assert.deepEqual(client.calls[0].args, ['documents', '$.status', 'premium', 25, 10]);
+  const select = client.calls.find((call) => call.sql && call.sql.startsWith('SELECT path'));
+  assert.ok(select.sql.includes('json_extract(data_json, ?) = ?'));
+  assert.deepEqual(select.args, ['documents', '$.status', 'premium', 25, 10]);
 });
 
 
