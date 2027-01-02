@@ -1,0 +1,136 @@
+name: Deploy MediDocs storage Worker to staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging_deploy:
+        description: Type DEPLOY_READ_ONLY_STAGING to deploy the guarded Worker to staging
+        required: true
+        type: choice
+        options:
+          - DO_NOT_DEPLOY
+          - DEPLOY_READ_ONLY_STAGING
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-staging:
+    if: inputs.confirm_staging_deploy == 'DEPLOY_READ_ONLY_STAGING'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout selected migration branch revision
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build storage Worker
+        run: npm run build:storage-worker
+
+      - name: Verify guarded staging configuration and deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: dc29158804c3f145933cb45202ab5655
+          WORKER_NAME: medidocs-storage-gateway-staging
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile } from 'node:fs/promises';
+
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const worker = process.env.WORKER_NAME;
+          if (!token) throw new Error('CLOUDFLARE_API_TOKEN repository secret is not configured; no deployment attempted.');
+
+          const api = async (method, path, body) => {
+            const response = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
+              method,
+              headers: { Authorization: `Bearer ${token}`, ...(body ? {} : { Accept: 'application/json' }) },
+              body
+            });
+            const payload = await response.json();
+            if (!response.ok || payload.success !== true) {
+              throw new Error(`Cloudflare API ${method} ${path} failed: ${JSON.stringify(payload.errors || payload)}`);
+            }
+            return payload.result;
+          };
+
+          const base = `/accounts/${account}/workers/scripts/${worker}`;
+          const current = await api('GET', `${base}/settings`);
+          const bindings = current.bindings || [];
+          const byName = new Map(bindings.map(binding => [binding.name, binding]));
+          const required = [
+            ['MEDIDOCS_STAGING_READ_ONLY', 'plain_text', 'true'],
+            ['TURSO_DATABASE_URL', 'plain_text', 'libsql://medidocs2-quranhub1.aws-us-west-2.turso.io'],
+            ['TURSO_AUTH_TOKEN', 'secret_text'],
+            ['MEDIDOCS_STORAGE_DB', 'd1'],
+            ['MEDIDOCS_R2', 'r2_bucket'],
+            ['B2_APPLICATION_KEY', 'secret_text'],
+            ['B2_KEY_ID', 'secret_text'],
+            ['MEDIDOCS_STORAGE_SECRET', 'secret_text'],
+            ['MEDIDOCS_STORAGE_VAULT_KEY', 'secret_text'],
+            ['B2_BUCKET_NAME', 'plain_text'],
+            ['B2_ENDPOINT', 'plain_text']
+          ];
+          for (const [name, type, expected] of required) {
+            const binding = byName.get(name);
+            if (!binding || binding.type !== type || (expected !== undefined && binding.text !== expected)) {
+              throw new Error(`Staging preflight failed for binding ${name}; no upload or deployment attempted.`);
+            }
+          }
+          if (byName.get('B2_BUCKET_NAME').text !== 'medidocs-archive') {
+            throw new Error('Unexpected B2 bucket binding; deployment stopped.');
+          }
+
+          const moduleName = 'medidocs-storage-gateway.js';
+          const code = await readFile('build/' + moduleName);
+          const source = code.toString('utf8');
+          if (!source.includes('MEDIDOCS_STAGING_READ_ONLY') ||
+              !source.includes('Staging Worker is restricted to read-only health checks.') ||
+              !source.includes('SELECT 1 AS ok')) {
+            throw new Error('Built Worker bundle is missing the required read-only guard or health probe.');
+          }
+
+          const keepBindings = [...new Set(bindings.map(binding => binding.type))];
+          const metadata = {
+            main_module: moduleName,
+            compatibility_date: current.compatibility_date,
+            compatibility_flags: current.compatibility_flags || [],
+            usage_model: current.usage_model || 'standard',
+            keep_bindings: keepBindings,
+            annotations: {
+              'workers/message': 'Deploy MediDocs Turso migration Worker to staging with read-only guard enabled',
+              'workers/commit_sha': process.env.GITHUB_SHA || ''
+            }
+          };
+          for (const key of ['limits', 'observability', 'placement', 'logpush', 'tags', 'tail_consumers', 'cache_options']) {
+            if (current[key] !== undefined) metadata[key] = current[key];
+          }
+
+          const form = new FormData();
+          form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+          form.append(moduleName, new Blob([code], { type: 'application/javascript+module' }), moduleName);
+          const uploaded = await api('POST', `${base}/versions`, form);
+          const versionId = uploaded.id || uploaded.version_id;
+          if (!versionId) throw new Error('Cloudflare did not return a Worker version ID; deployment not attempted.');
+
+          const deployment = await api('POST', `${base}/deployments`, JSON.stringify({
+            strategy: 'percentage',
+            versions: [{ version_id: versionId, percentage: 100 }],
+            annotations: { 'workers/message': 'Staging-only guarded Turso migration validation' }
+          }));
+          coreOutput('worker_version', versionId);
+          coreOutput('deployment_id', deployment.id);
+          console.log(`Deployed staging Worker version ${versionId} at 100% traffic. Read-only guard was verified in the bundle and existing binding types were retained.`);
+
+          function coreOutput(name, value) {
+            const fs = await import('node:fs/promises');
+            return fs.appendFile(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
+          }
+          NODE
