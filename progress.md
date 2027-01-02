@@ -1331,3 +1331,9 @@
 - Reduced the queue batch from 50 records to 10 and changed the worker from a 60-second fixed interval to a five-minute initial poll with exponential backoff up to one hour when Firebase returns quota-exhaustion errors. Successful processing resets the delay to five minutes.
 - Added a regression assertion that the retry worker requests at most 10 queue records per pass. This is a Firestore quota mitigation; Turso remains the only SQL/document-catalogue read source.
 - This follow-up is on branch `firestore-sync-backoff`; production has the Turso read optimization deployed, but the retry backoff change awaits CI and deployment.
+
+
+## 2027-01-02 — Fix administrator dashboard loading state
+- Browser inspection after the Turso deployment showed the administrator page still displayed its initial loading screen. The root cause was `const [loading] = useState(true)` with no setter and no completion transition in `loadData`.
+- Added the loading-state setter and a `finally` completion transition around the authenticated Turso catalogue fetch. A failed request now also releases the blocking loading screen instead of leaving the dashboard permanently spinning.
+- Included this UI repair in the Firestore retry-backoff follow-up PR; CI must pass before its deployment.
