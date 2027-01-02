@@ -1356,3 +1356,7 @@
 
 ## 2027-01-02 — Align active-session reporting with batched heartbeat
 - Adjusted the daily-report active-session window to seven minutes so a user remains marked active between the new five-minute Turso heartbeat writes. Abruptly closed tabs still become inactive after the grace window.
+
+
+## 2027-01-02 — Cache daily administrator report
+- Added a five-minute in-process cache for the authenticated daily report, including stale-cache service if Firebase count queries fail. This avoids repeating six Firestore aggregate queries and the recent-payment read on every report request while activity details come from Turso.
