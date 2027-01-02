@@ -85,10 +85,14 @@ const StudyTimeTracker = () => {
         if (!response.ok || result.success !== true) {
           throw new Error(result.error || `HTTP ${response.status}`);
         }
+        if (result.tracked === false) {
+          console.warn('[ACTIVITY] Session analytics skipped:', action, result.reason || 'temporarily unavailable');
+          return false;
+        }
         console.info('[ACTIVITY] Session event recorded:', action);
         return true;
       } catch (error) {
-        console.error('[ACTIVITY] Session event failed:', action, error?.message || error);
+        console.warn('[ACTIVITY] Session analytics request skipped:', action, error?.message || error);
         return false;
       }
     };
