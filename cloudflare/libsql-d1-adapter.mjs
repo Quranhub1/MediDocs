@@ -23,7 +23,7 @@ const toRows = (result) => {
 
 const toMeta = (result) => ({
   changes: Number(result?.rowsAffected || 0),
-  last_row_id: result?.lastInsertRowid ?? null
+  last_row_id: result?.lastInsertRowid == null ? null : Number(result.lastInsertRowid)
 });
 
 const toD1Result = (result) => ({
