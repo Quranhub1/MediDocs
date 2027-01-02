@@ -33,6 +33,8 @@ function parseRow(row) {
 
 function createTursoDocumentClient(options = {}) {
   let client = options.client || null;
+  let readIndexesReady = false;
+  let readIndexesPromise = null;
   const env = options.env || process.env;
 
   function getClient() {
@@ -42,6 +44,22 @@ function createTursoDocumentClient(options = {}) {
     if (!url || !authToken) throw new Error('MediDocs Turso database environment is not configured');
     client = createClient({ url, authToken });
     return client;
+  }
+
+  async function getReadReadyClient() {
+    const database = getClient();
+    if (readIndexesReady) return database;
+    if (!readIndexesPromise) {
+      readIndexesPromise = Promise.all([
+        database.execute('CREATE INDEX IF NOT EXISTS idx_firestore_documents_collection_path ON firestore_documents(collection_name, path)'),
+        database.execute('CREATE INDEX IF NOT EXISTS idx_firestore_documents_collection_parent_path_path ON firestore_documents(collection_name, parent_path, path)')
+      ]).then(() => { readIndexesReady = true; }).catch((error) => {
+        readIndexesPromise = null;
+        throw error;
+      });
+    }
+    await readIndexesPromise;
+    return database;
   }
 
   async function listDocuments(collectionName, parentPath = '', limit = 100, offset = 0) {
@@ -60,6 +78,8 @@ function createTursoDocumentClient(options = {}) {
     const name = String(collectionName || '');
     if (!/^[A-Za-z0-9_-]{1,180}$/.test(name)) throw new Error('Invalid collection selector');
     if (!Array.isArray(filters) || filters.length > 10) throw new Error('Too many filters');
+    const cursor = offset && typeof offset === 'object' ? String(offset.afterPath || '') : '';
+    const database = await getReadReadyClient();
     const clauses = ['collection_name = ?'];
     const args = [name];
     const operators = { '==': '=', '!=': '!=', '>': '>', '>=': '>=', '<': '<', '<=': '<=' };
@@ -74,9 +94,14 @@ function createTursoDocumentClient(options = {}) {
       clauses.push('json_extract(data_json, ?) ' + operator + ' ?');
     }
     args.push(Math.max(1, Math.min(1000, Number(limit) || 100)));
-    args.push(Math.max(0, Math.min(10000000, Number(offset) || 0)));
-    const result = await getClient().execute({
-      sql: 'SELECT path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms FROM firestore_documents WHERE ' + clauses.join(' AND ') + ' ORDER BY path ASC LIMIT ? OFFSET ?',
+    if (cursor) {
+      clauses.push('path > ?');
+      args.splice(args.length - 1, 0, cursor);
+    } else {
+      args.push(Math.max(0, Math.min(10000000, Number(offset) || 0)));
+    }
+    const result = await database.execute({
+      sql: 'SELECT path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms FROM firestore_documents WHERE ' + clauses.join(' AND ') + ' ORDER BY path ASC LIMIT ?' + (cursor ? '' : ' OFFSET ?'),
       args
     });
     const documents = result.rows.map(parseRow);
@@ -88,7 +113,7 @@ function createTursoDocumentClient(options = {}) {
     queryCollectionGroup,
     async getDocument(path) {
       const parts = documentParts(path);
-      const result = await getClient().execute({
+      const result = await (await getReadReadyClient()).execute({
         sql: 'SELECT path, collection_name, document_id, parent_path, data_json, created_at_ms, updated_at_ms FROM firestore_documents WHERE path = ? LIMIT 1',
         args: [parts.path]
       });
