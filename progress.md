@@ -1318,3 +1318,9 @@
 - Latest completed regression-test step on the read-optimization branch passed, and ESLint passed. The production build and Cloudflare Worker bundle steps were still running at the time of this note.
 - Added UID/session ID fields to heartbeat and end writes so a session record remains identifiable even if the initial best-effort start write was skipped.
 - No production deploy yet; continue only after the full production build and Worker bundle checks pass, then run authenticated live admin-catalogue and storage health smoke tests.
+
+
+## 2027-01-02 — Turso read optimization CI passed
+- The full GitHub Actions validation completed successfully on the current code: resource projection/Turso regression tests, ESLint, production React build, Cloudflare storage Worker bundle, and build artifact verification all passed.
+- CodeQL and workflow analysis checks also passed. PR #106 is mergeable with a clean merge state.
+- Remaining verification is post-merge deployment and live smoke testing: confirm Render starts with Turso, authenticate to `/api/admin/resources/index` and confirm `source: turso`, verify the session endpoint behavior, and inspect live Turso query plans/usage. No production deployment has yet been triggered from this PR.
