@@ -233,6 +233,7 @@ const StudyTimeTracker = () => {
 
     const handleVisibilityChange = () => {
       const now = Date.now();
+      const wasActive = active;
       if (active) {
         pendingSecondsRef.current += Math.max(0, (now - (lastTickRef.current || now)) / 1000);
       }
