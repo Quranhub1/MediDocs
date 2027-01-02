@@ -1268,3 +1268,9 @@
 - Removed the staging Worker's D1 resource binding through Cloudflare and re-read settings: D1 binding count is zero. Preserved Turso credentials, R2, Backblaze, staging read-only guard, storage authentication and vault configuration.
 - Updated the staging deployment workflow to reject any D1 binding and never retain D1 binding types.
 - These code changes are on branch `turso-only-database`; production application and Worker deployments are not yet updated from this branch. Run CI/build, review the diff, merge, then verify production Worker health and authenticated storage operations against Turso. No Turso data mutation or object upload/delete was performed in this cleanup.
+
+
+## 2027-01-02 — Enforce Turso-only document metadata reads
+- Removed the Firestore document-metadata fallback from `GET /api/document/content`. The route now requires configured Turso credentials, reads document metadata from Turso, and returns an unavailable response when Turso cannot be reached or the document is absent. Firestore remains limited to authentication-linked user profiles, entitlements and the free-view transaction.
+- Renamed the remaining document-read variables and logs to Turso terminology. Confirmed the changed runtime files contain no D1 adapter, D1 binding, D1 client, or D1-named module references.
+- Corrected the staging workflow's D1-binding preflight block after static review. GitHub Actions validation is running for the PR revision; no production deployment has been triggered by this branch yet.
