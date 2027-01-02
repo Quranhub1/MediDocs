@@ -157,8 +157,11 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient, opti
           parts.some((part) => !part || part.length > 180 || part === '.' || part === '..')) return res.status(400).json({ success: false, error: 'Invalid catalogue collection path' });
       const collectionName = parts[parts.length - 1], parentPath = parts.slice(0, -1).join('/');
       const limit = Math.max(1, Math.min(1000, Number(req.query.limit) || 1000));
-      const offset = Math.max(0, Math.min(10000000, Number(req.query.offset) || 0));
-      const cacheKey = resourcePath + ':' + limit + ':' + offset;
+      const cursor = String(req.query.cursor || '').trim();
+      if (cursor.length > 1500 || (cursor && !cursor.startsWith('RESOURCES_STUDYPEDIA/'))) {
+        return res.status(400).json({ success: false, error: 'Invalid catalogue pagination cursor' });
+      }
+      const cacheKey = resourcePath + ':' + limit + ':' + (cursor || 'first');
       const cached = collectionCache.get(cacheKey);
       if (cached && Date.now() - cached.cachedAt < CACHE_MS) {
         res.setHeader('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
@@ -167,10 +170,11 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient, opti
 
       let pending = collectionPromises.get(cacheKey);
       if (!pending) {
-        pending = tursoClient.listDocuments(collectionName, parentPath, limit, offset).then((result) => {
+        pending = tursoClient.listDocuments(collectionName, parentPath, limit, cursor ? { afterPath: cursor } : 0).then((result) => {
           const rows = Array.isArray(result.documents) ? result.documents : [];
           const data = collectionName === 'documents' ? rows.map(sanitizeResourceDocument) : rows.map(asData);
-          const payload = { success: true, source: 'turso', partial: true, data, count: data.length, capped: data.length === limit };
+          const nextCursor = rows.length === limit ? rows[rows.length - 1]?.path || null : null;
+          const payload = { success: true, source: 'turso', partial: true, data, count: data.length, capped: Boolean(nextCursor), nextCursor };
           collectionCache.set(cacheKey, { payload, cachedAt: Date.now() });
           // Bound process memory if administrators create many catalogue paths.
           if (collectionCache.size > 300) collectionCache.delete(collectionCache.keys().next().value);
