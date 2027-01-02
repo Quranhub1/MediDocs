@@ -1048,3 +1048,11 @@
 - Added a one-day GitHub Actions artifact for the esbuild-produced Worker bundle so the exact, CI-validated migration-branch output can be uploaded through Cloudflare's version API while preserving existing secret bindings.
 - The current staging Worker still has production Backblaze B2 configuration. The migration branch's `MEDIDOCS_STAGING_READ_ONLY=true` guard must be enabled in the same version upload as the code; no storage routes or B2 operations may run in staging.
 - CI for commit `edb57323149dc6b047fa2ac5a9f50aeabc0b5675` is running. No Worker deployment, production change, D1 query, Turso write, or R2/B2 operation has been performed in this step.
+
+
+## 2027-01-02 — Deploy read-only Turso health probe to staging
+- CI run `53316050686` passed all regression tests, ESLint, the React production build, and the esbuild Worker bundle. The resulting Worker artifact was downloaded from the CI run.
+- Uploaded staging Worker version `be45b8bd-4c70-4405-a5dc-fc3371c3f20b` and deployed it at 100% to `medidocs-storage-gateway-staging` via deployment `84517ce6-de0a-4d39-8845-c4cba4d8f442`.
+- The deployed script is intentionally health-only: it accepts only `GET /health`, performs a read-only Turso HTTP pipeline containing `SELECT 1 AS ok`, and rejects every other request. `MEDIDOCS_STAGING_READ_ONLY=true` is set in the same version.
+- Cloudflare's post-deployment settings read confirms the Turso URL and secret binding names are present and that the existing staging R2, staging D1, B2, and service/vault secret bindings were preserved. No secret values were read. B2 routes are not present in the deployed health-only script.
+- Production Worker, production D1, Turso data, R2 objects, and B2 objects were not changed. The deployment is staging-only. Runtime `/health` response still needs an external request to confirm successful Turso authentication/connectivity; do not describe the connection as healthy until that response is observed.
