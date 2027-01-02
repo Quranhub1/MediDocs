@@ -1,7 +1,7 @@
 const { sanitizeResourceDocument } = require('../resource-sanitizer');
 const PAGE_SIZE = 1000;
 const SCAN_LIMIT = 20000;
-const CACHE_MS = 5 * 60 * 1000;
+const CACHE_MS = 15 * 60 * 1000;
 const asData = (item) => ({ id: item.id, ...(item.data || {}), fullPath: item.path });
 const parseDate = (value) => {
   if (!value) return 0;
@@ -19,27 +19,42 @@ const sortResources = (items) => items.sort((a, b) => {
   if (aLatest !== bLatest) return aLatest ? -1 : 1;
   return parseDate(b.createdAt) - parseDate(a.createdAt);
 });
-module.exports = function registerTursoResourceReadRoutes(app, tursoClient) {
+module.exports = function registerTursoResourceReadRoutes(app, tursoClient, options = {}) {
+  const authenticateAdminRequest = options.authenticateAdminRequest;
   let indexCache = null, indexCachedAt = 0, indexPromise = null;
   const collectionCache = new Map();
   const collectionPromises = new Map();
   app.locals.invalidateTursoResourceIndex = () => { indexCache = null; indexCachedAt = 0; };
   const readGroup = async (collectionName) => {
     const documents = [];
-    for (let offset = 0; offset < SCAN_LIMIT; offset += PAGE_SIZE) {
-      const result = await tursoClient.queryCollectionGroup(collectionName, [], PAGE_SIZE, offset);
+    let afterPath = '';
+    while (documents.length < SCAN_LIMIT) {
+      const result = await tursoClient.queryCollectionGroup(collectionName, [], PAGE_SIZE, { afterPath });
       const page = Array.isArray(result.documents) ? result.documents : [];
       documents.push(...page);
       if (page.length < PAGE_SIZE) return { documents, capped: false };
+      afterPath = page[page.length - 1].path;
+    }
+    return { documents, capped: true };
+  };
+  const readCollection = async (collectionName, parentPath) => {
+    const documents = [];
+    let afterPath = '';
+    while (documents.length < SCAN_LIMIT) {
+      const result = await tursoClient.listDocuments(collectionName, parentPath, PAGE_SIZE, { afterPath });
+      const page = Array.isArray(result.documents) ? result.documents : [];
+      documents.push(...page);
+      if (page.length < PAGE_SIZE) return { documents, capped: false };
+      afterPath = page[page.length - 1].path;
     }
     return { documents, capped: true };
   };
   const buildIndex = async () => {
     const [coursesResult, semestersResult, unitsResult, docsResult] = await Promise.all([
-      tursoClient.listDocuments('RESOURCES_STUDYPEDIA', '', PAGE_SIZE),
+      readCollection('RESOURCES_STUDYPEDIA', ''),
       readGroup('semesters'), readGroup('courseunits'), readGroup('documents')
     ]);
-    const courses = (coursesResult.documents || []).map(asData);
+    const courses = coursesResult.documents.map(asData);
     const semesterRows = semestersResult.documents.map(asData);
     const unitRows = unitsResult.documents.map(asData);
     const courseByPath = new Map(courses.map((item) => [item.fullPath, item]));
@@ -71,18 +86,47 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient) {
     }, {});
     return {
       success: true, source: 'turso', data: documents,
+      courses,
+      semesters: semesterRows.map((item) => {
+        const parts = item.fullPath.split('/');
+        return { ...item, courseId: parts[1] || '', courseName: courseByPath.get('RESOURCES_STUDYPEDIA/' + parts[1])?.name || parts[1] || '' };
+      }),
+      units: unitRows.map((item) => {
+        const parts = item.fullPath.split('/');
+        return { ...item, courseId: parts[1] || '', semesterId: parts[3] || '', courseName: courseByPath.get('RESOURCES_STUDYPEDIA/' + parts[1])?.name || parts[1] || '', semesterName: semesterByPath.get(parts.slice(0, 4).join('/'))?.name || parts[3] || '' };
+      }),
       courseCounts: Object.values(courseCounts).sort((a, b) => b.count - a.count),
-      totalDocuments: documents.length, partial: true,
-      scanCapped: semestersResult.capped || unitsResult.capped || docsResult.capped
+      totalCourses: courses.length,
+      totalSemesters: semesterRows.length,
+      totalUnits: unitRows.length,
+      totalDocuments: documents.length,
+      partial: true,
+      scanCapped: coursesResult.capped || semestersResult.capped || unitsResult.capped || docsResult.capped
     };
   };
-  const getIndex = async (refresh) => {
-    if (!refresh && indexCache && Date.now() - indexCachedAt < CACHE_MS) return indexCache;
+  const refreshIndex = () => {
     if (indexPromise) return indexPromise;
     indexPromise = buildIndex().then((result) => {
-      indexCache = result; indexCachedAt = Date.now(); return result;
+      indexCache = result;
+      indexCachedAt = Date.now();
+      return result;
     }).finally(() => { indexPromise = null; });
     return indexPromise;
+  };
+  const getIndex = async (refresh = false) => {
+    const fresh = indexCache && Date.now() - indexCachedAt < CACHE_MS;
+    if (!refresh && fresh) return indexCache;
+    if (!refresh && indexCache) {
+      // Serve the last known Turso snapshot immediately while refreshing it.
+      void refreshIndex().catch((error) => console.warn('[TURSO_RESOURCES] Background index refresh failed:', error?.message || error));
+      return { ...indexCache, stale: true };
+    }
+    try {
+      return await refreshIndex();
+    } catch (error) {
+      if (indexCache) return { ...indexCache, stale: true };
+      throw error;
+    }
   };
   app.get('/api/resources/collection', async (req, res, next) => {
     if (!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) return res.status(503).json({ success: false, error: 'Authoritative catalogue database is not configured' });
@@ -97,7 +141,7 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient) {
       const cacheKey = resourcePath + ':' + limit + ':' + offset;
       const cached = collectionCache.get(cacheKey);
       if (cached && Date.now() - cached.cachedAt < CACHE_MS) {
-        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
         return res.json({ ...cached.payload, cached: true });
       }
 
@@ -131,6 +175,20 @@ module.exports = function registerTursoResourceReadRoutes(app, tursoClient) {
     } catch (error) {
       console.error('[TURSO_RESOURCES] Authoritative collection read failed:', error?.message || error);
       return res.status(502).json({ success: false, error: 'Authoritative catalogue collection is unavailable' });
+    }
+  });
+  app.get('/api/admin/resources/index', async (req, res) => {
+    if (typeof authenticateAdminRequest !== 'function') return res.status(503).json({ success: false, error: 'Administrator authentication is not configured' });
+    const actor = await authenticateAdminRequest(req, res);
+    if (!actor) return;
+    if (!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) return res.status(503).json({ success: false, error: 'Authoritative Turso catalogue is not configured' });
+    try {
+      const result = await getIndex(req.query.refresh === '1');
+      res.setHeader('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
+      return res.json({ ...result, source: 'turso', partial: Boolean(result.scanCapped) });
+    } catch (error) {
+      console.error('[TURSO_RESOURCES] Administrator index read failed:', error?.message || error);
+      return res.status(502).json({ success: false, error: 'The Turso administrator catalogue is unavailable. No alternate database was queried.' });
     }
   });
   app.get('/api/resources/index', async (req, res, next) => {
